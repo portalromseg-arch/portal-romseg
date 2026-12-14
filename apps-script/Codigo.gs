@@ -55,7 +55,7 @@ function instalar() {
     id = ss.getId(); p.setProperty('DB', id);
   }
   Object.keys(ABAS).forEach(aba_);
-  pastaMidias_();
+  organizarDrive();
   const padrao = db_().getSheetByName('Página1') || db_().getSheetByName('Sheet1');
   if (padrao && db_().getSheets().length > 1) db_().deleteSheet(padrao);
   if (!rows_('Usuarios').length) {
@@ -347,6 +347,7 @@ function salvarRegistro_(u, o, todos) {
   r.empresa = String(o.empresa); r.modulo = o.modulo; r.data = String(o.data || '').slice(0, 10); r.json = json;
   r.atualizado = agora_(); r.atualizadoPor = u.login;
   if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
+  if (o.modulo === 'rio') { try { organizarMidiasRio_(r, o.dados); } catch (e) { } }   // organização do Drive nunca impede salvar
   return { obj: regPub_(r) };
 }
 
@@ -368,13 +369,64 @@ function numeraRio_(o, ex, todos) {
 }
 
 /* ===================== FOTOS E ASSINATURAS (pasta no Drive) ===================== */
+function subPasta_(pai, nome) { const it = pai.getFoldersByName(nome); return it.hasNext() ? it.next() : pai.createFolder(nome); }
+function limpaNome_(t) { return String(t || '').replace(/[\\/:*?"<>|#%]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90) || 'Sem nome'; }
+function moverPara_(arq, pasta) { try { const pais = arq.getParents(); if (!pais.hasNext() || pais.next().getId() !== pasta.getId()) arq.moveTo(pasta); } catch (e) { } }
+/* Pasta principal "Portal ROMSEG" no Drive: banco de dados, servidor e fotos ficam juntos */
+function pastaRaiz_() {
+  const p = PropertiesService.getScriptProperties();
+  const id = p.getProperty('PASTA_RAIZ');
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) { } }
+  const f = DriveApp.createFolder('Portal ROMSEG');
+  p.setProperty('PASTA_RAIZ', f.getId());
+  return f;
+}
 function pastaMidias_() {
   const p = PropertiesService.getScriptProperties();
   const id = p.getProperty('PASTA_MIDIAS');
   if (id) { try { return DriveApp.getFolderById(id); } catch (e) { } }
-  const f = DriveApp.createFolder('Portal ROMSEG – Fotos e assinaturas');
+  const f = pastaRaiz_().createFolder('Fotos e assinaturas');
   p.setProperty('PASTA_MIDIAS', f.getId());
   return f;
+}
+/* Coloca as fotos e assinaturas de um RIO em: Fotos e assinaturas / EMPRESA (cód.) / RIO 001-2026
+   e renomeia: "RIO 001-2026 - Foto 01.jpg", "RIO 001-2026 - Assinatura CIPA.png" */
+const COM_NOMES = { tec: 'Técnico de segurança', cipa: 'CIPA', lider: 'Líder', colab: 'Colaborador' };
+function organizarMidiasRio_(r, d, empresas, mapa) {
+  if (!d || !d.num) return;
+  const itens = [];
+  (d.fotos || []).forEach((k, i) => itens.push([k, 'Foto ' + String(i + 1).padStart(2, '0')]));
+  Object.keys(COM_NOMES).forEach(k => { const a = d.com && d.com[k] && d.com[k].ass; if (a) itens.push([a, 'Assinatura ' + COM_NOMES[k]]); });
+  if (!itens.length) return;
+  empresas = empresas || rows_('Empresas');
+  if (!mapa) { mapa = {}; rows_('Midias').forEach(x => mapa[x.chave] = x); }
+  const e = empresas.find(x => x.id === r.empresa) || {};
+  const ident = 'RIO ' + String(d.num).padStart(3, '0') + '-' + d.ano;
+  const pasta = subPasta_(subPasta_(pastaMidias_(), limpaNome_((e.fantasia || e.razao || 'Sem empresa') + (e.codigo ? ' (cód. ' + e.codigo + ')' : ''))), ident);
+  itens.forEach(([k, rot]) => {
+    const m = mapa[k]; if (!m) return;
+    try {
+      const arq = DriveApp.getFileById(m.arquivo), nome = ident + ' - ' + rot + (m.mime === 'image/png' ? '.png' : '.jpg');
+      if (arq.getName() !== nome) arq.setName(nome);
+      moverPara_(arq, pasta);
+    } catch (err) { }
+  });
+}
+/* Rode uma vez pelo editor para organizar tudo o que já existe no Drive */
+function organizarDrive() {
+  const raiz = pastaRaiz_();
+  moverPara_(DriveApp.getFileById(db_().getId()), raiz);
+  try { moverPara_(DriveApp.getFileById(ScriptApp.getScriptId()), raiz); } catch (e) { }
+  const fm = pastaMidias_();
+  try { const pais = fm.getParents(); if (!pais.hasNext() || pais.next().getId() !== raiz.getId()) fm.moveTo(raiz); } catch (e) { }
+  if (fm.getName() !== 'Fotos e assinaturas') fm.setName('Fotos e assinaturas');
+  const empresas = rows_('Empresas'), mapa = {}; rows_('Midias').forEach(x => mapa[x.chave] = x);
+  let n = 0;
+  rows_('Registros').forEach(r => {
+    if (r.modulo !== 'rio' || r.excluido === 'Sim') return;
+    try { organizarMidiasRio_(r, JSON.parse(r.json || '{}'), empresas, mapa); n++; } catch (e) { }
+  });
+  Logger.log('Drive organizado: ' + n + ' RIO(s). Pasta: ' + raiz.getUrl());
 }
 function salvarMidia_(u, op) {
   const chave = String(op.chave || ''), b64 = String(op.b64 || ''), mime = String(op.mime || '');

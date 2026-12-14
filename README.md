@@ -59,7 +59,9 @@ As regras ficam em `PERM`, no início do `Codigo.gs`.
 
 - O número (001/2026, 002/2026…) é por empresa e por ano. Feito sem internet, o RIO fica como *Provisório*
   e recebe o número definitivo na sincronização – dois técnicos offline nunca geram o mesmo número.
-- Fotos e assinaturas ficam guardadas no aparelho e vão para a pasta *Portal ROMSEG – Fotos e assinaturas* no Drive.
+- Fotos e assinaturas ficam guardadas no aparelho e vão para o Drive, organizadas em
+  `Portal ROMSEG / Fotos e assinaturas / EMPRESA (cód.) / RIO 001-2026 / RIO 001-2026 - Foto 01.jpg`.
+  Para reorganizar o que já existe, rode a função **organizarDrive** no editor do Apps Script.
 - As ações do plano de ação do RIO aparecem no **Plano de ação integrado** da empresa.
 - O PDF é gerado no próprio aparelho (funciona sem internet). Cabeçalho (documento de referência e revisão)
   em **Configurações do RIO**.
