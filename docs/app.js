@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.4.7';
+const VERSAO_APP = '0.4.8';
 const VERSAO_SERVIDOR = 3;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -969,7 +969,7 @@ function docsConfig() {
 }
 
 /* ===================== CRONOGRAMA SEMANAL ===================== */
-const ATIVIDADES = ['DDS', 'Treinamento', 'Check list inspeção semestral', 'Check list mensal posto', 'Levantamento/atualização de PGR', 'Auditoria',
+const ATIVIDADES = ['DDS', 'Treinamento', 'Check list inspeção semestral', 'Check list mensal posto', 'Levantamento/atualização de PGR', 'GRO', 'Auditoria',
   'Eleição CIPA', 'Investigação de acidente', 'Reunião com o cliente', 'Outros'];
 const TURNOS = ['Manhã', 'Tarde', 'Dia todo'];
 const CORES = ['#c62828', '#2e9d3a', '#c79a00', '#1d4f91', '#7b3fa0', '#00838f'];
@@ -1394,7 +1394,7 @@ function acharEmpresa(trecho) {
   return [];
 }
 const ATIV_CHAVES = [[/check ?list.*(posto|mensal)|visita mensal/, 'Check list mensal posto'], [/check ?list.*(semestral|aud)/, 'Check list inspeção semestral'],
-  [/\bdds\b/, 'DDS'], [/trein|integra|nr ?\d+/, 'Treinamento'], [/\bgro\b|\bpgr\b|levantamento/, 'Levantamento/atualização de PGR'],
+  [/\bdds\b/, 'DDS'], [/trein|integra|nr ?\d+/, 'Treinamento'], [/\bgro\b/, 'GRO'], [/\bpgr\b|levantamento/, 'Levantamento/atualização de PGR'],
   [/cipa/, 'Eleição CIPA'], [/auditoria/, 'Auditoria'], [/investiga/, 'Investigação de acidente'], [/reuni/, 'Reunião com o cliente']];
 /* Interpreta o texto de uma célula: empresas reconhecidas, atividades e o que sobrou */
 function lerCelula(txt) {
