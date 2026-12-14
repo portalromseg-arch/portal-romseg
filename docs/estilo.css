@@ -149,3 +149,13 @@ tr.av .vis{background:transparent;border:0;color:#ffb4a8}tr.av .vis b{color:#ffb
 .vis.outra{background:#e3eefc;border-color:#a9c4ec}
 .vis .out{color:#1d4f91!important}
 .vis small{display:block;color:var(--mut);font-size:10.5px}
+/* ---------- controle de visitas ---------- */
+table.ctl th.mc,table.ctl td.mc{text-align:center;min-width:46px;font-size:12px;padding:6px 4px}
+table.ctl td.mc small{display:block;font-size:10px;color:var(--mut)}
+table.ctl td.mc.ok{background:#dcf3e5;color:#0f6b36;font-weight:bold}
+table.ctl td.mc.parc{background:#fff1d6;color:#8a5a00;font-weight:bold}
+table.ctl td.mc.falta{background:#fde2e2;color:#a31515;font-weight:bold}
+table.ctl td.mc.and{background:#e3eefc;color:#1d4f91;font-weight:bold}
+table.ctl{min-width:1300px}
+table.ctl td:first-child{min-width:210px}
+table.ctl td:nth-child(2),table.ctl td:nth-child(3),table.ctl td:nth-child(6){white-space:nowrap}

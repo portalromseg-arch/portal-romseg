@@ -20,7 +20,8 @@ const ABAS = {
   Usuarios: ['id', 'nome', 'login', 'perfil', 'ativo', 'salt', 'hash', 'atualizado', 'atualizadoPor', 'email'],
   Sessoes: ['token', 'usuario', 'criado', 'expira'],
   Empresas: ['id', 'codigo', 'razao', 'fantasia', 'cnpj', 'cpf', 'cnae', 'atividade', 'grau', 'fone', 'celular', 'email',
-    'cep', 'logradouro', 'numero', 'bairro', 'cidade', 'uf', 'matriz', 'situacao', 'ativo', 'atualizado', 'atualizadoPor'],
+    'cep', 'logradouro', 'numero', 'bairro', 'cidade', 'uf', 'matriz', 'situacao', 'ativo', 'atualizado', 'atualizadoPor',
+    'periodicidade', 'tecnicoResp', 'contrato', 'localVisita', 'histVisitas'],
   Registros: ['id', 'empresa', 'modulo', 'data', 'json', 'criado', 'criadoPor', 'atualizado', 'atualizadoPor', 'excluido', 'criadoPorId'],
   Midias: ['chave', 'arquivo', 'registro', 'mime', 'criado', 'criadoPor'],
   Config: ['chave', 'valor'],
@@ -276,7 +277,7 @@ function salvarUsuario(token, d) {
 
 /* ===================== EMPRESAS ===================== */
 const CAMPOS_EMPRESA = ['codigo', 'razao', 'fantasia', 'cnpj', 'cpf', 'cnae', 'atividade', 'grau', 'fone', 'celular', 'email',
-  'cep', 'logradouro', 'numero', 'bairro', 'cidade', 'uf', 'matriz', 'situacao', 'ativo'];
+  'cep', 'logradouro', 'numero', 'bairro', 'cidade', 'uf', 'matriz', 'situacao', 'ativo', 'periodicidade', 'tecnicoResp', 'contrato', 'localVisita', 'histVisitas'];
 
 function importarEmpresas(token, linhas) {
   const adm = auth_(token, true);
@@ -308,7 +309,7 @@ function salvarEmpresa_(u, o) {
   let e = todas.find(x => x.id === o.id);
   const novo = !e;
   if (novo) e = { id: String(o.id || Utilities.getUuid()) };
-  CAMPOS_EMPRESA.forEach(k => { if (o[k] != null) e[k] = String(o[k]).slice(0, 2000); });
+  CAMPOS_EMPRESA.forEach(k => { if (o[k] != null) e[k] = String(o[k]).slice(0, k === 'histVisitas' ? 40000 : 2000); });
   e.ativo = e.ativo || 'Sim'; e.atualizado = agora_(); e.atualizadoPor = u.login;
   if (novo) append_('Empresas', e); else write_('Empresas', e._row, e);
   return limpa_(e);

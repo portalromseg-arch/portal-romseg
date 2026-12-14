@@ -73,6 +73,14 @@ As regras ficam em `PERM`, no início do `Codigo.gs`.
 - O **cronograma** é montado pelo administrador e pela secretária (técnica × manhã/tarde × segunda a sexta),
   com avisos gerais e *Copiar semana anterior*. A técnica marca as visitas dela como realizadas ou não realizadas.
 
+## Controle de visitas e importação da planilha
+
+- **Controle de visitas por empresa** (mural): periodicidade, técnica responsável, contrato ativo/suspenso, última e
+  próxima visita, situação (em dia / atrasada) e visitas realizadas × meta em cada mês.
+- **Administração › Importar planilha de visitas**: lê a programação de um mês (aba no formato semanal, ex.: DEZ) e as
+  periodicidades + histórico de visitas da aba GERAL. Tudo passa por uma tela de conferência antes de gravar;
+  o texto original da célula fica na observação da visita.
+
 ## Módulos
 
 - [x] Base: login, perfis, escolha da empresa, sincronização, importação de empresas

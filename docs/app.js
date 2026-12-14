@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.3.1';
+const VERSAO_APP = '0.4.0';
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -180,7 +180,9 @@ async function sincronizar(manual) {
       }
       // o que mudou no servidor
       const pend = new Set((await DB.all('fila')).filter(f => f.tipo !== 'midia').map(f => f.tipo === 'registro' ? f.obj.id : f.id));
-      if (res.empresas.length) { await DB.putMany('empresas', res.empresas); mudou = true; }
+      const pendEmp = new Set((await DB.all('fila')).filter(f => f.tipo === 'empresa').map(f => f.obj.id));
+      const emps = res.empresas.filter(e => !pendEmp.has(e.id));
+      if (emps.length) { await DB.putMany('empresas', emps); mudou = true; IDX_EMP = null; }
       const regs = res.registros.filter(r => !pend.has(r.id));
       if (regs.length) { await DB.putMany('registros', regs); mudou = true; }
       if (res.usuarios.length) { await DB.putMany('usuarios', res.usuarios); mudou = true; }
@@ -1144,6 +1146,346 @@ function confirmarVisita(r) {
   });
 }
 
+/* ===================== CONTROLE DE VISITAS POR EMPRESA ===================== */
+const PERIODOS = ['Diária', 'Semanal', 'Quinzenal', 'Mensal', 'Bimestral', 'Trimestral', 'Semestral', 'Anual', 'Sob demanda'];
+const INTERVALO = { 'Diária': 1, 'Semanal': 7, 'Quinzenal': 15, 'Mensal': 31, 'Bimestral': 62, 'Trimestral': 92, 'Semestral': 183, 'Anual': 366 };
+const TOLERA = { 'Diária': 2, 'Semanal': 3, 'Quinzenal': 5, 'Mensal': 7, 'Bimestral': 10, 'Trimestral': 15, 'Semestral': 20, 'Anual': 30 };
+const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+function diasUteis(ano, mes) { let n = 0; const ult = new Date(Date.UTC(ano, mes, 0)).getUTCDate(); for (let d = 1; d <= ult; d++) { const w = new Date(Date.UTC(ano, mes - 1, d)).getUTCDay(); if (w && w < 6) n++; } return n; }
+function segundasMes(ano, mes) { let n = 0; const ult = new Date(Date.UTC(ano, mes, 0)).getUTCDate(); for (let d = 1; d <= ult; d++) if (new Date(Date.UTC(ano, mes - 1, d)).getUTCDay() === 1) n++; return n; }
+function metaMes(per, ano, mes) {
+  return per === 'Diária' ? diasUteis(ano, mes) : per === 'Semanal' ? segundasMes(ano, mes) : per === 'Quinzenal' ? 2 : per === 'Mensal' ? 1 : null;
+}
+/* Visitas de cada empresa a partir do cronograma: realizadas, previstas e não realizadas */
+function visitasPorEmpresa() {
+  const m = {};
+  const add = (id, tipo, data, r) => { if (!id) return; (m[id] = m[id] || { real: [], prev: [], nao: [] })[tipo].push({ data, r }); };
+  agenda().forEach(r => {
+    const d = r.dados; if (!d.tecnico) return;
+    if (d.status === 'Realizada') (d.empresas || []).forEach(id => add(id, 'real', d.data, r));
+    else if (d.status === 'Realizada em outra empresa') { add(d.empresaRealizada, 'real', d.data, r); (d.empresas || []).forEach(id => add(id, 'nao', d.data, r)); }
+    else if (d.status === 'Não realizada') (d.empresas || []).forEach(id => add(id, 'nao', d.data, r));
+    else (d.empresas || []).forEach(id => add(id, 'prev', d.data, r));
+  });
+  // visitas antigas trazidas da planilha (aba GERAL)
+  S.empresas.forEach(e => {
+    if (!e.histVisitas) return;
+    const ja = new Set(((m[e.id] || {}).real || []).map(x => x.data));
+    String(e.histVisitas).split(',').filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x) && !ja.has(x)).forEach(x => add(e.id, 'real', x, null));
+  });
+  return m;
+}
+function situacaoEmpresa(e, v) {
+  const h = hoje(), per = e.periodicidade || '';
+  const ult = v && v.real.length ? v.real.map(x => x.data).filter(x => x <= h).sort().pop() : '';
+  const prox = v && v.prev.length ? v.prev.map(x => x.data).filter(x => x >= h).sort()[0] : '';
+  let st = 'na', txt = '—';
+  if (e.contrato === 'Suspenso') { st = 'sus'; txt = 'Suspenso'; }
+  else if (INTERVALO[per]) {
+    if (!ult) { st = prox ? 'prev' : 'atr'; txt = prox ? 'Sem visita realizada' : 'Sem visita registrada'; }
+    else {
+      const lim = addDias(ult, INTERVALO[per] + TOLERA[per]), atraso = difDias(lim, h);
+      if (atraso > 0 && !(prox && prox <= h)) { st = 'atr'; txt = `Atrasada há ${atraso} dia(s)`; } else { st = 'ok'; txt = 'Em dia'; }
+    }
+  } else if (per === 'Sob demanda') { st = 'na'; txt = 'Sob demanda'; }
+  return { ult, prox, st, txt };
+}
+let CV = { ano: 0, tec: '', per: '', q: '', sus: false };
+function controleVisitas() {
+  if (perm().agenda !== true) return mural();
+  VIEW = controleVisitas;
+  CV.ano = CV.ano || +hoje().slice(0, 4);
+  const vis = visitasPorEmpresa(), q = norm(CV.q), mesAtual = hoje().slice(0, 7);
+  let lista = S.empresas.filter(e => e.periodicidade || vis[e.id]);
+  lista = lista.filter(e => (CV.sus || e.contrato !== 'Suspenso') && (!CV.tec || e.tecnicoResp === CV.tec) && (!CV.per || e.periodicidade === CV.per) && (!q || norm(nomeEmp(e) + ' ' + (e.razao || '') + ' ' + (e.localVisita || '')).includes(q)));
+  const linhas = lista.map(e => ({ e, v: vis[e.id], s: situacaoEmpresa(e, vis[e.id]) }))
+    .sort((a, b) => ({ atr: 0, prev: 1, ok: 2, na: 3, sus: 4 }[a.s.st] - { atr: 0, prev: 1, ok: 2, na: 3, sus: 4 }[b.s.st]) || nomeEmp(a.e).localeCompare(nomeEmp(b.e), 'pt-BR'));
+  const cel = (x, m) => {
+    const ym = CV.ano + '-' + String(m).padStart(2, '0'), v = x.v || { real: [], prev: [], nao: [] };
+    const r = v.real.filter(y => y.data.startsWith(ym)).length, p = v.prev.filter(y => y.data.startsWith(ym)).length, n = v.nao.filter(y => y.data.startsWith(ym)).length;
+    const meta = x.e.contrato === 'Suspenso' ? null : metaMes(x.e.periodicidade, CV.ano, m);
+    let cls = '';
+    if (ym < mesAtual && meta) cls = r >= meta ? 'ok' : r ? 'parc' : 'falta';
+    else if (ym === mesAtual && meta) cls = r >= meta ? 'ok' : r + p >= meta ? 'and' : 'parc';
+    else if (!meta && r) cls = 'ok';
+    const t = (r || p || n || meta) ? `${r}${meta ? '/' + meta : ''}${p ? `<small>+${p} prev.</small>` : ''}${n ? `<small class="late">${n} não</small>` : ''}` : '';
+    return `<td class="mc ${cls}">${t}</td>`;
+  };
+  const tags = { atr: 's-nc', prev: 's-ab', ok: 's-ok', na: 's-na', sus: 's-na' };
+  const nAtr = linhas.filter(x => x.s.st === 'atr').length;
+  $('#view').innerHTML = topo('Controle de visitas por empresa') + `
+   <div class="cards"><div class="card"><b>${linhas.filter(x => x.e.contrato !== 'Suspenso' && INTERVALO[x.e.periodicidade]).length}</b><span>Com visita periódica</span></div>
+    <div class="card ${nAtr ? 'alert' : ''}"><b>${nAtr}</b><span>Atrasadas</span></div><div class="card"><b>${linhas.filter(x => x.s.st === 'ok').length}</b><span>Em dia</span></div></div>
+   <div class="toolbar">
+    <select id="cA">${[CV.ano - 1, CV.ano, CV.ano + 1].map(a => `<option ${a === CV.ano ? 'selected' : ''}>${a}</option>`).join('')}</select>
+    <select id="cT"><option value="">Todas as técnicas</option>${tecnicos().map(u => `<option value="${esc(u.id)}" ${CV.tec === u.id ? 'selected' : ''}>${esc(u.nome)}</option>`).join('')}</select>
+    <select id="cP"><option value="">Todas as periodicidades</option>${PERIODOS.map(p => `<option ${CV.per === p ? 'selected' : ''}>${p}</option>`).join('')}</select>
+    <input id="cQ" placeholder="Buscar empresa…" value="${esc(CV.q)}">
+    <label class="hint" style="display:flex;gap:4px;align-items:center;white-space:nowrap"><input type="checkbox" id="cS" style="width:auto" ${CV.sus ? 'checked' : ''}>mostrar suspensas</label>
+    ${isAdm() ? '<button id="cAdd">+ Empresa no controle</button>' : ''}
+   </div>
+   ${linhas.length ? `<div style="overflow:auto"><table class="list ctl"><thead><tr><th>Empresa</th><th>Técnica</th><th>Periodic.</th><th>Última</th><th>Próxima</th><th>Situação</th>${MESES.map(m => `<th class="mc">${m}</th>`).join('')}</tr></thead><tbody>
+    ${linhas.map(x => `<tr class="cl" data-id="${esc(x.e.id)}"><td><b>${esc(nomeEmp(x.e))}</b>${x.e.localVisita ? `<br><span class="hint">${esc(x.e.localVisita)}</span>` : ''}</td><td>${esc(x.e.tecnicoResp ? nomeUsr(x.e.tecnicoResp).split(' ')[0] : '—')}</td>
+     <td>${esc(x.e.periodicidade || '—')}</td><td style="white-space:nowrap">${fmtD(x.s.ult) || '—'}</td><td style="white-space:nowrap">${fmtD(x.s.prox) || '—'}</td><td><span class="tag ${tags[x.s.st]}">${esc(x.s.txt)}</span></td>
+     ${MESES.map((_, i) => cel(x, i + 1)).join('')}</tr>`).join('')}
+   </tbody></table></div>
+   <p class="hint">Cada mês mostra visitas realizadas / meta da periodicidade (diária = dias úteis, semanal = nº de segundas, quinzenal = 2, mensal = 1). Verde: meta cumprida · amarelo: parcial · vermelho: sem visita. As visitas vêm do cronograma confirmado pelas técnicas.</p>`
+    : `<div class="empty">Nenhuma empresa no controle de visitas.${isAdm() ? '<br><br>Defina a periodicidade das empresas (botão acima) ou importe a aba GERAL em Administração › Importar planilha de visitas.' : ''}</div>`}`;
+  ligaVolta(mural);
+  $('#cA').onchange = e => { CV.ano = +e.target.value; controleVisitas(); };
+  $('#cT').onchange = e => { CV.tec = e.target.value; controleVisitas(); };
+  $('#cP').onchange = e => { CV.per = e.target.value; controleVisitas(); };
+  $('#cS').onchange = e => { CV.sus = e.target.checked; controleVisitas(); };
+  $('#cQ').oninput = e => { CV.q = e.target.value; const p = e.target.selectionStart; controleVisitas(); $('#cQ').focus(); $('#cQ').setSelectionRange(p, p); };
+  if ($('#cAdd')) $('#cAdd').onclick = () => dialogo(`<h3 style="margin-top:0">Incluir empresa no controle</h3><input id="xQ" placeholder="Buscar empresa…" autocomplete="off"><div id="xR"></div><div class="dlgbar"><button id="xF">Fechar</button></div>`, fim => {
+    $('#xF').onclick = () => fim(); buscaEmpresa('#xQ', '#xR', id => { fim(); contratoForm(empresa(id)); });
+  });
+  $$('tr[data-id]').forEach(tr => tr.onclick = () => contratoForm(empresa(tr.dataset.id)));
+  window.scrollTo(0, 0);
+}
+/* Periodicidade, técnica responsável e situação do contrato de uma empresa (administrador) */
+function contratoForm(e) {
+  const vis = (visitasPorEmpresa()[e.id] || { real: [], prev: [], nao: [] });
+  const hist = vis.real.map(x => ['✔', x]).concat(vis.prev.map(x => ['◷', x]), vis.nao.map(x => ['✖', x])).sort((a, b) => b[1].data.localeCompare(a[1].data)).slice(0, 60);
+  const adm = isAdm();
+  dialogo(`<h3 style="margin-top:0">${esc(nomeEmp(e))}</h3><p class="hint" style="margin-top:-6px">${esc(e.razao || '')}</p>
+   <div class="in2">
+    <div class="f"><label>Periodicidade das visitas</label><select id="kP" ${adm ? '' : 'disabled'}><option value="">— sem visita periódica —</option>${PERIODOS.map(p => `<option ${e.periodicidade === p ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
+    <div class="f"><label>Técnica responsável</label><select id="kT" ${adm ? '' : 'disabled'}><option value="">—</option>${tecnicos().map(u => `<option value="${esc(u.id)}" ${e.tecnicoResp === u.id ? 'selected' : ''}>${esc(u.nome)}</option>`).join('')}</select></div>
+    <div class="f"><label>Contrato</label><select id="kC" ${adm ? '' : 'disabled'}>${['Ativo', 'Suspenso'].map(c => `<option ${(e.contrato || 'Ativo') === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
+    <div class="f"><label>Local / região</label><input id="kL" value="${esc(e.localVisita || '')}" placeholder="Ex.: Distrito Industrial, Centro" ${adm ? '' : 'disabled'}></div>
+   </div>
+   ${hist.length ? `<div class="grp">Visitas no cronograma</div><div style="max-height:200px;overflow:auto">${hist.map(([i, x]) => `<div class="hint" style="padding:2px 0">${i} ${fmtD(x.data)} · ${x.r ? `${esc(x.r.dados.turno)} · ${esc(nomeUsr(x.r.dados.tecnico))}${(x.r.dados.realizadas || []).length ? ' · ' + esc(x.r.dados.realizadas.join(', ')) : ''}` : 'planilha (histórico)'}</div>`).join('')}</div>` : ''}
+   <div class="dlgbar"><button id="kF">Fechar</button><button id="kE">Abrir empresa</button>${adm ? '<button class="pri" id="kS">Salvar</button>' : ''}</div>`, fim => {
+    $('#kF').onclick = () => fim(); $('#kE').onclick = () => { fim(); escolher(e.id); };
+    if ($('#kS')) $('#kS').onclick = async () => {
+      await salvarEmpresa(Object.assign({}, e, { periodicidade: $('#kP').value, tecnicoResp: $('#kT').value, contrato: $('#kC').value, localVisita: $('#kL').value.trim() }));
+      fim(); toast('Empresa atualizada ✔'); if (VIEW) VIEW();
+    };
+  });
+}
+/* Alteração de cadastro de empresa: no aparelho e na fila (só administrador) */
+async function salvarEmpresa(e, semEnviar) {
+  const o = Object.assign({}, e); delete o._pendente;
+  await DB.put('empresas', Object.assign({}, o, { _pendente: true }));
+  await enfileirar({ tipo: 'empresa', obj: o });
+  await carregarMemoria(); status(); if (!semEnviar) sincronizar();
+}
+
+/* ===================== IMPORTAR PLANILHA DE VISITAS ===================== */
+const nomeN = s => norm(s).replace(/\(suspenso\)/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\b(ltda|me|epp|sa|s a|cd|loja|matriz|filial|de|da|do|das|dos|e)\b/g, ' ').replace(/\s+/g, ' ').trim();
+function lev1(a, b) {   // distância de edição até 1 (para pequenos erros: MAPROM x MAPRON)
+  if (a === b) return true; if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, dif = 0;
+  while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; continue; } if (++dif > 1) return false; if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; } }
+  return dif + (a.length - i) + (b.length - j) <= 1;
+}
+let IDX_EMP = null;
+function indiceEmpresas() {
+  IDX_EMP = S.empresas.map(e => ({ e, f: nomeN(e.fantasia), r: nomeN(e.razao) })).filter(x => x.f || x.r);
+  return IDX_EMP;
+}
+/* Acha a empresa citada num trecho de texto. Na dúvida (vários candidatos diferentes) não liga nada. */
+const tokIgual = (a, b) => a === b || (a.length >= 4 && b.length >= 4 && lev1(a, b));
+function acharEmpresa(trecho) {
+  const t = nomeN(trecho).replace(/\bpostos\b/g, 'posto').replace(/\bs j\b|\bsj\b/g, 'sao jorge');
+  if (t.length < 3) return [];
+  const idx = IDX_EMP || indiceEmpresas();
+  const rank = l => l.slice().sort((a, b) => (b.e.periodicidade ? 1 : 0) - (a.e.periodicidade ? 1 : 0) || (+a.e.codigo || 9e9) - (+b.e.codigo || 9e9));
+  const unico = l => { const vistos = new Set(); return rank(l).filter(x => { const k = x.f || x.r; if (vistos.has(k)) return false; vistos.add(k); return true; }); };
+  let r = idx.filter(x => x.f === t || x.r === t); if (r.length) return [rank(r)[0].e];
+  r = unico(idx.filter(x => x.f && x.f.length >= 4 && (' ' + t + ' ').includes(' ' + x.f + ' '))).sort((a, b) => b.f.length - a.f.length);
+  if (r.length) return [r[0].e];
+  const tt = t.split(' ');
+  for (const igual of [(p, q) => p === q, tokIgual]) {          // primeiro palavras exatas, depois com 1 letra diferente
+    r = unico(idx.filter(x => { const ft = (x.f || '').split(' '); return tt.every(p => ft.some(q => igual(p, q))); }));
+    if (r.length === 1) return [r[0].e];
+    const mesmoTam = r.filter(x => x.f.split(' ').length === tt.length);   // "AVIGRAM" → "AVIGRAN" (e não "AVIGRAN ESCRITÓRIO")
+    if (mesmoTam.length === 1) return [mesmoTam[0].e];
+    if (r.length) break;
+  }
+  if (!r.length) { r = unico(idx.filter(x => { const rt = (x.r || '').split(' '); return tt.length >= 2 && tt.every(p => rt.some(q => tokIgual(p, q))); })); if (r.length === 1) return [r[0].e]; }
+  return [];
+}
+const ATIV_CHAVES = [[/check ?list.*(posto|mensal)|visita mensal/, 'Check list mensal posto'], [/check ?list.*(semestral|aud)/, 'Check list inspeção semestral'],
+  [/\bdds\b/, 'DDS'], [/trein|integra|nr ?\d+/, 'Treinamento'], [/\bgro\b|\bpgr\b|levantamento/, 'Levantamento/atualização de PGR'],
+  [/cipa/, 'Eleição CIPA'], [/auditoria/, 'Auditoria'], [/investiga/, 'Investigação de acidente'], [/reuni/, 'Reunião com o cliente']];
+/* Interpreta o texto de uma célula: empresas reconhecidas, atividades e o que sobrou */
+function lerCelula(txt) {
+  const empresas = [], atividades = [], soltos = [];
+  const add = e => { if (e && !empresas.includes(e.id)) empresas.push(e.id); };
+  let prefixo = '';
+  String(txt).split(/\n+/).map(l => l.trim()).filter(Boolean).forEach(l => {
+    // códigos: "AVVIO (COD 5)"
+    l = l.replace(/\(\s*cod\.?\s*(\d+)\s*\)/gi, (m, c) => { add(S.empresas.find(e => String(e.codigo) === c)); return ' '; });
+    const semHora = l.replace(/\d{1,2}[:h]\d{2}/gi, ' '), n = norm(semHora);
+    const ativ = ATIV_CHAVES.filter(([re]) => re.test(n)).map(([, a]) => a);
+    ativ.forEach(a => { if (!atividades.includes(a)) atividades.push(a); });
+    if (/^postos? (sao |s\.? ?)?jorge\s*$/.test(n.trim())) { prefixo = 'posto sao jorge'; return; }
+    if (ativ.length && !/^postos?\b/.test(n) && !/:/.test(semHora)) return;
+    const base = semHora.replace(/^[^:]*:/, m => /escrit|pgr/i.test(m) ? ' ' : m).replace(/c\/.*$/i, ' ').replace(/\b(atualiza\S*|novo pgr|e av psi|av psi)\b/gi, ' ');
+    base.split(/[\/,;]| e (?=[A-ZÀ-Ú])| - /).map(x => x.trim()).filter(x => x.length >= 2).forEach(seg => {
+      if (ATIV_CHAVES.some(([re]) => re.test(norm(seg))) && !/^postos?\b/.test(norm(seg))) return;
+      const achou = (prefixo && acharEmpresa(prefixo + ' ' + seg)[0]) || acharEmpresa(seg)[0];
+      if (achou) add(achou);
+      else if (!/^(posto|postos)( s(ao|\.)? ?jorge)?$/i.test(norm(seg)) && nomeN(seg).replace(/[^a-z0-9]/g, '').length >= 2) soltos.push(seg);
+    });
+  });
+  return { empresas, atividades, soltos };
+}
+const dataCel = v => v instanceof Date ? new Date(v.getTime() - v.getTimezoneOffset() * 6e4).toISOString().slice(0, 10) : '';
+
+/* Lê uma aba no formato do cronograma semanal (DEZ, NOV…) */
+function lerAbaCronograma(ws) {
+  const linhas = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null });
+  const merges = ws['!merges'] || [];
+  const mergeDe = (r, c) => merges.find(m => m.s.r === r && m.s.c === c);
+  const dentroMerge = (r, c) => merges.some(m => r >= m.s.r && r <= m.e.r && c >= m.s.c && c <= m.e.c && !(m.s.r === r && m.s.c === c));
+  const itens = []; let cols = null, tecAtual = '';
+  for (let r = 0; r < linhas.length; r++) {
+    const L = linhas[r] || [];
+    const datas = L.map((v, c) => [c, dataCel(v)]).filter(x => x[1]);
+    if (datas.length >= 3) { cols = datas; tecAtual = ''; continue; }
+    if (!cols) continue;
+    const a = L[0] != null ? String(L[0]).trim() : '', b = L[1] != null ? norm(String(L[1])) : '';
+    if (!a && /cronograma|semana|segunda|terca|^[a-z]+\/\d{2}/.test(norm(L.filter(x => x != null).join(' ')))) continue;
+    if (a) tecAtual = a;
+    let turno = /manh/.test(b) ? 'Manhã' : /tard/.test(b) ? 'Tarde' : '';
+    const aviso = !a && !b && !tecAtual;
+    cols.forEach(([c, iso]) => {
+      const v = L[c]; if (v == null || String(v).trim() === '' || dentroMerge(r, c)) return;
+      const m = mergeDe(r, c), diasCob = m ? cols.filter(([cc]) => cc >= m.s.c && cc <= m.e.c).map(x => x[1]) : [iso];
+      let tu = turno; if (m && m.e.r > m.s.r) tu = 'Dia todo'; if (!tu) tu = 'Dia todo';
+      const txt = String(v).trim();
+      if (diasCob.length > 1 && !aviso) itens.push({ data: diasCob[0], tec: tecAtual, turno: 'Dia todo', texto: txt, periodo: `${fmtD(diasCob[0]).slice(0, 5)} a ${fmtD(diasCob[diasCob.length - 1]).slice(0, 5)}` });
+      else diasCob.forEach(dia => itens.push({ data: dia, tec: aviso ? '' : tecAtual, turno: aviso ? 'Aviso' : tu, texto: txt }));
+    });
+  }
+  return itens;
+}
+function mapaTecnicas(nomes) {
+  const us = S.usuarios.filter(u => u.ativo === 'Sim'), m = {};
+  nomes.forEach(n => {
+    const k = norm(n).split(' ')[0];
+    const u = us.find(x => norm(x.nome).split(' ')[0] === k) || us.find(x => norm(x.nome).split(' ')[0].startsWith(k) && k.length >= 4) || us.find(x => norm(x.nome).split(' ').includes(k));
+    m[n] = u ? u.id : '';
+  });
+  return m;
+}
+function telaImportarVisitas() {
+  if (!isAdm()) return mural();
+  VIEW = null;
+  $('#view').innerHTML = topo('Importar planilha de visitas') + `<div class="sec"><h2>Planilha de programação de visitas (.xlsx)</h2><div style="padding:14px">
+   <p>Escolha a planilha e o que importar. Nada é gravado antes da sua conferência.</p>
+   <input type="file" id="iF" accept=".xlsx,.xls"><div id="iP" style="margin-top:12px"></div></div></div>`;
+  ligaVolta(administracao);
+  $('#iF').onchange = async e => {
+    const arq = e.target.files[0]; if (!arq) return;
+    busy(true, 'Lendo planilha…');
+    let wb; try { await carregaXlsx(); wb = XLSX.read(await arq.arrayBuffer(), { type: 'array', cellDates: true }); } catch (x) { toast(x.message, 5000); return; } finally { busy(false); }
+    indiceEmpresas();
+    $('#iP').innerHTML = `<div class="toolbar"><select id="iA">${wb.SheetNames.map(n => `<option ${/^dez/i.test(n) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+     <button class="pri" id="iC">Previsão do cronograma desta aba</button>${wb.Sheets['GERAL'] ? '<button id="iG">Periodicidades (aba GERAL)</button>' : ''}</div><div id="iR"></div>`;
+    $('#iC').onclick = () => previaCronograma(wb.Sheets[$('#iA').value], $('#iA').value);
+    if ($('#iG')) $('#iG').onclick = () => previaGeral(wb.Sheets['GERAL']);
+  };
+}
+function previaCronograma(ws, aba) {
+  const brutos = lerAbaCronograma(ws), h = hoje();
+  if (!brutos.length) return $('#iR').innerHTML = '<div class="erro">Não encontrei semanas nesta aba (linhas com datas de segunda a sexta).</div>';
+  const nomes = [...new Set(brutos.filter(x => x.tec).map(x => x.tec))], mapa = mapaTecnicas(nomes);
+  let soFuturo = true;
+  const draw = () => {
+    const itens = brutos.filter(x => !soFuturo || x.data >= h);
+    const regs = itens.map(x => {
+      const t = norm(x.texto);
+      if (x.turno === 'Aviso' || /^(feriado|recesso)/.test(t)) return Object.assign({ tipo: 'aviso' }, x);
+      if (/^(falta|ferias|folga|atestado)/.test(t)) return Object.assign({ tipo: 'ignorar', motivo: 'ausência' }, x);
+      return Object.assign({ tipo: 'visita' }, x, lerCelula(x.texto));
+    });
+    const avisosUnicos = {}; regs.forEach(r => { if (r.tipo === 'aviso') avisosUnicos[r.data + '|' + norm(r.texto)] = r; });
+    const vis = regs.filter(r => r.tipo === 'visita'), avs = Object.values(avisosUnicos);
+    const usOpts = sel => `<option value="">— ignorar —</option>` + S.usuarios.filter(u => u.ativo === 'Sim').map(u => `<option value="${esc(u.id)}" ${sel === u.id ? 'selected' : ''}>${esc(u.nome)} (${esc(u.perfil)})</option>`).join('');
+    const ja = agenda().filter(r => r.dados.importacao === aba).length;
+    $('#iR').innerHTML = `<div class="sec"><h2>Conferência – aba ${esc(aba)}</h2><div style="padding:14px">
+     <label class="hint" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="iFu" style="width:auto" ${soFuturo ? 'checked' : ''}>Importar só de hoje (${fmtD(h)}) em diante</label>
+     <div class="grp">Técnicas da planilha</div>${nomes.map(n => `<div class="toolbar"><b style="min-width:110px">${esc(n)}</b><select data-tn="${esc(n)}">${usOpts(mapa[n])}</select></div>`).join('')}
+     <div class="grp">${vis.length} visita(s) · ${avs.length} aviso(s)</div>
+     <div style="overflow:auto;max-height:420px"><table class="list"><thead><tr><th>Data</th><th>Técnica</th><th>Turno</th><th>Planilha</th><th>Empresas reconhecidas</th><th>Atividades</th></tr></thead><tbody>
+     ${regs.filter(r => r.tipo !== 'aviso').map(r => `<tr><td style="white-space:nowrap">${fmtD(r.data)}${r.periodo ? '<br><span class="hint">(' + esc(r.periodo) + ')</span>' : ''}</td><td>${esc(r.tec)}</td><td>${esc(r.turno)}</td><td style="white-space:pre-wrap;font-size:12px">${esc(r.texto)}</td>
+      <td>${r.tipo === 'ignorar' ? '<span class="tag s-na">não importa (' + esc(r.motivo) + ')</span>' : r.empresas.map(id => `<span class="chip">${esc(nomeEmp(empresa(id)))}</span>`).join('') + (r.soltos.length ? `<span class="tag s-ab" title="Fica como texto na visita">não reconhecido: ${esc(r.soltos.join(', '))}</span>` : '')}</td>
+      <td style="font-size:12px">${esc((r.atividades || []).join(', '))}</td></tr>`).join('')}
+     ${avs.map(r => `<tr><td>${fmtD(r.data)}</td><td colspan="2"><span class="tag s-pe">Aviso</span></td><td colspan="3">${esc(r.texto)}</td></tr>`).join('')}
+     </tbody></table></div>
+     ${ja ? `<div class="aviso" style="margin-top:10px">Esta aba já foi importada antes (${ja} lançamento(s)). Ao importar de novo, os lançamentos anteriores <b>ainda não confirmados</b> desta importação serão substituídos.</div>` : ''}
+     <div class="toolbar" style="margin-top:10px"><div class="sp"></div><button class="pri" id="iOk">Importar para o cronograma</button></div></div></div>`;
+    $('#iFu').onchange = e => { soFuturo = e.target.checked; draw(); };
+    $$('[data-tn]').forEach(s => s.onchange = () => { mapa[s.dataset.tn] = s.value; });
+    $('#iOk').onclick = async () => {
+      const gravar = vis.filter(r => mapa[r.tec]);
+      if (!(await confirma(`Gravar ${gravar.length} visita(s) e ${avs.length} aviso(s) no cronograma?${vis.length - gravar.length ? ` ${vis.length - gravar.length} visita(s) de técnicas marcadas como "ignorar" ficam de fora.` : ''}`, 'Importar'))) return;
+      busy(true, 'Gravando no cronograma…');
+      try {
+        for (const r of agenda().filter(r => r.dados.importacao === aba && (!r.dados.status || r.dados.status === 'Prevista') && (!soFuturo || r.dados.data >= h))) await excluirRegistro(r);
+        for (const r of gravar) await salvarRegistro('agenda', null, r.data, { data: r.data, turno: r.turno, tecnico: mapa[r.tec], empresas: r.empresas, atividades: r.atividades, local: r.soltos.join(', '), obs: (r.periodo ? '(' + r.periodo + ') ' : '') + r.texto.replace(/\n+/g, ' · '), status: 'Prevista', importacao: aba }, '*', true);
+        for (const r of avs) await salvarRegistro('agenda', null, r.data, { data: r.data, turno: 'Aviso', tecnico: '', empresas: [], atividades: [], obs: r.texto, status: 'Prevista', importacao: aba }, '*', true);
+      } finally { busy(false); }
+      sincronizar(); toast(`Importado: ${gravar.length} visita(s) e ${avs.length} aviso(s) ✔`, 5000);
+      CW = segunda(gravar.length ? gravar.map(r => r.data).sort()[0] : h); cronograma();
+    };
+  };
+  draw();
+}
+const PER_PLANILHA = [[/diari/, 'Diária'], [/quinzen/, 'Quinzenal'], [/semanal/, 'Semanal'], [/bimens|bimestr/, 'Bimestral'], [/mensal/, 'Mensal'], [/trim/, 'Trimestral'], [/\bsem\b|semestr/, 'Semestral'], [/anual/, 'Anual']];
+function previaGeral(ws) {
+  const linhas = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null });
+  const ini = linhas.findIndex(l => l && norm(String(l[0] || '')) === 'empresa');
+  const h = hoje(), colDatas = (linhas[ini] || []).map((v, c) => [c, dataCel(v)]).filter(x => x[1] && x[1] < h);
+  let comHist = true;
+  const tecs = mapaTecnicas(['MANU', 'MANOELA', 'BARBARA', 'DANI', 'DANIELLE', 'JESSICA', 'HUGO', 'LEIDA', 'JOSE']);
+  tecs.MANU = tecs.MANU || tecs.MANOELA;
+  const itens = [];
+  for (let i = ini + 1; i < linhas.length; i++) {
+    const l = linhas[i]; if (!l || !l[0]) continue;
+    const nome = String(l[0]).trim(), pp = norm(String(l[3] || ''));
+    const per = (PER_PLANILHA.find(([re]) => re.test(pp)) || [, pp ? 'Sob demanda' : ''])[1];
+    const tecTxt = norm(String(l[1] || '')), tk = Object.keys(tecs).find(k => tecTxt.includes(norm(k)));
+    const achou = acharEmpresa(nome.replace(/\(suspenso\)/i, ''));
+    const datas = colDatas.filter(([c]) => { const v = l[c]; if (v == null) return false; const t = norm(String(v)).trim(); return t && !/deixou|ferias|ñ|nao |nao$|suspen/.test(t); }).map(x => x[1]);
+    itens.push({ nome, per, perTxt: String(l[3] || ''), local: String(l[2] || '').trim(), tec: tk ? tecs[tk] : '', susp: /suspenso/i.test(nome), emp: achou.length ? achou[0].id : '', opc: [], ok: true, datas });
+  }
+  const draw = () => {
+    $('#iR').innerHTML = `<div class="sec"><h2>Conferência – periodicidades (aba GERAL)</h2><div style="padding:14px">
+     <label class="hint" style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><input type="checkbox" id="gH" style="width:auto" ${comHist ? 'checked' : ''}>Importar também o histórico de visitas realizadas (dias marcados antes de hoje: ${itens.reduce((n, x) => n + (x.emp ? x.datas.length : 0), 0)} visitas)</label>
+     <p class="hint">${itens.filter(x => x.emp).length} de ${itens.length} linhas ligadas a uma empresa do cadastro. Para as demais, busque a empresa ou deixe sem importar. "PGR", "DIR", "AV PSI" e similares viram <b>Sob demanda</b>.</p>
+     <div style="overflow:auto;max-height:460px"><table class="list"><thead><tr><th></th><th>Planilha</th><th>Empresa no portal</th><th>Periodicidade</th><th>Técnica</th></tr></thead><tbody>
+     ${itens.map((x, i) => `<tr><td><input type="checkbox" data-ok="${i}" style="width:auto" ${x.ok && x.emp ? 'checked' : ''} ${x.emp ? '' : 'disabled'}></td>
+      <td><b>${esc(x.nome)}</b><br><span class="hint">${esc(x.perTxt)}${x.local ? ' · ' + esc(x.local) : ''}${x.datas.length ? ' · ' + x.datas.length + ' visita(s) em ' + h.slice(0, 4) : ''}</span></td>
+      <td>${x.emp ? `<span class="chip">${esc(nomeEmp(empresa(x.emp)))}</span>` : ''}${x.opc.length > 1 && !x.emp ? x.opc.map(id => `<button class="sm" data-pick="${i}" data-e="${esc(id)}">${esc(nomeEmp(empresa(id)))}</button>`).join(' ') : ''}
+       <input data-q="${i}" placeholder="${x.emp ? 'trocar…' : 'buscar empresa…'}" style="margin-top:4px;font-size:12px;padding:4px 6px"><div data-r="${i}"></div></td>
+      <td><select data-per="${i}">${['', ...PERIODOS].map(p => `<option ${x.per === p ? 'selected' : ''}>${p}</option>`).join('')}</select>${x.susp ? '<br><span class="tag s-na">suspenso</span>' : ''}</td>
+      <td><select data-tec="${i}"><option value="">—</option>${tecnicos().map(u => `<option value="${esc(u.id)}" ${x.tec === u.id ? 'selected' : ''}>${esc(u.nome.split(' ')[0])}</option>`).join('')}</select></td></tr>`).join('')}
+     </tbody></table></div>
+     <div class="toolbar" style="margin-top:10px"><div class="sp"></div><button class="pri" id="gOk">Gravar periodicidades</button></div></div></div>`;
+    $$('[data-ok]').forEach(c => c.onchange = () => { itens[+c.dataset.ok].ok = c.checked; });
+    $('#gH').onchange = e => { comHist = e.target.checked; };
+    $$('[data-per]').forEach(c => c.onchange = () => { itens[+c.dataset.per].per = c.value; });
+    $$('[data-tec]').forEach(c => c.onchange = () => { itens[+c.dataset.tec].tec = c.value; });
+    $$('[data-pick]').forEach(b => b.onclick = () => { const x = itens[+b.dataset.pick]; x.emp = b.dataset.e; x.ok = true; draw(); });
+    $$('[data-q]').forEach(inp => { const i = +inp.dataset.q; buscaEmpresa(`[data-q="${i}"]`, `[data-r="${i}"]`, id => { itens[i].emp = id; itens[i].ok = true; draw(); }); });
+    $('#gOk').onclick = async () => {
+      const gravar = itens.filter(x => x.ok && x.emp);
+      if (!(await confirma(`Gravar periodicidade, técnica e situação de ${gravar.length} empresa(s)?`, 'Gravar'))) return;
+      busy(true, 'Gravando…');
+      try { for (const x of gravar) { const e = empresa(x.emp); await salvarEmpresa(Object.assign({}, e, { periodicidade: x.per, tecnicoResp: x.tec || e.tecnicoResp || '', contrato: x.susp ? 'Suspenso' : 'Ativo', localVisita: x.local || e.localVisita || '' },
+        comHist ? { histVisitas: [...new Set(String(e.histVisitas || '').split(',').filter(Boolean).concat(itens.filter(y => y.ok && y.emp === x.emp).flatMap(y => y.datas)))].sort().join(',') } : {}), true); } }
+      finally { busy(false); }
+      sincronizar(); toast(`Periodicidades gravadas: ${gravar.length} empresa(s) ✔`, 5000); controleVisitas();
+    };
+  };
+  draw();
+}
+
 /* ===================== MURAL DE AVISOS (tela inicial) ===================== */
 function mural() {
   if (!S.token) return telaLogin();
@@ -1163,7 +1505,7 @@ function mural() {
   const linhaVal = x => `<tr class="cl" data-emp="${esc(x.empresa)}" data-go="val"><td><b>${esc(nomeEmp(empresa(x.empresa)))}</b><br><span class="hint">${esc(x.doc.nome)}</span></td><td style="white-space:nowrap">${fmtD(x.d.vencimento)}</td><td>${tagVal(x)}</td></tr>`;
   $('#view').innerHTML = `
    <p class="hello">Olá, <b>${esc(S.user.nome)}</b>. ${new Date(h + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long' })}.</p>
-   <div class="toolbar"><button class="pri" id="mEmp">🏢 Escolher empresa</button><button id="mCro">📅 Cronograma</button>${isAdm() ? '<button id="mAdm">⚙ Administração</button>' : ''}</div>
+   <div class="toolbar"><button class="pri" id="mEmp">🏢 Escolher empresa</button><button id="mCro">📅 Cronograma</button>${perm().agenda === true ? '<button id="mCtl">📊 Controle de visitas</button>' : ''}${isAdm() ? '<button id="mAdm">⚙ Administração</button>' : ''}</div>
    ${isAdm() && pendUsr() ? `<div class="aviso">👤 ${pendUsr()} cadastro(s) aguardando sua aprovação. <a href="#" id="lUsr">Ver</a></div>` : ''}
    ${S.fila.some(f => f.erro) ? '<div class="erro">⚠ Há alterações que não puderam ser enviadas. <a href="#" id="lPend">Ver detalhes</a></div>' : ''}
    ${avisos.length ? `<div class="mural av">📢 ${avisos.map(r => `<div><b>${esc(SEMANA[difDias(seg, r.dados.data)] || fmtD(r.dados.data))}:</b> ${esc(r.dados.obs || r.dados.local)}</div>`).join('')}</div>` : ''}
@@ -1179,6 +1521,7 @@ function mural() {
    <div class="toolbar" style="margin-top:6px"><button id="mSenha">🔑 Trocar senha</button><button id="mSync">🔄 Sincronização</button><div class="sp"></div><button id="mSair">Sair</button></div>`;
   $('#mEmp').onclick = telaEmpresas; $('#mCro').onclick = $('#mCro2').onclick = () => { CW = segunda(hoje()); cronograma(); };
   if ($('#mAdm')) $('#mAdm').onclick = administracao;
+  if ($('#mCtl')) $('#mCtl').onclick = controleVisitas;
   if ($('#lUsr')) $('#lUsr').onclick = e => { e.preventDefault(); abrirUsuarios(); };
   if ($('#lPend')) $('#lPend').onclick = e => { e.preventDefault(); telaSync(); };
   $$('[data-abre]').forEach(b => b.onclick = () => escolher(b.dataset.abre));
@@ -1195,9 +1538,11 @@ function administracao() {
    <button class="tile adm" data-a="usr"><div class="ic">👤</div><div><b>Usuários e perfis</b><span>Acessos, aprovações e senhas</span></div>${pendUsr() ? `<i class="badge">${pendUsr()}</i>` : ''}</button>
    <button class="tile adm" data-a="docs"><div class="ic">📅</div><div><b>Documentos e prazos</b><span>Lista do controle de validades</span></div></button>
    <button class="tile adm" data-a="cfg"><div class="ic">⚙</div><div><b>Configurações do RIO</b><span>Documento de referência e revisão</span></div></button>
-   <button class="tile adm" data-a="imp"><div class="ic">🏢</div><div><b>Importar empresas</b><span>Planilha de cadastro (.xlsx)</span></div></button></div>`;
+   <button class="tile adm" data-a="imp"><div class="ic">🏢</div><div><b>Importar empresas</b><span>Planilha de cadastro (.xlsx)</span></div></button>
+   <button class="tile adm" data-a="vis"><div class="ic">📥</div><div><b>Importar planilha de visitas</b><span>Previsão do mês e periodicidades (aba GERAL)</span></div></button>
+   <button class="tile adm" data-a="ctl"><div class="ic">📊</div><div><b>Controle de visitas</b><span>Periodicidade e situação por empresa</span></div></button></div>`;
   ligaVolta(mural);
-  const A = { usr: abrirUsuarios, docs: docsConfig, cfg: cfgRio, imp: telaImportar };
+  const A = { usr: abrirUsuarios, docs: docsConfig, cfg: cfgRio, imp: telaImportar, vis: telaImportarVisitas, ctl: controleVisitas };
   $$('[data-a]').forEach(b => b.onclick = () => A[b.dataset.a]());
 }
 
