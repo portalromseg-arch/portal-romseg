@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.4.6';
+const VERSAO_APP = '0.4.7';
 const VERSAO_SERVIDOR = 3;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -1480,7 +1480,7 @@ function previaCronograma(ws, aba) {
   const brutos = lerAbaCronograma(ws), h = hoje();
   if (!brutos.length) return $('#iR').innerHTML = '<div class="erro">Não encontrei semanas nesta aba (linhas com datas de segunda a sexta).</div>';
   const nomes = [...new Set(brutos.filter(x => x.tec).map(x => x.tec))], mapa = mapaTecnicas(nomes);
-  let soFuturo = true, passadoRealizado = true;
+  let soFuturo = false, passadoRealizado = true;
   const draw = () => {
     const itens = brutos.filter(x => !soFuturo || x.data >= h);
     const regs = itens.map(x => {
@@ -1494,8 +1494,10 @@ function previaCronograma(ws, aba) {
     const usOpts = sel => `<option value="">— ignorar —</option>` + S.usuarios.filter(u => u.ativo === 'Sim').map(u => `<option value="${esc(u.id)}" ${sel === u.id ? 'selected' : ''}>${esc(u.nome)} (${esc(u.perfil)})</option>`).join('');
     const ja = agenda().filter(r => r.dados.importacao === aba).length;
     $('#iR').innerHTML = `<div class="sec"><h2>Conferência – aba ${esc(aba)}</h2><div style="padding:14px">
-     <label class="hint" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="iFu" style="width:auto" ${soFuturo ? 'checked' : ''}>Importar só de hoje (${fmtD(h)}) em diante</label>
-     ${soFuturo ? '' : `<label class="hint" style="display:flex;gap:6px;align-items:center;margin-top:4px"><input type="checkbox" id="iPR" style="width:auto" ${passadoRealizado ? 'checked' : ''}>Visitas de dias que já passaram entram como <b>realizadas</b> (sem precisar de confirmação das técnicas)</label>`}
+     <div class="f"><label>O que importar</label><div class="opts">
+      <label><input type="radio" name="iQ" value="tudo" ${soFuturo ? '' : 'checked'}>A aba inteira (${fmtD(brutos.map(x => x.data).sort()[0])} a ${fmtD(brutos.map(x => x.data).sort().pop())})</label>
+      <label><input type="radio" name="iQ" value="futuro" ${soFuturo ? 'checked' : ''}>Só de hoje (${fmtD(h)}) em diante</label></div></div>
+     ${soFuturo ? '' : `<label class="hint" style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="iPR" style="width:auto" ${passadoRealizado ? 'checked' : ''}>Visitas de dias que já passaram entram como <b>realizadas</b> (sem precisar de confirmação das técnicas)</label>`}
      <div class="grp">Técnicas da planilha</div>${nomes.map(n => `<div class="toolbar"><b style="min-width:110px">${esc(n)}</b><select data-tn="${esc(n)}">${usOpts(mapa[n])}</select></div>`).join('')}
      <div class="grp">${vis.length} visita(s) · ${avs.length} aviso(s)</div>
      <div style="overflow:auto;max-height:420px"><table class="list"><thead><tr><th>Data</th><th>Técnica</th><th>Turno</th><th>Planilha</th><th>Empresas reconhecidas</th><th>Atividades</th></tr></thead><tbody>
@@ -1506,7 +1508,7 @@ function previaCronograma(ws, aba) {
      </tbody></table></div>
      ${ja ? `<div class="aviso" style="margin-top:10px">Esta aba já foi importada antes (${ja} lançamento(s)). Ao importar de novo, os lançamentos anteriores <b>ainda não confirmados</b> desta importação serão substituídos.</div>` : ''}
      <div class="toolbar" style="margin-top:10px"><div class="sp"></div><button class="pri" id="iOk">Importar para o cronograma</button></div></div></div>`;
-    $('#iFu').onchange = e => { soFuturo = e.target.checked; draw(); };
+    $$('input[name=iQ]').forEach(x => x.onchange = () => { soFuturo = x.value === 'futuro'; draw(); });
     if ($('#iPR')) $('#iPR').onchange = e => { passadoRealizado = e.target.checked; };
     $$('[data-tn]').forEach(s => s.onchange = () => { mapa[s.dataset.tn] = s.value; });
     $('#iOk').onclick = async () => {
