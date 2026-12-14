@@ -1323,19 +1323,15 @@ async function iniciar() {
 /* app instalável e atualização de versão */
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); window.__instalar = e; });
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('sw.js').then(reg => {
-    reg.addEventListener('updatefound', () => {
-      const nw = reg.installing;
-      nw.addEventListener('statechange', () => {
-        if (nw.state === 'installed' && navigator.serviceWorker.controller) {
-          dialogo(`<h3 style="margin-top:0">Nova versão do portal</h3><p>Há uma atualização disponível. Os dados não enviados são preservados.</p><div class="dlgbar"><button id="aN">Depois</button><button class="pri" id="aS">Atualizar agora</button></div>`,
-            fim => { $('#aN').onclick = () => fim(); $('#aS').onclick = () => { if (SUJO) return toast('Salve o formulário antes de atualizar.'); nw.postMessage('atualizar'); fim(); }; });
-        }
-      });
-    });
+  // a cópia offline se atualiza sozinha; quando a versão nova assume, a tela recarrega (se não houver formulário aberto)
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && navigator.onLine) reg.update().catch(() => { }); });
   }).catch(() => { });
   let recarregou = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!recarregou) { recarregou = true; location.reload(); } });
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (recarregou) return; recarregou = true;
+    if (!SUJO) location.reload(); else toast('Nova versão do portal disponível. Salve o formulário e recarregue a página.', 8000);
+  });
 }
 
 iniciar().catch(e => { $('#view').innerHTML = `<div class="erro">Erro ao iniciar: ${esc(e.message)}</div>`; });
