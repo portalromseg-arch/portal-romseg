@@ -146,3 +146,6 @@ tr.av .vis{background:transparent;border:0;color:#ffb4a8}tr.av .vis b{color:#ffb
 .chip{display:inline-block;background:var(--soft);border:1px solid var(--g);color:var(--gd);border-radius:14px;padding:3px 10px;margin:0 6px 6px 0;font-size:12px;font-weight:bold}
 .chip a{color:var(--red);text-decoration:none;margin-left:4px}
 .emp.sm2{padding:6px 10px;margin:4px 0 0;font-size:13px}
+.vis.outra{background:#e3eefc;border-color:#a9c4ec}
+.vis .out{color:#1d4f91!important}
+.vis small{display:block;color:var(--mut);font-size:10.5px}

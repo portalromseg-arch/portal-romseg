@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.3.0';
+const VERSAO_APP = '0.3.1';
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -965,8 +965,8 @@ function docsConfig() {
 }
 
 /* ===================== CRONOGRAMA SEMANAL ===================== */
-const ATIVIDADES = ['Visita técnica', 'Visita de rotina', 'DDS', 'Treinamento', 'Treinamento admissional', 'Checklist / inspeção', 'Check list posto – visita mensal',
-  'Levantamento de PGR', 'Atualização de PGR', 'Auditoria', 'Orientação / processo CIPA', 'Investigação de acidente', 'Reunião com o cliente', 'Escritório', 'Outros'];
+const ATIVIDADES = ['DDS', 'Treinamento', 'Check list inspeção semestral', 'Check list mensal posto', 'Levantamento/atualização de PGR', 'Auditoria',
+  'Eleição CIPA', 'Investigação de acidente', 'Reunião com o cliente', 'Outros'];
 const TURNOS = ['Manhã', 'Tarde', 'Dia todo'];
 const CORES = ['#c62828', '#2e9d3a', '#c79a00', '#1d4f91', '#7b3fa0', '#00838f'];
 const SEMANA = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta'];
@@ -977,11 +977,22 @@ const nomeUsr = id => (S.usuarios.find(u => u.id === id) || {}).nome || (id === 
 const agenda = () => S.registros.filter(r => r.modulo === 'agenda' && !r.excluido);
 const podeAgenda = r => perm().agenda === true || (perm().agenda === 'atribuidas' && (!r || r.dados.tecnico === S.user.id));
 const ondeVisita = d => [(d.empresas || []).map(id => nomeEmp(empresa(id))).join(' / '), d.local].filter(Boolean).join(' – ') || '—';
+const ativPrev = d => (d.atividades || (d.atividade ? [d.atividade] : []));
+const ST_ICONE = { 'Realizada': '✔ ', 'Não realizada': '✖ ', 'Realizada em outra empresa': '↪ ' };
+const classeSt = st => st === 'Realizada' ? 'feita' : st === 'Não realizada' ? 'nao' : st === 'Realizada em outra empresa' ? 'outra' : '';
+function resumoConf(d) {
+  if (d.status === 'Realizada') return 'Realizada' + ((d.realizadas || []).length ? ': ' + d.realizadas.join(', ') : '');
+  if (d.status === 'Realizada em outra empresa') return 'Foi em ' + nomeEmp(empresa(d.empresaRealizada)) + ((d.realizadas || []).length ? ': ' + d.realizadas.join(', ') : '');
+  if (d.status === 'Não realizada') return 'Não realizada' + (d.justificativa ? ' – ' + d.justificativa : '');
+  return '';
+}
 let CW = '';
 
 function visitaBox(r, compacto) {
-  const d = r.dados, st = d.status === 'Realizada' ? '✔ ' : d.status === 'Não realizada' ? '✖ ' : '';
-  return `<div class="vis ${d.status === 'Realizada' ? 'feita' : d.status === 'Não realizada' ? 'nao' : ''}" data-v="${esc(r.id)}"><b>${st}${esc(ondeVisita(d))}</b>${d.atividade || d.detalhe ? `<span>${esc([d.atividade, d.detalhe].filter(Boolean).join(' · '))}</span>` : ''}${compacto ? '' : r._pendente ? '<i>⏳</i>' : ''}</div>`;
+  const d = r.dados, aviso = !d.tecnico;
+  const ativ = d.status && d.status !== 'Prevista' && (d.realizadas || []).length ? d.realizadas : ativPrev(d);
+  const outra = d.status === 'Realizada em outra empresa' ? `<span class="out">↪ ${esc(nomeEmp(empresa(d.empresaRealizada)))}</span>` : '';
+  return `<div class="vis ${classeSt(d.status)}" data-v="${esc(r.id)}"><b>${ST_ICONE[d.status] || ''}${esc(aviso ? (d.obs || d.local || '') : ondeVisita(d))}</b>${outra}${!aviso && (ativ.length || d.detalhe) ? `<span>${esc(ativ.concat(d.detalhe ? [d.detalhe] : []).join(' · '))}</span>` : ''}${!aviso && d.obs ? `<small>${esc(d.obs)}</small>` : ''}${compacto ? '' : r._pendente ? '<i>⏳</i>' : ''}</div>`;
 }
 function cronograma() {
   VIEW = cronograma; SUJO = false;
@@ -993,25 +1004,25 @@ function cronograma() {
   const gere = perm().agenda === true;
   $('#view').innerHTML = topo('Cronograma semanal') + `
    <div class="toolbar"><button id="wA">◀</button><b style="min-width:150px;text-align:center">${fmtD(CW)} a ${fmtD(fim)}</b><button id="wP">▶</button><button id="wH">Hoje</button>
-    <div class="sp"></div>${gere ? '<button id="wC">Copiar semana anterior</button><button class="pri" id="wN">+ Visita / aviso</button>' : perm().agenda ? '<button class="pri" id="wN">+ Minha visita</button>' : ''}<button id="wI">🖨</button></div>
+    <div class="sp"></div>${gere ? '<button id="wC">Copiar semana anterior</button><button class="pri" id="wN">+ Visita / aviso</button>' : ''}<button id="wI">🖨</button></div>
    <div style="overflow:auto"><table class="crono"><colgroup><col style="width:96px"><col style="width:58px">${dias.map(() => '<col>').join('')}</colgroup><thead><tr><th colspan="2"></th>${dias.map(d => `<th class="${d.iso === hoje() ? 'hj' : ''}">${fmtD(d.iso).slice(0, 5)}<br>${d.n}</th>`).join('')}</tr></thead><tbody>
     <tr class="av"><td colspan="2">Avisos</td>${dias.map(d => `<td data-d="${d.iso}" data-t="" data-tu="Aviso">${sem.filter(r => r.dados.data === d.iso && !r.dados.tecnico).map(r => visitaBox(r)).join('')}</td>`).join('')}</tr>
     ${ids.map(id => ['Manhã', 'Tarde'].map((tu, k) => `<tr>${k ? '' : `<td rowspan="2" class="tec" style="background:${corTec(id)}">${esc(nomeUsr(id))}</td>`}<td class="tu">${tu}</td>
       ${dias.map(d => `<td data-d="${d.iso}" data-t="${esc(id)}" data-tu="${tu}">${cel(d.iso, id, tu)}</td>`).join('')}</tr>`).join('')).join('')}
    </tbody></table></div>
    ${ids.length ? '' : '<p class="hint">Nenhum usuário com perfil Técnico ativo. Cadastre ou aprove as técnicas em Usuários e perfis.</p>'}
-   <p class="hint">${gere ? 'Toque num espaço vazio para lançar; toque numa visita para alterar.' : 'Toque na sua visita para marcar como realizada.'} ✔ realizada · ✖ não realizada</p>`;
+   <p class="hint">${gere ? 'Toque num espaço vazio para lançar; toque numa visita para alterar.' : 'Toque na sua visita para confirmar se foi realizada.'} ✔ realizada · ✖ não realizada · ↪ foi em outra empresa</p>`;
   ligaVolta(mural);
   $('#wA').onclick = () => { CW = addDias(CW, -7); cronograma(); }; $('#wP').onclick = () => { CW = addDias(CW, 7); cronograma(); };
   $('#wH').onclick = () => { CW = segunda(hoje()); cronograma(); };
-  if ($('#wN')) $('#wN').onclick = () => agendaForm(null, { data: hoje() >= CW && hoje() <= fim ? hoje() : CW, turno: 'Manhã', tecnico: gere ? '' : S.user.id });
+  if ($('#wN')) $('#wN').onclick = () => agendaForm(null, { data: hoje() >= CW && hoje() <= fim ? hoje() : CW, turno: 'Manhã', tecnico: '' });
   if ($('#wC')) $('#wC').onclick = copiarSemana;
   $('#wI').onclick = () => imprimir(`<style>@page{size:A4 landscape;margin:8mm}</style><div class="rel"><h2 style="color:#245b43;margin:0 0 8px">Cronograma semanal – ${fmtD(CW)} a ${fmtD(fim)}</h2>${$('table.crono').outerHTML}</div>`);
   $$('.crono td[data-d]').forEach(td => td.onclick = e => {
     const v = e.target.closest('[data-v]');
-    if (v) return agendaForm(S.registros.find(r => r.id === v.dataset.v));
+    if (v) return abrirVisita(S.registros.find(r => r.id === v.dataset.v));
     const pre = { data: td.dataset.d, turno: td.dataset.tu === 'Aviso' ? 'Aviso' : td.dataset.tu, tecnico: td.dataset.t };
-    if (gere || (perm().agenda && pre.tecnico === S.user.id)) agendaForm(null, pre);
+    if (gere) agendaForm(null, pre);
   });
   window.scrollTo(0, 0);
 }
@@ -1022,53 +1033,113 @@ async function copiarSemana() {
   const ja = agenda().filter(r => r.dados.data >= CW && r.dados.data <= addDias(CW, 4)).length;
   if (!(await confirma(`Copiar ${lista.length} visita(s)/aviso(s) da semana de ${fmtD(ant)} para esta semana?${ja ? ` Esta semana já tem ${ja} lançamento(s); eles serão mantidos.` : ''}`, 'Copiar'))) return;
   busy(true, 'Copiando…');
-  try { for (const r of lista) { const d = Object.assign({}, r.dados, { data: addDias(r.dados.data, 7), status: 'Prevista', motivo: '' }); await salvarRegistro('agenda', null, d.data, d, '*', true); } }
+  try { for (const r of lista) { const d = Object.assign({}, r.dados, { data: addDias(r.dados.data, 7), status: 'Prevista', motivo: '', realizadas: [], justificativa: '', empresaRealizada: '', confirmadoPor: '', confirmadoEm: '' }); await salvarRegistro('agenda', null, d.data, d, '*', true); } }
   finally { busy(false); }
   sincronizar(); toast('Semana copiada ✔'); cronograma();
 }
+/* Toque numa visita: quem monta o cronograma edita; a técnica confirma a dela; os demais só veem */
+function abrirVisita(r) {
+  if (!r) return;
+  if (perm().agenda === true) return agendaForm(r);
+  if (r.dados.tecnico === S.user.id) return confirmarVisita(r);
+  verVisita(r);
+}
+function verVisita(r) {
+  const d = r.dados;
+  dialogo(`<h3 style="margin-top:0">${d.tecnico ? 'Visita' : 'Aviso'} – ${fmtD(d.data)}${d.tecnico ? ' · ' + esc(d.turno) : ''}</h3>
+   ${d.tecnico ? `<p><b>${esc(nomeUsr(d.tecnico))}</b><br>${esc(ondeVisita(d))}</p><p class="hint">Previsto: ${esc(ativPrev(d).join(', ') || '—')}</p>` : ''}
+   ${d.obs || d.local ? `<p>${esc(d.obs || d.local)}</p>` : ''}${resumoConf(d) ? `<p><b>${esc(resumoConf(d))}</b></p>` : ''}
+   <div class="dlgbar"><button id="vF">Fechar</button></div>`, fim => { $('#vF').onclick = () => fim(); });
+}
+const chkAtiv = (nome, marcadas) => `<div class="opts">${ATIVIDADES.map(a => `<label><input type="checkbox" name="${nome}" value="${esc(a)}" ${(marcadas || []).includes(a) ? 'checked' : ''}>${esc(a)}</label>`).join('')}</div>`;
+
+/* Programação (administrador e secretária) */
 function agendaForm(r, pre) {
-  const d = r ? r.dados : Object.assign({ data: hoje(), turno: 'Manhã', tecnico: '', empresas: [], local: '', atividade: '', detalhe: '', status: 'Prevista', motivo: '' }, pre || {});
-  const gere = perm().agenda === true, minha = podeAgenda(r) && !gere;   // técnica: só status/observação das visitas dela
+  const d = r ? r.dados : Object.assign({ data: hoje(), turno: 'Manhã', tecnico: '', empresas: [], atividades: [], obs: '', status: 'Prevista' }, pre || {});
   const emps = (d.empresas || []).slice();
-  const aviso = d.turno === 'Aviso' || (!d.tecnico && r);
-  dialogo(`<h3 style="margin-top:0">${r ? (aviso ? 'Aviso' : 'Visita') : 'Novo lançamento no cronograma'}</h3>
+  const aviso = d.turno === 'Aviso' || (r && !d.tecnico);
+  dialogo(`<h3 style="margin-top:0">${r ? (aviso ? 'Aviso' : 'Visita programada') : 'Programar no cronograma'}</h3>
    <div class="in2">
     <div class="f"><label>Data</label><input type="date" id="aD" value="${esc(d.data)}"></div>
-    <div class="f"><label>Turno</label><select id="aT">${TURNOS.concat(['Aviso']).map(t => `<option value="${t}" ${d.turno === t ? 'selected' : ''}>${t === 'Aviso' ? 'Aviso geral (sem técnica)' : t}</option>`).join('')}</select></div>
+    <div class="f"><label>Turno</label><select id="aT">${TURNOS.concat(['Aviso']).map(t => `<option value="${t}" ${(aviso ? 'Aviso' : d.turno) === t ? 'selected' : ''}>${t === 'Aviso' ? 'Aviso geral (sem técnica)' : t}</option>`).join('')}</select></div>
     <div class="f" id="wTec"><label>Técnica</label><select id="aU">${tecnicos().concat(d.tecnico && !tecnicos().some(u => u.id === d.tecnico) ? [{ id: d.tecnico, nome: nomeUsr(d.tecnico) }] : []).map(u => `<option value="${esc(u.id)}" ${d.tecnico === u.id ? 'selected' : ''}>${esc(u.nome)}</option>`).join('') || '<option value="">(sem técnicas cadastradas)</option>'}</select></div>
     <div class="f" id="wEmp"><label>Empresa(s)</label><div id="chips"></div><input id="aQ" placeholder="Buscar empresa para incluir…" autocomplete="off"><div id="aRes"></div></div>
-    <div class="f"><label id="lLoc">Local / descrição livre</label><input id="aL" value="${esc(d.local)}" placeholder="Ex.: PGR no escritório, Reunião às 13h"></div>
-    <div class="f" id="wAt"><label>Atividade</label><select id="aA"><option value="">—</option>${ATIVIDADES.map(a => `<option ${d.atividade === a ? 'selected' : ''}>${a}</option>`).join('')}</select></div>
-    <div class="f" id="wDt"><label>Detalhe</label><input id="aX" value="${esc(d.detalhe)}" placeholder="Ex.: 7:00, NR 35, visita mensal"></div>
-    <div class="f" id="wSt"><label>Situação</label><select id="aS">${['Prevista', 'Realizada', 'Não realizada'].map(s => `<option ${d.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
-    <div class="f" id="wMo"><label>Observação / motivo</label><input id="aM" value="${esc(d.motivo)}"></div>
+    <div class="f" id="wAt"><label>Atividades previstas</label>${chkAtiv('aAt', ativPrev(d))}</div>
+    <div class="f"><label id="lObs">Observação</label><textarea id="aO" style="min-height:60px">${esc(d.obs || d.local || '')}</textarea></div>
+    ${r && resumoConf(d) ? `<div class="aviso" style="margin:0"><b>Confirmação da técnica:</b> ${esc(resumoConf(d))}</div>` : ''}
    </div>
-   <div class="dlgbar">${r && gere ? '<button class="dan" id="aE">Excluir</button>' : ''}<div style="flex:1"></div><button id="aF">Fechar</button>${(d.empresas || []).length === 1 ? '<button id="aO">Abrir empresa</button>' : ''}${gere || minha || (!r && perm().agenda) ? '<button class="pri" id="aSv">Salvar</button>' : ''}</div>`, fim => {
-    const chips = () => { $('#chips').innerHTML = emps.map((id, i) => `<span class="chip">${esc(nomeEmp(empresa(id)))}${gere || !r ? ` <a href="#" data-x="${i}">✕</a>` : ''}</span>`).join(''); $$('#chips [data-x]').forEach(a => a.onclick = e => { e.preventDefault(); emps.splice(+a.dataset.x, 1); chips(); }); };
+   <div class="dlgbar">${r ? '<button class="dan" id="aE">Excluir</button>' : ''}<div style="flex:1"></div><button id="aF">Fechar</button>${r && !aviso ? '<button id="aC">Confirmar realização</button>' : ''}<button class="pri" id="aSv">Salvar</button></div>`, fim => {
+    const chips = () => { $('#chips').innerHTML = emps.map((id, i) => `<span class="chip">${esc(nomeEmp(empresa(id)))} <a href="#" data-x="${i}">✕</a></span>`).join(''); $$('#chips [data-x]').forEach(a => a.onclick = e => { e.preventDefault(); emps.splice(+a.dataset.x, 1); chips(); }); };
     chips();
-    $('#aQ').oninput = () => {
-      const q = norm($('#aQ').value).trim();
-      const res = q.length < 2 ? [] : S.empresas.filter(e => !emps.includes(e.id) && norm([e.fantasia, e.razao, e.codigo].join(' ')).includes(q)).slice(0, 6);
-      $('#aRes').innerHTML = res.map(e => `<button type="button" class="emp sm2" data-e="${esc(e.id)}">${esc(nomeEmp(e))} <small>${esc(e.cidade || '')}</small></button>`).join('');
-      $$('#aRes [data-e]').forEach(b => b.onclick = () => { emps.push(b.dataset.e); $('#aQ').value = ''; $('#aRes').innerHTML = ''; chips(); });
-    };
-    const modo = () => { const av = $('#aT').value === 'Aviso'; ['wTec', 'wEmp', 'wAt', 'wDt', 'wSt', 'wMo'].forEach(k => $('#' + k).style.display = av ? 'none' : ''); $('#lLoc').textContent = av ? 'Aviso' : 'Local / descrição livre'; };
+    buscaEmpresa('#aQ', '#aRes', id => { if (!emps.includes(id)) emps.push(id); chips(); });
+    const modo = () => { const av = $('#aT').value === 'Aviso'; ['wTec', 'wEmp', 'wAt'].forEach(k => $('#' + k).style.display = av ? 'none' : ''); $('#lObs').textContent = av ? 'Aviso' : 'Observação'; };
     $('#aT').onchange = modo; modo();
-    if (!gere) { ['aD', 'aT', 'aU', 'aQ', 'aL', 'aA', 'aX'].forEach(k => { if (r || k === 'aU') $('#' + k).disabled = true; }); if (!r) $('#aT').querySelector('[value=Aviso]').remove(); }
     $('#aF').onclick = () => fim();
-    if ($('#aO')) $('#aO').onclick = () => { fim(); escolher(d.empresas[0]); };
-    if ($('#aE')) $('#aE').onclick = async () => { await excluirRegistro(r); fim(); toast('Excluído'); cronograma(); };
-    if ($('#aSv')) $('#aSv').onclick = async () => {
-      const av = $('#aT').value === 'Aviso';
-      const n = { data: $('#aD').value, turno: $('#aT').value, tecnico: av ? '' : $('#aU').value, empresas: av ? [] : emps, local: $('#aL').value.trim(),
-        atividade: av ? '' : $('#aA').value, detalhe: av ? '' : $('#aX').value.trim(), status: av ? 'Prevista' : $('#aS').value, motivo: av ? '' : $('#aM').value.trim() };
+    if ($('#aC')) $('#aC').onclick = () => { fim(); confirmarVisita(r); };
+    if ($('#aE')) $('#aE').onclick = async () => { if (!(await confirma('Excluir esta programação?', 'Excluir'))) return; await excluirRegistro(r); toast('Excluído'); if (VIEW) VIEW(); };
+    $('#aSv').onclick = async () => {
+      const av = $('#aT').value === 'Aviso', obs = $('#aO').value.trim();
+      const n = Object.assign({}, r ? r.dados : {}, { data: $('#aD').value, turno: $('#aT').value, tecnico: av ? '' : $('#aU').value, empresas: av ? [] : emps,
+        atividades: av ? [] : $$('input[name=aAt]:checked').map(x => x.value), obs, local: '', detalhe: '', atividade: '', status: (r && r.dados.status) || 'Prevista' });
       if (!/^\d{4}-\d{2}-\d{2}$/.test(n.data)) return toast('Informe a data.');
-      if (av && !n.local) return toast('Escreva o aviso.');
+      if (av && !obs) return toast('Escreva o aviso.');
       if (!av && !n.tecnico) return toast('Escolha a técnica.');
-      if (!av && !n.empresas.length && !n.local) return toast('Inclua a empresa ou descreva o local.');
+      if (!av && !n.empresas.length) return toast('Inclua a empresa.');
       await salvarRegistro('agenda', r && r.id, n.data, n, '*');
-      fim(); toast('Cronograma atualizado ✔');
-      if (VIEW === cronograma) cronograma(); else if (VIEW) VIEW();
+      fim(); toast('Cronograma atualizado ✔'); if (VIEW) VIEW();
+    };
+  });
+}
+/* Busca de empresa com lista de resultados (usada no cronograma) */
+function buscaEmpresa(inp, box, escolhe) {
+  $(inp).oninput = () => {
+    const q = norm($(inp).value).trim();
+    const res = q.length < 2 ? [] : S.empresas.filter(e => norm([e.fantasia, e.razao, e.codigo].join(' ')).includes(q)).slice(0, 6);
+    $(box).innerHTML = res.map(e => `<button type="button" class="emp sm2" data-e="${esc(e.id)}">${esc(nomeEmp(e))} <small>${esc(e.cidade || '')}</small></button>`).join('');
+    $$(box + ' [data-e]').forEach(b => b.onclick = () => { $(inp).value = ''; $(box).innerHTML = ''; escolhe(b.dataset.e); });
+  };
+}
+
+/* Confirmação da técnica: foi? quais atividades? se não foi, justificativa ou empresa onde foi */
+function confirmarVisita(r) {
+  const d = r.dados;
+  let resp = d.status === 'Realizada' ? 'sim' : d.status === 'Não realizada' ? 'nao' : d.status === 'Realizada em outra empresa' ? 'outra' : '';
+  let outraEmp = d.empresaRealizada || '';
+  const marcadas = (d.realizadas || []).length ? d.realizadas : ativPrev(d);
+  dialogo(`<h3 style="margin-top:0">Confirmar visita</h3>
+   <p style="margin:0 0 4px"><b>${esc(ondeVisita(d))}</b></p>
+   <p class="hint" style="margin:0 0 12px">${fmtD(d.data)} · ${esc(d.turno)}${ativPrev(d).length ? ' · Previsto: ' + esc(ativPrev(d).join(', ')) : ''}${d.obs ? '<br>' + esc(d.obs) : ''}</p>
+   <div class="f"><label>A visita foi realizada?</label><div class="opts">
+    <label><input type="radio" name="cR" value="sim" ${resp === 'sim' ? 'checked' : ''}>Sim, fui</label>
+    <label><input type="radio" name="cR" value="nao" ${resp === 'nao' ? 'checked' : ''}>Não fui</label>
+    <label><input type="radio" name="cR" value="outra" ${resp === 'outra' ? 'checked' : ''}>Fui em outra empresa</label></div></div>
+   <div id="cOutra" class="f" style="margin-top:10px"><label>Empresa onde foi</label><div id="cEmp"></div><input id="cQ" placeholder="Buscar empresa…" autocomplete="off"><div id="cRes"></div></div>
+   <div id="cAtiv" class="f" style="margin-top:10px"><label>Atividades realizadas</label>${chkAtiv('cA', marcadas)}</div>
+   <div id="cJust" class="f" style="margin-top:10px"><label>Justificativa *</label><textarea id="cJ" style="min-height:60px">${esc(d.justificativa)}</textarea></div>
+   <div class="dlgbar"><button id="cF">Cancelar</button><button class="pri" id="cS">Confirmar</button></div>`, fim => {
+    const empTxt = () => { $('#cEmp').innerHTML = outraEmp ? `<span class="chip">${esc(nomeEmp(empresa(outraEmp)))}</span>` : ''; };
+    const modo = () => {
+      resp = ($('input[name=cR]:checked') || {}).value || '';
+      $('#cOutra').style.display = resp === 'outra' ? '' : 'none';
+      $('#cAtiv').style.display = resp === 'sim' || resp === 'outra' ? '' : 'none';
+      $('#cJust').style.display = resp === 'nao' ? '' : 'none';
+    };
+    $$('input[name=cR]').forEach(x => x.onchange = modo); modo(); empTxt();
+    buscaEmpresa('#cQ', '#cRes', id => { outraEmp = id; empTxt(); });
+    $('#cF').onclick = () => fim();
+    $('#cS').onclick = async () => {
+      if (!resp) return toast('Responda se a visita foi realizada.');
+      const ativ = $$('input[name=cA]:checked').map(x => x.value), just = $('#cJ').value.trim();
+      if (resp === 'nao' && !just) return toast('Escreva a justificativa.');
+      if (resp === 'outra' && !outraEmp) return toast('Escolha a empresa onde foi.');
+      if (resp !== 'nao' && !ativ.length) return toast('Marque as atividades realizadas.');
+      const n = Object.assign({}, d, {
+        status: resp === 'sim' ? 'Realizada' : resp === 'nao' ? 'Não realizada' : 'Realizada em outra empresa',
+        realizadas: resp === 'nao' ? [] : ativ, justificativa: resp === 'nao' ? just : '', empresaRealizada: resp === 'outra' ? outraEmp : '',
+        confirmadoPor: S.user.nome, confirmadoEm: new Date().toISOString()
+      });
+      await salvarRegistro('agenda', r.id, n.data, n, '*');
+      fim(); toast('Visita confirmada ✔'); if (VIEW) VIEW();
     };
   });
 }
@@ -1095,12 +1166,12 @@ function mural() {
    <div class="toolbar"><button class="pri" id="mEmp">🏢 Escolher empresa</button><button id="mCro">📅 Cronograma</button>${isAdm() ? '<button id="mAdm">⚙ Administração</button>' : ''}</div>
    ${isAdm() && pendUsr() ? `<div class="aviso">👤 ${pendUsr()} cadastro(s) aguardando sua aprovação. <a href="#" id="lUsr">Ver</a></div>` : ''}
    ${S.fila.some(f => f.erro) ? '<div class="erro">⚠ Há alterações que não puderam ser enviadas. <a href="#" id="lPend">Ver detalhes</a></div>' : ''}
-   ${avisos.length ? `<div class="mural av">📢 ${avisos.map(r => `<div><b>${esc(SEMANA[difDias(seg, r.dados.data)] || fmtD(r.dados.data))}:</b> ${esc(r.dados.local)}</div>`).join('')}</div>` : ''}
+   ${avisos.length ? `<div class="mural av">📢 ${avisos.map(r => `<div><b>${esc(SEMANA[difDias(seg, r.dados.data)] || fmtD(r.dados.data))}:</b> ${esc(r.dados.obs || r.dados.local)}</div>`).join('')}</div>` : ''}
    ${meusHoje.length ? `<div class="sec"><h2>Sua agenda de hoje</h2><div style="padding:10px 14px">${meusHoje.map(r => { const d = r.dados; return `<div class="hoje">
-     <div><span class="tag s-pe">${esc(d.turno)}</span> <b>${esc(ondeVisita(d))}</b><br><span class="hint">${esc([d.atividade, d.detalhe].filter(Boolean).join(' · '))}${d.status !== 'Prevista' ? ' · ' + esc(d.status) : ''}</span></div>
-     <div>${(d.empresas || []).map(id => `<button class="pri sm" data-abre="${esc(id)}">Abrir ${esc(nomeEmp(empresa(id)))}</button>`).join(' ')} <button class="sm" data-v="${esc(r.id)}">Situação</button></div></div>`; }).join('')}</div></div>` : ''}
+     <div><span class="tag s-pe">${esc(d.turno)}</span> <b>${esc(ondeVisita(d))}</b><br><span class="hint">${esc(ativPrev(d).join(' · '))}${d.obs ? ' — ' + esc(d.obs) : ''}</span>${resumoConf(d) ? `<br><span class="tag ${d.status === 'Não realizada' ? 's-nc' : 's-ok'}">${esc(resumoConf(d))}</span>` : ''}</div>
+     <div>${(d.empresas || []).map(id => `<button class="pri sm" data-abre="${esc(id)}">Abrir ${esc(nomeEmp(empresa(id)))}</button>`).join(' ')} <button class="sm" data-cf="${esc(r.id)}">${d.status && d.status !== 'Prevista' ? 'Alterar confirmação' : 'Confirmar visita'}</button></div></div>`; }).join('')}</div></div>` : ''}
    <div class="sec"><h2>Cronograma da semana · ${fmtD(seg).slice(0, 5)} a ${fmtD(sex).slice(0, 5)}</h2><div style="padding:6px 14px 12px">
-    ${sem.filter(r => r.dados.tecnico).length ? SEMANA.map((n, i) => { const iso = addDias(seg, i), l = sem.filter(r => r.dados.data === iso && r.dados.tecnico); return l.length ? `<div class="dia ${iso === h ? 'hj' : ''}"><b>${n} ${fmtD(iso).slice(0, 5)}</b>${l.map(r => `<div class="li" data-v="${esc(r.id)}"><i style="background:${corTec(r.dados.tecnico)}"></i><span><b>${esc(nomeUsr(r.dados.tecnico))}</b> · ${esc(r.dados.turno)} · ${esc(ondeVisita(r.dados))}${r.dados.atividade ? ' <span class="hint">(' + esc(r.dados.atividade) + ')</span>' : ''}${r.dados.status === 'Realizada' ? ' ✔' : r.dados.status === 'Não realizada' ? ' ✖' : ''}</span></div>`).join('')}</div>` : ''; }).join('') : '<p class="hint">Nenhuma visita programada para esta semana.</p>'}
+    ${sem.filter(r => r.dados.tecnico).length ? SEMANA.map((n, i) => { const iso = addDias(seg, i), l = sem.filter(r => r.dados.data === iso && r.dados.tecnico); return l.length ? `<div class="dia ${iso === h ? 'hj' : ''}"><b>${n} ${fmtD(iso).slice(0, 5)}</b>${l.map(r => `<div class="li" data-v="${esc(r.id)}"><i style="background:${corTec(r.dados.tecnico)}"></i><span><b>${esc(nomeUsr(r.dados.tecnico))}</b> · ${esc(r.dados.turno)} · ${esc(ondeVisita(r.dados))}${ativPrev(r.dados).length ? ' <span class="hint">(' + esc(ativPrev(r.dados).join(', ')) + ')</span>' : ''}${ST_ICONE[r.dados.status] ? ' ' + ST_ICONE[r.dados.status] : ''}</span></div>`).join('')}</div>` : ''; }).join('') : '<p class="hint">Nenhuma visita programada para esta semana.</p>'}
     <button class="sm" id="mCro2">Ver grade completa</button></div></div>
    <div class="sec"><h2>Documentos vencidos · ${venc.length}</h2>${venc.length ? `<table class="list" style="border:0"><tbody>${venc.map(linhaVal).join('')}</tbody></table>` : '<p class="hint" style="padding:0 14px">Nenhum documento vencido. 👍</p>'}</div>
    <div class="sec"><h2>A vencer nos próximos 30 dias · ${aV.length}</h2>${aV.length ? `<table class="list" style="border:0"><tbody>${aV.map(linhaVal).join('')}</tbody></table>` : '<p class="hint" style="padding:0 14px">Nada vencendo nos próximos 30 dias.</p>'}</div>
@@ -1111,7 +1182,8 @@ function mural() {
   if ($('#lUsr')) $('#lUsr').onclick = e => { e.preventDefault(); abrirUsuarios(); };
   if ($('#lPend')) $('#lPend').onclick = e => { e.preventDefault(); telaSync(); };
   $$('[data-abre]').forEach(b => b.onclick = () => escolher(b.dataset.abre));
-  $$('#view [data-v]').forEach(b => b.onclick = () => agendaForm(S.registros.find(r => r.id === b.dataset.v)));
+  $$('#view [data-v]').forEach(b => b.onclick = () => abrirVisita(S.registros.find(r => r.id === b.dataset.v)));
+  $$('#view [data-cf]').forEach(b => b.onclick = () => confirmarVisita(S.registros.find(r => r.id === b.dataset.cf)));
   $$('tr[data-emp]').forEach(tr => tr.onclick = async () => { await escolher(tr.dataset.emp, true); tr.dataset.go === 'val' ? validades() : plano(); });
   $('#mSenha').onclick = trocarSenha; $('#mSync').onclick = telaSync; $('#mSair').onclick = sair;
   window.scrollTo(0, 0);
