@@ -1,3 +1,57 @@
-# Portal ROMSEG
+# Portal ROMSEG – Gestão Integrada de SST
 
-Gestão Integrada de SST – funciona offline e sincroniza com o Google Drive quando há internet.
+App que funciona **com ou sem internet**. Tudo o que é lançado fica guardado no aparelho e é enviado
+para a planilha no Google Drive assim que a conexão volta.
+
+```
+docs/          → o app (telas, regras, modo offline) – publicado pelo GitHub Pages
+apps-script/   → o "porteiro" no Google: login, perfis e gravação na planilha
+```
+
+## Instalação do servidor (uma vez, na conta portalromseg@gmail.com)
+
+1. Acesse **script.google.com** › **Novo projeto**. Dê o nome *Portal ROMSEG – Servidor*.
+2. Apague o conteúdo de `Código.gs` e cole o arquivo [`apps-script/Codigo.gs`](apps-script/Codigo.gs).
+3. Salve. No alto, escolha a função **instalar** e clique em **Executar**. Autorize o acesso.
+4. Abra **Registro de execução**: aparecem o usuário (portalromseg@gmail.com) e a **senha provisória**.
+   A planilha *Portal ROMSEG – Banco de dados* é criada no Drive.
+5. **Implantar › Nova implantação** › tipo **App da Web**
+   - Executar como: **Eu**
+   - Quem pode acessar: **Qualquer pessoa**
+6. Copie a URL que termina em `/exec` e cole em [`docs/config.js`](docs/config.js).
+
+> Ao alterar o `Codigo.gs`, use **Implantar › Gerenciar implantações › Editar › Nova versão**
+> para manter a mesma URL.
+
+## Publicação do app (GitHub Pages)
+
+Settings › Pages › *Build and deployment*: **Deploy from a branch**, branch **main**, pasta **/docs**.
+Endereço: https://portalromseg-arch.github.io/portal-romseg/
+
+## Perfis
+
+| Perfil | Lançar | Editar | Excluir | Administração |
+|---|---|---|---|---|
+| Administrador | ✔ | tudo | ✔ | ✔ |
+| Técnico | ✔ | o que lançou | – | – |
+| Secretária | ✔ | o que lançou | – | – (a definir) |
+
+As regras ficam em `PERM`, no início do `Codigo.gs`.
+
+## Como funciona o offline
+
+- Cada lançamento é gravado no aparelho e entra numa fila de envio.
+- Ao reconectar (ou a cada 2 minutos), a fila é enviada e o aparelho baixa o que mudou no servidor.
+- Se duas pessoas alterarem o mesmo registro, vale a versão do servidor e a outra fica guardada
+  em **Sincronização › Conflitos** para conferência.
+- O primeiro login em cada aparelho precisa de internet. A sessão vale 90 dias.
+
+## Módulos
+
+- [x] Base: login, perfis, escolha da empresa, sincronização, importação de empresas
+- [x] Plano de ação integrado
+- [ ] Investigação de acidentes (RIO)
+- [ ] Processo da CIPA
+- [ ] Auditorias
+- [ ] Controle de validades
+- [ ] Treinamentos

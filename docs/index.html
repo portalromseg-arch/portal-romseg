@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#245b43">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Portal ROMSEG">
+<title>Portal ROMSEG – Gestão Integrada de SST</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="img/icon-192.png">
+<link rel="apple-touch-icon" href="img/icon-192.png">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header class="top">
+ <img src="img/logo.png" alt="Romseg" id="logo">
+ <div class="tit"><h1>Portal ROMSEG</h1><small id="empTopo">Gestão Integrada de SST</small></div>
+ <div class="sp"></div>
+ <button id="bSync" class="sync" title="Sincronização"><i id="syncDot"></i><span id="syncTxt">…</span></button>
+ <button id="bHome" title="Início">⌂<span class="hide-m"> Início</span></button>
+</header>
+<main id="view"><div class="empty">Carregando…</div></main>
+<footer class="rod"><img src="img/logo.png" alt=""><span>Romseg • Segurança e Saúde do Trabalho</span><span id="versao"></span></footer>
+<div class="toast" id="toast"></div>
+<div id="busy"><div class="spin"></div><div id="busyT">Carregando…</div></div>
+<dialog id="dlg"><div id="dlgB"></div></dialog>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
