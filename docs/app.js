@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.4.11';
+const VERSAO_APP = '0.4.12';
 const VERSAO_SERVIDOR = 3;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -1421,7 +1421,8 @@ function acharEmpresa(trecho) {
   const t = nomeN(trecho).replace(/\bpostos\b/g, 'posto').replace(/\bs j\b|\bsj\b/g, 'sao jorge');
   if (t.length < 3) return [];
   const idx = IDX_EMP || indiceEmpresas();
-  const rank = l => l.slice().sort((a, b) => (b.e.periodicidade ? 1 : 0) - (a.e.periodicidade ? 1 : 0) || (+a.e.codigo || 9e9) - (+b.e.codigo || 9e9));
+  const matriz = e => /\/0001/.test(e.cnpj || '') ? 1 : 0;   // mesmo nome: prefere a que já tem periodicidade, depois a matriz
+  const rank = l => l.slice().sort((a, b) => (b.e.periodicidade ? 1 : 0) - (a.e.periodicidade ? 1 : 0) || matriz(b.e) - matriz(a.e) || (+a.e.codigo || 9e9) - (+b.e.codigo || 9e9));
   const unico = l => { const vistos = new Set(); return rank(l).filter(x => { const k = x.f || x.r; if (vistos.has(k)) return false; vistos.add(k); return true; }); };
   let r = idx.filter(x => x.f === t || x.r === t); if (r.length) return [rank(r)[0].e];
   r = unico(idx.filter(x => x.f && x.f.length >= 4 && (' ' + t + ' ').includes(' ' + x.f + ' '))).sort((a, b) => b.f.length - a.f.length);
