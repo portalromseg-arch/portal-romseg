@@ -180,3 +180,5 @@ table.ctl th:nth-child(6),table.ctl td:nth-child(6){left:592px;width:150px;min-w
 @media print{table.ctl th,table.ctl td{position:static!important;box-shadow:none!important}table.ctl{width:100%}}
 .vis.folga{background:#eceff1;border-style:dashed;border-color:#90a4ae}
 .vis.folga b{color:#455a64}
+table.crono td.dt{background:#cfd8d4;vertical-align:middle}
+.tdt{display:block;font-size:9.5px;font-weight:bold;text-transform:uppercase;color:#455a64;margin:2px 0 1px;letter-spacing:.03em}

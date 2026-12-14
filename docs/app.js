@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.4.9';
+const VERSAO_APP = '0.4.10';
 const VERSAO_SERVIDOR = 3;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -1013,7 +1013,12 @@ function cronograma() {
   const dias = SEMANA.map((n, i) => ({ n, iso: addDias(CW, i) })), fim = dias[4].iso;
   const sem = agenda().filter(r => r.dados.data >= CW && r.dados.data <= fim);
   const ids = tecnicos().map(u => u.id); sem.forEach(r => { if (r.dados.tecnico && !ids.includes(r.dados.tecnico)) ids.push(r.dados.tecnico); });
-  const cel = (iso, tec, turno) => sem.filter(r => r.dados.data === iso && r.dados.tecnico === tec && (r.dados.turno === turno || (turno === 'Manhã' && r.dados.turno === 'Dia todo'))).map(r => visitaBox(r)).join('');
+  const doDia = (iso, tec) => sem.filter(r => r.dados.data === iso && r.dados.tecnico === tec);
+  const temDiaTodo = (iso, tec) => doDia(iso, tec).some(r => r.dados.turno === 'Dia todo');
+  const cel = (iso, tec, turno) => doDia(iso, tec).filter(r => r.dados.turno === turno).map(r => visitaBox(r)).join('');
+  // dia todo: manhã e tarde viram uma célula só; o que for de um turno só aparece junto, com o turno indicado
+  const celDiaTodo = (iso, tec) => { const ord = { 'Dia todo': 0, 'Manhã': 1, 'Tarde': 2 };
+    return doDia(iso, tec).sort((a, b) => ord[a.dados.turno] - ord[b.dados.turno]).map(r => (r.dados.turno === 'Dia todo' ? '<span class="tdt">dia todo</span>' : `<span class="tdt">${esc(r.dados.turno.toLowerCase())}</span>`) + visitaBox(r)).join(''); };
   const gere = perm().agenda === true;
   $('#view').innerHTML = topo('Cronograma semanal') + `
    <div class="toolbar"><button id="wA">◀</button><b style="min-width:150px;text-align:center">${fmtD(CW)} a ${fmtD(fim)}</b><button id="wP">▶</button><button id="wH">Hoje</button>
@@ -1021,7 +1026,7 @@ function cronograma() {
    <div style="overflow:auto"><table class="crono"><colgroup><col style="width:96px"><col style="width:58px">${dias.map(() => '<col>').join('')}</colgroup><thead><tr><th colspan="2"></th>${dias.map(d => `<th class="${d.iso === hoje() ? 'hj' : ''}">${fmtD(d.iso).slice(0, 5)}<br>${d.n}</th>`).join('')}</tr></thead><tbody>
     <tr class="av"><td colspan="2">Avisos</td>${dias.map(d => `<td data-d="${d.iso}" data-t="" data-tu="Aviso">${sem.filter(r => r.dados.data === d.iso && !r.dados.tecnico).map(r => visitaBox(r)).join('')}</td>`).join('')}</tr>
     ${ids.map(id => ['Manhã', 'Tarde'].map((tu, k) => `<tr>${k ? '' : `<td rowspan="2" class="tec" style="background:${corTec(id)}">${esc(nomeUsr(id))}</td>`}<td class="tu">${tu}</td>
-      ${dias.map(d => `<td data-d="${d.iso}" data-t="${esc(id)}" data-tu="${tu}">${cel(d.iso, id, tu)}</td>`).join('')}</tr>`).join('')).join('')}
+      ${dias.map(d => temDiaTodo(d.iso, id) ? (k ? '' : `<td rowspan="2" class="dt" data-d="${d.iso}" data-t="${esc(id)}" data-tu="Dia todo">${celDiaTodo(d.iso, id)}</td>`) : `<td data-d="${d.iso}" data-t="${esc(id)}" data-tu="${tu}">${cel(d.iso, id, tu)}</td>`).join('')}</tr>`).join('')).join('')}
    </tbody></table></div>
    ${ids.length ? '' : '<p class="hint">Nenhum usuário com perfil Técnico ativo. Cadastre ou aprove as técnicas em Usuários e perfis.</p>'}
    <p class="hint">${gere ? 'Toque num espaço vazio para lançar; toque numa visita para alterar.' : 'Toque na sua visita para confirmar se foi realizada.'} ✔ realizada · ✖ não realizada · ↪ foi em outra empresa</p>`;
