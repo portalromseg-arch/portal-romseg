@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.4.4';
+const VERSAO_APP = '0.4.5';
 const VERSAO_SERVIDOR = 3;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -1204,21 +1204,28 @@ function situacaoEmpresa(e, v) {
   } else if (per === 'Sob demanda') { st = 'na'; txt = 'Sob demanda'; }
   return { ult, prox, st, txt };
 }
-let CV = { ano: 0, tec: '', per: '', q: '', sus: false };
+let CV = { de: '', ate: '', tec: '', per: '', q: '', sus: false };
+/* lista de meses 'AAAA-MM' entre dois meses (no máximo 36) */
+function mesesEntre(de, ate) { const out = []; let [y, m] = de.split('-').map(Number); const [y2, m2] = ate.split('-').map(Number); while ((y < y2 || (y === y2 && m <= m2)) && out.length < 36) { out.push(y + '-' + String(m).padStart(2, '0')); if (++m > 12) { m = 1; y++; } } return out; }
+const nomeMes = ym => MESES[+ym.slice(5) - 1] + '/' + ym.slice(2, 4);
+const fimMes = ym => { const [y, m] = ym.split('-').map(Number); return ym + '-' + String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0'); };
 function controleVisitas() {
   if (perm().agenda !== true) return mural();
   const servVelho = S.versaoServ && S.versaoServ < VERSAO_SERVIDOR;
   VIEW = controleVisitas;
-  CV.ano = CV.ano || +hoje().slice(0, 4);
+  const mesHoje = hoje().slice(0, 7);
+  if (!CV.de) { CV.de = hoje().slice(0, 4) + '-01'; CV.ate = hoje().slice(0, 4) + '-12'; }
+  if (CV.ate < CV.de) CV.ate = CV.de;
+  const meses = mesesEntre(CV.de, CV.ate);
   const vis = visitasPorEmpresa(), q = norm(CV.q), mesAtual = hoje().slice(0, 7);
   let lista = S.empresas.filter(e => e.periodicidade || vis[e.id]);
   lista = lista.filter(e => (CV.sus || e.contrato !== 'Suspenso') && (!CV.tec || e.tecnicoResp === CV.tec) && (!CV.per || e.periodicidade === CV.per) && (!q || norm(nomeEmp(e) + ' ' + (e.razao || '') + ' ' + (e.localVisita || '')).includes(q)));
   const linhas = lista.map(e => ({ e, v: vis[e.id], s: situacaoEmpresa(e, vis[e.id]) }))
     .sort((a, b) => ({ atr: 0, prev: 1, ok: 2, na: 3, sus: 4 }[a.s.st] - { atr: 0, prev: 1, ok: 2, na: 3, sus: 4 }[b.s.st]) || nomeEmp(a.e).localeCompare(nomeEmp(b.e), 'pt-BR'));
-  const cel = (x, m) => {
-    const ym = CV.ano + '-' + String(m).padStart(2, '0'), v = x.v || { real: [], prev: [], nao: [] };
+  const cel = (x, ym) => {
+    const v = x.v || { real: [], prev: [], nao: [] };
     const r = v.real.filter(y => y.data.startsWith(ym)).length, p = v.prev.filter(y => y.data.startsWith(ym)).length, n = v.nao.filter(y => y.data.startsWith(ym)).length;
-    const meta = x.e.contrato === 'Suspenso' ? null : metaMes(x.e.periodicidade, CV.ano, m);
+    const meta = x.e.contrato === 'Suspenso' ? null : metaMes(x.e.periodicidade, +ym.slice(0, 4), +ym.slice(5));
     let cls = '';
     if (ym < mesAtual && meta) cls = r >= meta ? 'ok' : r ? 'parc' : 'falta';
     else if (ym === mesAtual && meta) cls = r >= meta ? 'ok' : r + p >= meta ? 'and' : 'parc';
@@ -1226,13 +1233,23 @@ function controleVisitas() {
     const t = (r || p || n || meta) ? `${r}${meta ? '/' + meta : ''}${p ? `<small>+${p} prev.</small>` : ''}${n ? `<small class="late">${n} não</small>` : ''}` : '';
     return `<td class="mc ${cls}">${t}</td>`;
   };
+  // total no período (até o mês atual para a meta)
+  const total = x => {
+    const v = x.v || { real: [], prev: [], nao: [] }, de = CV.de + '-01', ate = fimMes(CV.ate), dentro = y => y.data >= de && y.data <= ate;
+    const r = v.real.filter(dentro).length, p = v.prev.filter(dentro).length;
+    let meta = 0; if (x.e.contrato !== 'Suspenso') meses.filter(ym => ym <= mesHoje).forEach(ym => { meta += metaMes(x.e.periodicidade, +ym.slice(0, 4), +ym.slice(5)) || 0; });
+    const cls = meta ? (r >= meta ? 'ok' : r ? 'parc' : 'falta') : r ? 'ok' : '';
+    return `<td class="mc tot ${cls}">${r}${meta ? '/' + meta : ''}${p ? `<small>+${p} prev.</small>` : ''}</td>`;
+  };
   const tags = { atr: 's-nc', prev: 's-ab', ok: 's-ok', na: 's-na', sus: 's-na' };
   const nAtr = linhas.filter(x => x.s.st === 'atr').length;
   $('#view').innerHTML = topo('Controle de visitas por empresa') + (servVelho ? `<div class="erro">⚠ O servidor está desatualizado e ainda não guarda periodicidade, técnica responsável e histórico. Atualize o Código.gs (Implantar › Nova versão) e importe a aba GERAL de novo.</div>` : '') + (!linhasComPer() && isAdm() ? `<div class="aviso">Nenhuma empresa tem periodicidade definida. Importe a <b>aba GERAL</b> em Administração › Importar planilha de visitas (botão "Periodicidades (aba GERAL)"), ou toque numa empresa para definir.</div>` : '') + `
    <div class="cards"><div class="card"><b>${linhas.filter(x => x.e.contrato !== 'Suspenso' && INTERVALO[x.e.periodicidade]).length}</b><span>Com visita periódica</span></div>
     <div class="card ${nAtr ? 'alert' : ''}"><b>${nAtr}</b><span>Atrasadas</span></div><div class="card"><b>${linhas.filter(x => x.s.st === 'ok').length}</b><span>Em dia</span></div></div>
    <div class="toolbar">
-    <select id="cA">${[CV.ano - 1, CV.ano, CV.ano + 1].map(a => `<option ${a === CV.ano ? 'selected' : ''}>${a}</option>`).join('')}</select>
+    <label class="hint">De</label><input type="month" id="cDe" value="${CV.de}" style="max-width:160px"><label class="hint">até</label><input type="month" id="cAte" value="${CV.ate}" style="max-width:160px">
+    <button class="sm" data-per="mes">Este mês</button><button class="sm" data-per="tri">Últimos 3 meses</button><button class="sm" data-per="ano">Este ano</button>
+   </div><div class="toolbar">
     <select id="cT"><option value="">Todas as técnicas</option>${tecnicos().map(u => `<option value="${esc(u.id)}" ${CV.tec === u.id ? 'selected' : ''}>${esc(u.nome)}</option>`).join('')}</select>
     <select id="cP"><option value="">Todas as periodicidades</option>${PERIODOS.map(p => `<option ${CV.per === p ? 'selected' : ''}>${p}</option>`).join('')}</select>
     <input id="cQ" placeholder="Buscar empresa…" value="${esc(CV.q)}">
@@ -1240,15 +1257,23 @@ function controleVisitas() {
     ${isAdm() ? '<button id="cAdd">+ Empresa no controle</button>' : ''}
     <button id="cPr">🖨 Imprimir quadro</button><button id="cRel">📄 Relatório de visitas</button>
    </div>
-   ${linhas.length ? `<div style="overflow:auto"><table class="list ctl"><thead><tr><th>Empresa</th><th>Técnica</th><th>Periodic.</th><th>Última</th><th>Próxima</th><th>Situação</th>${MESES.map(m => `<th class="mc">${m}</th>`).join('')}</tr></thead><tbody>
+   ${linhas.length ? `<div style="overflow:auto"><table class="list ctl"><thead><tr><th>Empresa</th><th>Técnica</th><th>Periodic.</th><th>Última</th><th>Próxima</th><th>Situação</th><th class="mc">Total no período</th>${meses.map(ym => `<th class="mc">${nomeMes(ym)}</th>`).join('')}</tr></thead><tbody>
     ${linhas.map(x => `<tr class="cl" data-id="${esc(x.e.id)}"><td><b>${esc(nomeEmp(x.e))}</b>${x.e.localVisita ? `<br><span class="hint">${esc(x.e.localVisita)}</span>` : ''}</td><td>${esc(x.e.tecnicoResp ? nomeUsr(x.e.tecnicoResp).split(' ')[0] : '—')}</td>
      <td>${esc(x.e.periodicidade || '—')}</td><td style="white-space:nowrap">${fmtD(x.s.ult) || '—'}</td><td style="white-space:nowrap">${fmtD(x.s.prox) || '—'}</td><td><span class="tag ${tags[x.s.st]}">${esc(x.s.txt)}</span></td>
-     ${MESES.map((_, i) => cel(x, i + 1)).join('')}</tr>`).join('')}
+     ${total(x)}${meses.map(ym => cel(x, ym)).join('')}</tr>`).join('')}
    </tbody></table></div>
-   <p class="hint">Cada mês mostra visitas realizadas / meta da periodicidade (diária = dias úteis, semanal = nº de segundas, quinzenal = 2, mensal = 1). Verde: meta cumprida · amarelo: parcial · vermelho: sem visita. As visitas vêm do cronograma confirmado pelas técnicas.</p>`
+   <p class="hint">"Total no período" soma as visitas realizadas e a meta dos meses até hoje. Cada mês mostra visitas realizadas / meta da periodicidade (diária = dias úteis, semanal = nº de segundas, quinzenal = 2, mensal = 1). Verde: meta cumprida · amarelo: parcial · vermelho: sem visita. As visitas vêm do cronograma confirmado pelas técnicas.</p>`
     : `<div class="empty">Nenhuma empresa no controle de visitas.${isAdm() ? '<br><br>Defina a periodicidade das empresas (botão acima) ou importe a aba GERAL em Administração › Importar planilha de visitas.' : ''}</div>`}`;
   ligaVolta(mural);
-  $('#cA').onchange = e => { CV.ano = +e.target.value; controleVisitas(); };
+  $('#cDe').onchange = e => { if (e.target.value) { CV.de = e.target.value; controleVisitas(); } };
+  $('#cAte').onchange = e => { if (e.target.value) { CV.ate = e.target.value; controleVisitas(); } };
+  $$('[data-per]').forEach(b => b.onclick = () => {
+    const ym = hoje().slice(0, 7);
+    if (b.dataset.per === 'mes') { CV.de = CV.ate = ym; }
+    else if (b.dataset.per === 'tri') { CV.ate = ym; CV.de = mesesEntre(addMeses(ym + '-01', -2).slice(0, 7), ym)[0]; }
+    else { CV.de = ym.slice(0, 4) + '-01'; CV.ate = ym.slice(0, 4) + '-12'; }
+    controleVisitas();
+  });
   $('#cT').onchange = e => { CV.tec = e.target.value; controleVisitas(); };
   $('#cP').onchange = e => { CV.per = e.target.value; controleVisitas(); };
   $('#cS').onchange = e => { CV.sus = e.target.checked; controleVisitas(); };
@@ -1257,7 +1282,7 @@ function controleVisitas() {
     $('#xF').onclick = () => fim(); buscaEmpresa('#xQ', '#xR', id => { fim(); contratoForm(empresa(id)); });
   });
   $$('tr[data-id]').forEach(tr => tr.onclick = () => contratoForm(empresa(tr.dataset.id)));
-  const filtrosTxt = () => [CV.ano, CV.tec ? 'Técnica: ' + nomeUsr(CV.tec) : 'Todas as técnicas', CV.per ? 'Periodicidade: ' + CV.per : '', CV.q ? 'Busca: ' + CV.q : '', CV.sus ? 'incluindo suspensas' : ''].filter(Boolean).join(' · ');
+  const filtrosTxt = () => [`${nomeMes(CV.de)} a ${nomeMes(CV.ate)}`, CV.tec ? 'Técnica: ' + nomeUsr(CV.tec) : 'Todas as técnicas', CV.per ? 'Periodicidade: ' + CV.per : '', CV.q ? 'Busca: ' + CV.q : '', CV.sus ? 'incluindo suspensas' : ''].filter(Boolean).join(' · ');
   $('#cPr').onclick = () => { const t = $('table.ctl'); if (!t) return toast('Nada para imprimir.'); imprimir(cabRel('Controle de visitas por empresa', filtrosTxt()) + t.outerHTML + '</div>'); };
   $('#cRel').onclick = () => relatorioVisitas(linhas.map(x => x.e), filtrosTxt());
   window.scrollTo(0, 0);
@@ -1267,7 +1292,7 @@ const cabRel = (titulo, sub) => `<style>@page{size:A4 landscape;margin:8mm}</sty
 function relatorioVisitas(emps, filtros) {
   const h = hoje();
   dialogo(`<h3 style="margin-top:0">Relatório de visitas</h3><p class="hint">${emps.length} empresa(s) conforme os filtros do controle (${esc(filtros)}).</p>
-   <div class="in2"><div class="f"><label>De</label><input type="date" id="rD" value="${CV.ano + '-01-01'}"></div><div class="f"><label>Até</label><input type="date" id="rA" value="${h}"></div>
+   <div class="in2"><div class="f"><label>De</label><input type="date" id="rD" value="${CV.de + '-01'}"></div><div class="f"><label>Até</label><input type="date" id="rA" value="${fimMes(CV.ate) < h ? fimMes(CV.ate) : h}"></div>
    <div class="f"><label>Incluir</label><div class="opts"><label><input type="checkbox" id="rR" checked>Realizadas</label><label><input type="checkbox" id="rN" checked>Não realizadas</label><label><input type="checkbox" id="rP">Previstas</label></div></div></div>
    <div class="dlgbar"><button id="rF">Fechar</button><button class="pri" id="rI">🖨 Gerar e imprimir</button></div>`, fim => {
     $('#rF').onclick = () => fim();

@@ -156,11 +156,25 @@ table.ctl td.mc.ok{background:#dcf3e5;color:#0f6b36;font-weight:bold}
 table.ctl td.mc.parc{background:#fff1d6;color:#8a5a00;font-weight:bold}
 table.ctl td.mc.falta{background:#fde2e2;color:#a31515;font-weight:bold}
 table.ctl td.mc.and{background:#e3eefc;color:#1d4f91;font-weight:bold}
-table.ctl{min-width:1300px}
-table.ctl td:first-child{min-width:210px}
-table.ctl td:nth-child(2),table.ctl td:nth-child(3),table.ctl td:nth-child(6){white-space:nowrap}
 @media print{
  table.crono td,table.crono th,table.crono .vis,table.ctl td{-webkit-print-color-adjust:exact;print-color-adjust:exact}
  table.crono{min-width:0}table.ctl{min-width:0;font-size:8pt}
  .rel table.list td{padding:3px 5px;font-size:8.5pt}
 }
+table.ctl td.tot{border-left:2px solid var(--gd);border-right:2px solid var(--gd);font-size:13px}
+/* controle: colunas Empresa…Situação congeladas ao rolar para o lado */
+table.ctl{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%}
+table.ctl th:nth-child(-n+6),table.ctl td:nth-child(-n+6){position:sticky;z-index:2;background:#fff;box-sizing:border-box}
+table.ctl thead th:nth-child(-n+6){background:var(--gd);z-index:3}
+table.ctl tr.cl:hover td:nth-child(-n+6){background:#f2f8f5}
+table.ctl th:nth-child(1),table.ctl td:nth-child(1){left:0;width:220px;min-width:220px;max-width:220px}
+table.ctl th:nth-child(2),table.ctl td:nth-child(2){left:220px;width:92px;min-width:92px;max-width:92px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+table.ctl th:nth-child(3),table.ctl td:nth-child(3){left:312px;width:96px;min-width:96px;max-width:96px;white-space:nowrap}
+table.ctl th:nth-child(4),table.ctl td:nth-child(4){left:408px;width:92px;min-width:92px;max-width:92px}
+table.ctl th:nth-child(5),table.ctl td:nth-child(5){left:500px;width:92px;min-width:92px;max-width:92px}
+table.ctl th:nth-child(6),table.ctl td:nth-child(6){left:592px;width:150px;min-width:150px;max-width:150px;box-shadow:3px 0 4px -2px rgba(0,0,0,.25)}
+@media (max-width:900px){
+ table.ctl th:nth-child(n+2):nth-child(-n+6),table.ctl td:nth-child(n+2):nth-child(-n+6){position:static;box-shadow:none}
+ table.ctl th:nth-child(1),table.ctl td:nth-child(1){width:150px;min-width:150px;max-width:150px;box-shadow:3px 0 4px -2px rgba(0,0,0,.25)}
+}
+@media print{table.ctl th,table.ctl td{position:static!important;box-shadow:none!important}table.ctl{width:100%}}
