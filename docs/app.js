@@ -3,7 +3,8 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.4.1';
+const VERSAO_APP = '0.4.2';
+const VERSAO_SERVIDOR = 3;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -188,6 +189,7 @@ async function sincronizar(manual) {
       if (res.usuarios.length) { await DB.putMany('usuarios', res.usuarios); mudou = true; }
       S.user = res.usuario; await kv.set('user', S.user);
       if (res.cfg) { S.cfg = res.cfg; await kv.set('cfg', S.cfg); }
+      S.versaoServ = res.versao || 1;
       await kv.set('desde', res.agora);
       S.sync.ultima = new Date().toISOString(); await kv.set('ultimaSync', S.sync.ultima);
       if (fila.length <= lote.length) break;
@@ -1197,6 +1199,7 @@ function situacaoEmpresa(e, v) {
 let CV = { ano: 0, tec: '', per: '', q: '', sus: false };
 function controleVisitas() {
   if (perm().agenda !== true) return mural();
+  const servVelho = S.versaoServ && S.versaoServ < VERSAO_SERVIDOR;
   VIEW = controleVisitas;
   CV.ano = CV.ano || +hoje().slice(0, 4);
   const vis = visitasPorEmpresa(), q = norm(CV.q), mesAtual = hoje().slice(0, 7);
@@ -1217,7 +1220,7 @@ function controleVisitas() {
   };
   const tags = { atr: 's-nc', prev: 's-ab', ok: 's-ok', na: 's-na', sus: 's-na' };
   const nAtr = linhas.filter(x => x.s.st === 'atr').length;
-  $('#view').innerHTML = topo('Controle de visitas por empresa') + `
+  $('#view').innerHTML = topo('Controle de visitas por empresa') + (servVelho ? `<div class="erro">⚠ O servidor está desatualizado e ainda não guarda periodicidade, técnica responsável e histórico. Atualize o Código.gs (Implantar › Nova versão) e importe a aba GERAL de novo.</div>` : '') + (!linhasComPer() && isAdm() ? `<div class="aviso">Nenhuma empresa tem periodicidade definida. Importe a <b>aba GERAL</b> em Administração › Importar planilha de visitas (botão "Periodicidades (aba GERAL)"), ou toque numa empresa para definir.</div>` : '') + `
    <div class="cards"><div class="card"><b>${linhas.filter(x => x.e.contrato !== 'Suspenso' && INTERVALO[x.e.periodicidade]).length}</b><span>Com visita periódica</span></div>
     <div class="card ${nAtr ? 'alert' : ''}"><b>${nAtr}</b><span>Atrasadas</span></div><div class="card"><b>${linhas.filter(x => x.s.st === 'ok').length}</b><span>Em dia</span></div></div>
    <div class="toolbar">
@@ -1247,6 +1250,7 @@ function controleVisitas() {
   $$('tr[data-id]').forEach(tr => tr.onclick = () => contratoForm(empresa(tr.dataset.id)));
   window.scrollTo(0, 0);
 }
+const linhasComPer = () => S.empresas.some(e => e.periodicidade);
 /* Periodicidade, técnica responsável e situação do contrato de uma empresa (administrador) */
 function contratoForm(e) {
   const vis = (visitasPorEmpresa()[e.id] || { real: [], prev: [], nao: [] });
@@ -1510,6 +1514,7 @@ function mural() {
   $('#view').innerHTML = `
    <p class="hello">Olá, <b>${esc(S.user.nome)}</b>. ${new Date(h + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long' })}.</p>
    <div class="toolbar"><button class="pri" id="mEmp">🏢 Escolher empresa</button><button id="mCro">📅 Cronograma</button>${perm().agenda === true ? '<button id="mCtl">📊 Controle de visitas</button>' : ''}${isAdm() ? '<button id="mAdm">⚙ Administração</button>' : ''}</div>
+   ${isAdm() && S.versaoServ && S.versaoServ < VERSAO_SERVIDOR ? `<div class="erro">⚠ <b>O servidor (Apps Script) está desatualizado</b> – versão ${S.versaoServ}, o portal precisa da ${VERSAO_SERVIDOR}. Cole o Código.gs mais recente do GitHub e faça Implantar › Gerenciar implantações › Nova versão. Até lá, periodicidades e outros dados novos não são gravados.</div>` : ''}
    ${isAdm() && pendUsr() ? `<div class="aviso">👤 ${pendUsr()} cadastro(s) aguardando sua aprovação. <a href="#" id="lUsr">Ver</a></div>` : ''}
    ${S.fila.some(f => f.erro) ? '<div class="erro">⚠ Há alterações que não puderam ser enviadas. <a href="#" id="lPend">Ver detalhes</a></div>' : ''}
    ${avisos.length ? `<div class="mural av">📢 ${avisos.map(r => `<div><b>${esc(SEMANA[difDias(seg, r.dados.data)] || fmtD(r.dados.data))}:</b> ${esc(r.dados.obs || r.dados.local)}</div>`).join('')}</div>` : ''}

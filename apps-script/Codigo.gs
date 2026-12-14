@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 1;
+const VERSAO_API = 3;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 90;              // sessão longa: permite abrir o app offline
 
@@ -522,6 +522,7 @@ function sincronizar(token, req) {
     const novos = x => !desde || x.atualizado > desde;
     return {
       agora: agora,
+      versao: VERSAO_API,
       usuario: pubUser_(u),
       cfg: cfg_(),
       resultados: resultados,
