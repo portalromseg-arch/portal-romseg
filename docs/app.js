@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.4.3';
+const VERSAO_APP = '0.4.4';
 const VERSAO_SERVIDOR = 3;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -1551,6 +1551,18 @@ function mural() {
   const h = hoje(), seg = segunda(h), sex = addDias(seg, 4);
   const sem = agenda().filter(r => r.dados.data >= seg && r.dados.data <= sex).sort((a, b) => a.dados.data.localeCompare(b.dados.data) || (a.dados.turno || '').localeCompare(b.dados.turno || ''));
   const meusHoje = sem.filter(r => r.dados.data === h && r.dados.tecnico === S.user.id);
+  // visitas de dias passados que ninguém confirmou
+  const semConf = agenda().filter(r => r.dados.tecnico && r.dados.data < h && (!r.dados.status || r.dados.status === 'Prevista'))
+    .sort((a, b) => a.dados.data.localeCompare(b.dados.data) || (a.dados.turno || '').localeCompare(b.dados.turno || ''));
+  const minhasConf = semConf.filter(r => r.dados.tecnico === S.user.id);
+  const linhaConf = (r, nomeTec) => `<div class="hoje"><div><b>${fmtD(r.dados.data)}</b> · ${esc(r.dados.turno)}${nomeTec ? ' · ' + esc(nomeUsr(r.dados.tecnico)) : ''} · <b>${esc(ondeVisita(r.dados))}</b>${ativPrev(r.dados).length ? `<br><span class="hint">${esc(ativPrev(r.dados).join(' · '))}</span>` : ''}</div><div><button class="pri sm" data-cf="${esc(r.id)}">Confirmar</button></div></div>`;
+  const porTec = {}; semConf.forEach(r => (porTec[r.dados.tecnico] = porTec[r.dados.tecnico] || []).push(r));
+  const blocoGestao = perm().agenda === true && semConf.length ? `<div class="sec"><h2 style="background:#8a5a00">Visitas sem confirmação · ${semConf.length}</h2><div style="padding:6px 14px 10px">
+     <p class="hint" style="margin:4px 0 6px">Visitas de dias que já passaram e ainda não foram confirmadas. Só entram no controle de visitas depois de confirmadas.</p>
+     ${Object.keys(porTec).sort((a, b) => porTec[b].length - porTec[a].length).map(id => `<details><summary style="cursor:pointer;padding:6px 0"><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${corTec(id)};margin-right:6px"></i><b>${esc(nomeUsr(id))}</b> – ${porTec[id].length} visita(s) · mais antiga em ${fmtD(porTec[id][0].dados.data)}</summary>${porTec[id].map(r => linhaConf(r)).join('')}</details>`).join('')}
+    </div></div>` : '';
+  const blocoTec = perm().agenda !== true && minhasConf.length ? `<div class="sec"><h2 style="background:#8a5a00">Visitas para confirmar · ${minhasConf.length}</h2><div style="padding:6px 14px 10px">
+     <p class="hint" style="margin:4px 0 6px">Visitas de dias anteriores que ainda não foram confirmadas. Informe se foi realizada.</p>${minhasConf.map(r => linhaConf(r)).join('')}</div></div>` : '';
   const avisos = sem.filter(r => !r.dados.tecnico);
   const val = alertasValidade(), venc = val.filter(x => x.st === 'vencido'), aV = val.filter(x => x.st === 'avencer');
   const atrEmp = {}; S.registros.forEach(r => {
@@ -1570,6 +1582,7 @@ function mural() {
    ${meusHoje.length ? `<div class="sec"><h2>Sua agenda de hoje</h2><div style="padding:10px 14px">${meusHoje.map(r => { const d = r.dados; return `<div class="hoje">
      <div><span class="tag s-pe">${esc(d.turno)}</span> <b>${esc(ondeVisita(d))}</b><br><span class="hint">${esc(ativPrev(d).join(' · '))}${d.obs ? ' — ' + esc(d.obs) : ''}</span>${resumoConf(d) ? `<br><span class="tag ${d.status === 'Não realizada' ? 's-nc' : 's-ok'}">${esc(resumoConf(d))}</span>` : ''}</div>
      <div>${(d.empresas || []).map(id => `<button class="pri sm" data-abre="${esc(id)}">Abrir ${esc(nomeEmp(empresa(id)))}</button>`).join(' ')} <button class="sm" data-cf="${esc(r.id)}">${d.status && d.status !== 'Prevista' ? 'Alterar confirmação' : 'Confirmar visita'}</button></div></div>`; }).join('')}</div></div>` : ''}
+   ${blocoTec}${blocoGestao}
    <div class="sec"><h2>Documentos vencidos · ${venc.length}</h2>${venc.length ? `<table class="list" style="border:0"><tbody>${venc.map(linhaVal).join('')}</tbody></table>` : '<p class="hint" style="padding:0 14px">Nenhum documento vencido. 👍</p>'}</div>
    <div class="sec"><h2>A vencer nos próximos 30 dias · ${aV.length}</h2>${aV.length ? `<table class="list" style="border:0"><tbody>${aV.map(linhaVal).join('')}</tbody></table>` : '<p class="hint" style="padding:0 14px">Nada vencendo nos próximos 30 dias.</p>'}</div>
    ${Object.keys(atrEmp).length ? `<div class="sec"><h2>Ações atrasadas por empresa</h2><table class="list" style="border:0"><tbody>${Object.keys(atrEmp).sort((a, b) => atrEmp[b] - atrEmp[a]).map(id => `<tr class="cl" data-emp="${esc(id)}" data-go="plano"><td>${esc(nomeEmp(empresa(id)))}</td><td style="text-align:right"><span class="tag s-nc">${atrEmp[id]} atrasada(s)</span></td></tr>`).join('')}</tbody></table></div>` : ''}

@@ -1,7 +1,7 @@
 /* Guarda o app no aparelho para abrir sem internet.
    Com internet, sempre busca a versão mais nova (e atualiza a cópia guardada);
    sem internet, usa a cópia guardada. */
-const VERSAO = 'romseg-v12';
+const VERSAO = 'romseg-v13';
 const ARQUIVOS = ['./', 'index.html', 'estilo.css', 'app.js', 'config.js', 'manifest.webmanifest',
   'img/logo.png', 'img/icon-192.png', 'img/icon-512.png', 'img/corpo.png', 'lib/html2pdf.bundle.min.js'];
 
