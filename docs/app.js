@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.1.0';
+const VERSAO_APP = '0.1.1';
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -75,7 +75,7 @@ const nomeEmp = e => e ? (e.fantasia || e.razao || 'Empresa') : 'Empresa';
 const isAdm = () => S.user && S.user.perfil === 'Administrador';
 const perm = () => (S.user && S.user.perm) || {};
 const regsEmp = mod => S.registros.filter(r => r.empresa === S.empresaId && r.modulo === mod && !r.excluido);
-const podeEditar = r => perm().editar === true || (perm().editar === 'proprios' && (!r.criadoPor || r.criadoPor === S.user.login));
+const podeEditar = r => perm().editar === true || (perm().editar === 'proprios' && (!r.criadoPor || (r.criadoPorId ? r.criadoPorId === S.user.id : r.criadoPor === S.user.login)));
 
 async function carregarMemoria() {
   S.empresas = (await DB.all('empresas')).filter(e => e.ativo !== 'Não')
@@ -124,7 +124,7 @@ async function salvarRegistro(modulo, id, data, dados) {
   const ex = S.registros.find(r => r.id === id);
   const rec = {
     id: id || uid(), empresa: ex ? ex.empresa : S.empresaId, modulo, data: data || hoje(), dados,
-    criado: ex ? ex.criado : new Date().toISOString(), criadoPor: ex ? ex.criadoPor : S.user.login,
+    criado: ex ? ex.criado : new Date().toISOString(), criadoPor: ex ? ex.criadoPor : S.user.login, criadoPorId: ex ? ex.criadoPorId : S.user.id,
     atualizado: ex ? ex.atualizado : '', atualizadoPor: S.user.login, excluido: false, _pendente: true
   };
   await DB.put('registros', rec);
@@ -228,12 +228,14 @@ function telaLogin() {
   VIEW = null; $('#empTopo').textContent = 'Gestão Integrada de SST';
   $('#view').innerHTML = `<form class="box" id="fL"><h2>Entrar</h2>
    ${navigator.onLine ? '' : '<div class="aviso">Você está sem internet. O primeiro acesso em cada aparelho precisa de conexão.</div>'}
-   <div class="f"><label>E-mail</label><input name="login" type="email" autocomplete="username" required value="${esc((S.user || {}).login || '')}"></div>
+   <div class="f"><label>Usuário</label><input name="login" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required value="${esc((S.user || {}).login || '')}" placeholder="Ex.: romel"></div>
    <div class="f"><label>Senha</label><input name="senha" type="password" autocomplete="current-password" required></div>
    <button class="pri" style="width:100%">Entrar</button>
    <p class="hint" style="margin-bottom:0">Esqueceu a senha? Peça ao administrador para definir uma nova.</p>
+   <p style="text-align:center;margin:14px 0 0">Ainda não tem acesso? <a href="#" id="lCad"><b>Cadastre-se</b></a></p>
    ${S.api && !window.ROMSEG_API ? '<p class="hint"><a href="#" id="lSrv">Alterar servidor</a></p>' : ''}</form>`;
   if ($('#lSrv')) $('#lSrv').onclick = e => { e.preventDefault(); telaServidor(); };
+  $('#lCad').onclick = e => { e.preventDefault(); telaCadastro(); };
   $('#fL').onsubmit = async e => {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target));
@@ -246,6 +248,33 @@ function telaLogin() {
     busy(true, 'Baixando dados…'); await sincronizar(); busy(false);
     if (S.sync.erro) toast(S.sync.erro, 5000);
     S.empresaId && empresa(S.empresaId) ? home() : telaEmpresas();
+  };
+}
+
+function telaCadastro() {
+  VIEW = null;
+  $('#view').innerHTML = `<form class="box" id="fC"><h2>Pedir acesso</h2>
+   <p class="hint">Preencha seus dados. O administrador vai aprovar e definir o seu perfil; depois disso você já consegue entrar.</p>
+   ${navigator.onLine ? '' : '<div class="aviso">Você está sem internet. O cadastro precisa de conexão.</div>'}
+   <div class="f"><label>Nome completo</label><input name="nome" required autocomplete="name"></div>
+   <div class="f"><label>Usuário (para entrar no portal)</label><input name="login" required autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Ex.: maria.silva"></div>
+   <div class="f"><label>E-mail (opcional)</label><input name="email" type="email" autocomplete="email"></div>
+   <div class="f"><label>Senha (mínimo 6 caracteres)</label><input name="senha" type="password" required autocomplete="new-password"></div>
+   <div class="f"><label>Repita a senha</label><input name="senha2" type="password" required autocomplete="new-password"></div>
+   <button class="pri" style="width:100%">Enviar cadastro</button>
+   <p style="text-align:center;margin:14px 0 0"><a href="#" id="lVolta">← Voltar para o login</a></p></form>`;
+  $('#lVolta').onclick = e => { e.preventDefault(); telaLogin(); };
+  $('#fC').onsubmit = async e => {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target));
+    if (d.senha !== d.senha2) return toast('As senhas não conferem.');
+    if (d.senha.length < 6) return toast('A senha precisa ter pelo menos 6 caracteres.');
+    delete d.senha2;
+    let r; try { r = await call('Enviando…', 'cadastrar', d); } catch (x) { return; }
+    $('#view').innerHTML = `<div class="box"><h2>Cadastro enviado ✔</h2><p>Seu usuário é <b>${esc(r.login)}</b>.</p>
+     <p>Assim que o administrador aprovar, você poderá entrar com ele e a senha que criou.</p><button class="pri" id="bOk" style="width:100%">Ir para o login</button></div>`;
+    S.user = Object.assign({}, S.user || {}, { login: r.login });
+    $('#bOk').onclick = telaLogin;
   };
 }
 
@@ -271,13 +300,14 @@ async function telaEmpresas() {
    ${!S.empresas.length ? `<div class="empty">Nenhuma empresa no aparelho ainda.${isAdm() ? '<br><br><button class="pri" id="bImp">Importar planilha de empresas</button>' : '<br>Conecte-se à internet e aguarde a sincronização.'}</div>` :
      q ? (achados.length ? achados.slice(0, 60).map(item).join('') + (achados.length > 60 ? `<p class="hint">Mostrando 60 de ${achados.length}. Refine a busca.</p>` : '') : '<div class="empty">Nenhuma empresa encontrada.</div>')
        : (rec.length ? `<div class="grp">Usadas recentemente</div>${rec.map(item).join('')}` : '') + `<p class="hint">${S.empresas.length} empresas cadastradas. Digite para buscar.</p>`}
-   <div class="toolbar" style="margin-top:20px">${S.empresaId && empresa(S.empresaId) ? '<button id="bVolta">← Voltar</button>' : ''}<div class="sp"></div><button id="bSair">Sair</button></div>`;
+   <div class="toolbar" style="margin-top:20px">${S.empresaId && empresa(S.empresaId) ? '<button id="bVolta">← Voltar</button>' : ''}<div class="sp"></div>${isAdm() ? `<button id="bUsr">👤 Usuários${pendUsr() ? ` <b style="color:var(--red)">(${pendUsr()} aguardando)</b>` : ''}</button>` : ''}<button id="bSair">Sair</button></div>`;
   const qi = $('#q');
   qi.oninput = () => { BUSCA = qi.value; const p = qi.selectionStart; telaEmpresas().then(() => { $('#q').focus(); $('#q').setSelectionRange(p, p); }); };
   $$('.emp').forEach(b => b.onclick = () => escolher(b.dataset.id));
   if ($('#bImp')) $('#bImp').onclick = telaImportar;
   if ($('#bVolta')) $('#bVolta').onclick = home;
   $('#bSair').onclick = sair;
+  if ($('#bUsr')) $('#bUsr').onclick = abrirUsuarios;
 }
 async function escolher(id) {
   S.empresaId = id; BUSCA = '';
@@ -308,6 +338,7 @@ function home() {
   $('#view').innerHTML = `
    <div class="ttl"><h2>${esc(nomeEmp(e))}</h2><button id="bTroca">⇄ Trocar empresa</button></div>
    <p class="hint" style="margin-top:-6px">${esc(e.razao || '')}${e.cnpj ? ' · CNPJ ' + esc(e.cnpj) : ''}${e.cnae ? ' · CNAE ' + esc(e.cnae) : ''}${e.grau ? ' · Grau de risco ' + esc(e.grau) : ''}</p>
+   ${isAdm() && pendUsr() ? `<div class="aviso">👤 ${pendUsr()} cadastro(s) aguardando sua aprovação. <a href="#" id="lUsr">Ver</a></div>` : ''}
    ${conflitos ? `<div class="erro">⚠ ${conflitos} alteração(ões) não puderam ser enviadas. <a href="#" id="lPend">Ver detalhes</a></div>` : ''}
    <div class="cards">
     <div class="card ${abertas.length ? 'alert' : ''}"><b>${abertas.length}</b><span>Ações abertas</span></div>
@@ -316,7 +347,7 @@ function home() {
    <div class="grp">Módulos</div>
    <div class="tiles">${MODS.map(m => `<button class="tile ${m.ok ? '' : 'off'}" data-m="${m.id}"><div class="ic">${m.ic}</div><div><b>${esc(m.nome)}</b><span>${m.ok ? esc(m.desc) : 'Em construção'}</span></div>${m.id === 'plano' && atr ? `<i class="badge">${atr}</i>` : ''}</button>`).join('')}</div>
    ${isAdm() ? `<div class="grp">Administração</div><div class="tiles">
-    <button class="tile adm" data-a="usr"><div class="ic">👤</div><div><b>Usuários e perfis</b><span>Acessos, perfis e senhas</span></div></button>
+    <button class="tile adm" data-a="usr"><div class="ic">👤</div><div><b>Usuários e perfis</b><span>Acessos, perfis e senhas</span></div>${pendUsr() ? `<i class="badge" title="aguardando aprovação">${pendUsr()}</i>` : ''}</button>
     <button class="tile adm" data-a="imp"><div class="ic">🏢</div><div><b>Importar empresas</b><span>Planilha de cadastro (.xlsx)</span></div></button>
    </div>` : ''}
    <div class="grp">Minha conta</div><div class="tiles">
@@ -325,9 +356,10 @@ function home() {
     <button class="tile" data-a="sair"><div class="ic">⎋</div><div><b>Sair</b></div></button>
    </div>`;
   $('#bTroca').onclick = telaEmpresas;
+  if ($('#lUsr')) $('#lUsr').onclick = ev => { ev.preventDefault(); abrirUsuarios(); };
   if ($('#lPend')) $('#lPend').onclick = ev => { ev.preventDefault(); telaSync(); };
   $$('[data-m]').forEach(b => b.onclick = () => b.dataset.m === 'plano' ? plano() : toast('Este módulo ainda está em construção.'));
-  const A = { usr: () => usuarios(), imp: telaImportar, senha: trocarSenha, sync: telaSync, sair: sair };
+  const A = { usr: abrirUsuarios, imp: telaImportar, senha: trocarSenha, sync: telaSync, sair: sair };
   $$('[data-a]').forEach(b => b.onclick = () => A[b.dataset.a]());
   window.scrollTo(0, 0);
 }
@@ -456,26 +488,46 @@ function trocarSenha() {
 
 /* ===================== ADMINISTRAÇÃO: USUÁRIOS ===================== */
 const PERFIS = ['Administrador', 'Técnico', 'Secretária'];
+const abrirUsuarios = () => { usuarios(); sincronizar(); };   // abre e já busca pedidos novos
+const pendUsr = () => S.usuarios.filter(u => u.ativo === 'Pendente').length;
 function usuarios(u) {
   if (!isAdm()) return home();
   VIEW = () => usuarios(); u = u || {};
-  const lista = S.usuarios.slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  const lista = S.usuarios.filter(x => x.ativo !== 'Pendente' && x.ativo !== 'Recusado').sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  const pend = S.usuarios.filter(x => x.ativo === 'Pendente');
   $('#view').innerHTML = topo('Usuários e perfis') + `
    ${navigator.onLine ? '' : '<div class="aviso">Sem internet: o cadastro de usuários só funciona conectado.</div>'}
+   ${pend.length ? `<div class="sec"><h2>Aguardando aprovação</h2><div style="padding:6px 14px">${pend.map(x => `
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid #e6ecea">
+     <div style="flex:1;min-width:180px"><b>${esc(x.nome)}</b><br><span class="hint">usuário: ${esc(x.login)}${x.email ? ' · ' + esc(x.email) : ''}</span></div>
+     <select data-pf="${esc(x.id)}" style="width:auto">${PERFIS.map(p => `<option ${p === 'Técnico' ? 'selected' : ''}>${p}</option>`).join('')}</select>
+     <button class="pri sm" data-ap="${esc(x.id)}">✔ Aprovar</button><button class="dan sm" data-rc="${esc(x.id)}">Recusar</button></div>`).join('')}</div></div>` : ''}
    <form id="fU"><div class="sec"><h2>${u.id ? 'Editar usuário' : 'Novo usuário'}</h2><div class="in">
     <div class="f c6"><label>Nome</label><input name="nome" required value="${esc(u.nome)}"></div>
-    <div class="f c6"><label>E-mail (login)</label><input name="login" type="email" required value="${esc(u.login)}"></div>
+    <div class="f c6"><label>Usuário (para entrar no portal)</label><input name="login" required autocapitalize="none" value="${esc(u.login)}" placeholder="Ex.: romel ou maria.silva"></div>
+    <div class="f c12"><label>E-mail (opcional)</label><input name="email" type="email" value="${esc(u.email)}"></div>
     <div class="f c4"><label>Perfil</label><select name="perfil">${PERFIS.map(p => `<option ${(u.perfil || 'Técnico') === p ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
-    <div class="f c4"><label>Ativo</label><select name="ativo">${['Sim', 'Não'].map(p => `<option ${(u.ativo || 'Sim') === p ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
+    <div class="f c4"><label>Ativo</label><select name="ativo">${(u.ativo === 'Pendente' ? ['Pendente', 'Sim', 'Não'] : ['Sim', 'Não']).map(p => `<option ${(u.ativo || 'Sim') === p ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
     <div class="f c4"><label>${u.id ? 'Nova senha (deixe em branco para manter)' : 'Senha provisória'}</label><input name="senha" type="text" autocomplete="off" ${u.id ? '' : 'required'}></div>
     <div class="c12" style="display:flex;gap:8px;justify-content:flex-end">${u.id ? '<button type="button" id="uN">Cancelar edição</button>' : ''}<button class="pri">Salvar</button></div>
    </div></div></form>
    <p class="hint"><b>Administrador</b>: tudo · <b>Técnico</b>: lança e consulta (edita só o que lançou) · <b>Secretária</b>: por enquanto igual ao técnico — vamos definindo.</p>
-   <table class="list"><thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Ativo</th></tr></thead><tbody>
+   <table class="list"><thead><tr><th>Nome</th><th>Usuário</th><th>Perfil</th><th>Ativo</th></tr></thead><tbody>
    ${lista.map(x => `<tr class="cl" data-id="${esc(x.id)}"><td><b>${esc(x.nome)}</b></td><td>${esc(x.login)}</td><td>${esc(x.perfil)}</td><td><span class="tag ${x.ativo === 'Sim' ? 's-ok' : 's-na'}">${esc(x.ativo)}</span></td></tr>`).join('')}
    </tbody></table>`;
   ligaVolta();
   if ($('#uN')) $('#uN').onclick = () => usuarios();
+  $$('[data-ap]').forEach(b => b.onclick = async () => {
+    const x = S.usuarios.find(y => y.id === b.dataset.ap), pf = $(`[data-pf="${b.dataset.ap}"]`).value;
+    let r; try { r = await call('Aprovando…', 'salvarUsuario', S.token, { id: x.id, nome: x.nome, login: x.login, email: x.email, perfil: pf, ativo: 'Sim' }); } catch (e) { return; }
+    await DB.put('usuarios', r); await carregarMemoria(); toast(`${x.nome} aprovado(a) como ${pf} ✔`); usuarios();
+  });
+  $$('[data-rc]').forEach(b => b.onclick = async () => {
+    const x = S.usuarios.find(y => y.id === b.dataset.rc);
+    if (!(await confirma(`Recusar o cadastro de ${x.nome}?`, 'Recusar'))) return;
+    let r; try { r = await call('Recusando…', 'recusarUsuario', S.token, x.id); } catch (e) { return; }
+    await DB.put('usuarios', r); await carregarMemoria(); toast('Cadastro recusado'); usuarios();
+  });
   $$('tr[data-id]').forEach(tr => tr.onclick = () => usuarios(S.usuarios.find(x => x.id === tr.dataset.id)));
   $('#fU').onsubmit = async e => {
     e.preventDefault();

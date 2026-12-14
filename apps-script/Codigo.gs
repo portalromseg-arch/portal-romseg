@@ -17,11 +17,11 @@ const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 90;              // sessão longa: permite abrir o app offline
 
 const ABAS = {
-  Usuarios: ['id', 'nome', 'login', 'perfil', 'ativo', 'salt', 'hash', 'atualizado', 'atualizadoPor'],
+  Usuarios: ['id', 'nome', 'login', 'perfil', 'ativo', 'salt', 'hash', 'atualizado', 'atualizadoPor', 'email'],
   Sessoes: ['token', 'usuario', 'criado', 'expira'],
   Empresas: ['id', 'codigo', 'razao', 'fantasia', 'cnpj', 'cpf', 'cnae', 'atividade', 'grau', 'fone', 'celular', 'email',
     'cep', 'logradouro', 'numero', 'bairro', 'cidade', 'uf', 'matriz', 'situacao', 'ativo', 'atualizado', 'atualizadoPor'],
-  Registros: ['id', 'empresa', 'modulo', 'data', 'json', 'criado', 'criadoPor', 'atualizado', 'atualizadoPor', 'excluido'],
+  Registros: ['id', 'empresa', 'modulo', 'data', 'json', 'criado', 'criadoPor', 'atualizado', 'atualizadoPor', 'excluido', 'criadoPorId'],
   Log: ['quando', 'usuario', 'acao', 'detalhe']
 };
 
@@ -49,21 +49,21 @@ function instalar() {
   if (!rows_('Usuarios').length) {
     const senha = Utilities.getUuid().slice(0, 8);
     const salt = Utilities.getUuid();
-    append_('Usuarios', { id: Utilities.getUuid(), nome: 'Administrador', login: ADMIN_INICIAL, perfil: 'Administrador', ativo: 'Sim',
+    append_('Usuarios', { id: Utilities.getUuid(), nome: 'Administrador', login: 'admin', email: ADMIN_INICIAL, perfil: 'Administrador', ativo: 'Sim',
       salt: salt, hash: hash_(senha, salt), atualizado: agora_(), atualizadoPor: 'instalação' });
-    Logger.log('USUÁRIO: ' + ADMIN_INICIAL + '   SENHA PROVISÓRIA: ' + senha + '   (troque no primeiro acesso)');
+    Logger.log('USUÁRIO: admin   SENHA PROVISÓRIA: ' + senha + '   (troque no primeiro acesso)');
   }
   Logger.log('Planilha do banco: ' + db_().getUrl());
 }
 
 /* Use se esquecer a senha do administrador: gera uma nova e mostra no registro de execução */
 function redefinirSenhaAdmin() {
-  const u = rows_('Usuarios').find(x => x.login === ADMIN_INICIAL);
+  const u = rows_('Usuarios').find(x => x.email === ADMIN_INICIAL || x.login === ADMIN_INICIAL || x.login === 'admin');
   if (!u) throw Error('Administrador inicial não encontrado.');
   const senha = Utilities.getUuid().slice(0, 8);
   u.salt = Utilities.getUuid(); u.hash = hash_(senha, u.salt); u.ativo = 'Sim'; u.atualizado = agora_();
   write_('Usuarios', u._row, u);
-  Logger.log('NOVA SENHA PROVISÓRIA: ' + senha);
+  Logger.log('USUÁRIO: ' + u.login + '   NOVA SENHA PROVISÓRIA: ' + senha);
 }
 
 /* ===================== PLANILHA ===================== */
@@ -79,6 +79,9 @@ function aba_(n) {
     sh.getRange(1, 1, 1, ABAS[n].length).setValues([ABAS[n]]).setFontWeight('bold').setBackground('#245b43').setFontColor('#fff');
     sh.setFrozenRows(1);
     sh.getRange('A:Z').setNumberFormat('@');
+  } else if (sh.getLastColumn() < ABAS[n].length) {
+    // atualização de versão: acrescenta as colunas novas no cabeçalho
+    sh.getRange(1, 1, 1, ABAS[n].length).setValues([ABAS[n]]).setFontWeight('bold').setBackground('#245b43').setFontColor('#fff');
   }
   return sh;
 }
@@ -126,6 +129,8 @@ function doPost(e) {
 const API = {
   ping: () => ({ versao: VERSAO_API, agora: agora_() }),
   login: login,
+  cadastrar: cadastrar,
+  recusarUsuario: recusarUsuario,
   sair: sair,
   trocarSenha: trocarSenha,
   sincronizar: sincronizar,
@@ -134,15 +139,18 @@ const API = {
 };
 
 /* ===================== ACESSO ===================== */
-function pubUser_(u) { return { id: u.id, nome: u.nome, login: u.login, perfil: u.perfil, ativo: u.ativo, perm: PERM[u.perfil] || {} }; }
+function normUser_(s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim(); }
+function pubUser_(u) { return { id: u.id, nome: u.nome, login: u.login, email: u.email || '', perfil: u.perfil, ativo: u.ativo, perm: PERM[u.perfil] || {} }; }
 
 function login(loginTxt, senha) {
-  loginTxt = String(loginTxt || '').trim().toLowerCase();
-  const u = rows_('Usuarios').find(x => x.login.toLowerCase() === loginTxt);
-  if (!u || u.ativo !== 'Sim' || hash_(String(senha || ''), u.salt) !== u.hash) {
+  loginTxt = normUser_(loginTxt);   // entra pelo nome de usuário (ou pelo e-mail, se cadastrado)
+  const u = rows_('Usuarios').filter(x => x.ativo !== 'Recusado').find(x => normUser_(x.login) === loginTxt || (x.email && normUser_(x.email) === loginTxt));
+  if (!u || hash_(String(senha || ''), u.salt) !== u.hash) {
     Utilities.sleep(800);
     throw Error('Usuário ou senha incorretos.');
   }
+  if (u.ativo === 'Pendente') throw Error('Seu cadastro ainda aguarda a aprovação do administrador.');
+  if (u.ativo !== 'Sim') throw Error('Acesso desativado. Fale com o administrador.');
   const token = Utilities.getUuid() + Utilities.getUuid().replace(/-/g, '');
   const exp = new Date(Date.now() + DIAS_SESSAO * 864e5).toISOString();
   lock_(() => {
@@ -182,20 +190,65 @@ function trocarSenha(token, atual, nova) {
   });
 }
 
+function validaUsuario_(d) {
+  const nome = String(d.nome || '').trim(), lg = normUser_(d.login), em = String(d.email || '').trim().toLowerCase();
+  if (!nome) throw Error('Informe o nome.');
+  if (!/^[a-z0-9._-]{3,30}$/.test(lg)) throw Error('Usuário inválido: use de 3 a 30 letras ou números, sem espaços (pode usar ponto). Ex.: romel ou maria.silva');
+  if (em && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) throw Error('E-mail inválido.');
+  return { nome: nome.slice(0, 120), lg: lg, em: em };
+}
+function duplicado_(todos, id, lg, em) {
+  todos = todos.filter(x => x.ativo !== 'Recusado');
+  if (todos.some(x => x.id !== id && (normUser_(x.login) === lg || (x.email && normUser_(x.email) === lg)))) throw Error('Já existe alguém com este nome de usuário. Escolha outro.');
+  if (em && todos.some(x => x.id !== id && x.email && x.email.toLowerCase() === em)) throw Error('Já existe usuário com este e-mail.');
+}
+
+/* Cadastro feito pela própria pessoa: fica "Pendente" até o administrador aprovar */
+function cadastrar(d) {
+  d = d || {};
+  const v = validaUsuario_(d);
+  if (String(d.senha || '').length < 6) throw Error('A senha precisa ter pelo menos 6 caracteres.');
+  return lock_(() => {
+    const todos = rows_('Usuarios');
+    if (todos.filter(x => x.ativo === 'Pendente').length >= 30) throw Error('Há muitos cadastros aguardando aprovação. Fale com o administrador.');
+    duplicado_(todos, '', v.lg, v.em);
+    const salt = Utilities.getUuid();
+    const velho = todos.find(x => x.ativo === 'Recusado' && normUser_(x.login) === v.lg);   // reaproveita pedido recusado antes
+    const u = { id: velho ? velho.id : Utilities.getUuid(), nome: v.nome, login: v.lg, email: v.em, perfil: 'Técnico', ativo: 'Pendente',
+      salt: salt, hash: hash_(String(d.senha), salt), atualizado: agora_(), atualizadoPor: 'autocadastro' };
+    if (velho) write_('Usuarios', velho._row, u); else append_('Usuarios', u);
+    log_(u, 'pediu cadastro', v.lg);
+    return { login: v.lg };
+  });
+}
+
+/* Recusar um cadastro pendente (fica marcado como Recusado, sem acesso) */
+function recusarUsuario(token, id) {
+  const adm = auth_(token, true);
+  return lock_(() => {
+    const u = rows_('Usuarios').find(x => x.id === id);
+    if (!u) return true;
+    if (u.ativo !== 'Pendente') throw Error('Só é possível recusar cadastros pendentes. Para tirar o acesso, marque Ativo = Não.');
+    u.ativo = 'Recusado'; u.atualizado = agora_(); u.atualizadoPor = adm.login;
+    write_('Usuarios', u._row, u);
+    log_(adm, 'recusou cadastro', u.login);
+    return pubUser_(u);
+  });
+}
+
 function salvarUsuario(token, d) {
   const adm = auth_(token, true);
   d = d || {};
-  const nome = String(d.nome || '').trim(), lg = String(d.login || '').trim().toLowerCase();
-  if (!nome || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lg)) throw Error('Informe nome e e-mail válidos.');
+  const v = validaUsuario_(d), nome = v.nome, lg = v.lg, em = v.em;
   if (PERFIS.indexOf(d.perfil) < 0) throw Error('Perfil inválido.');
   return lock_(() => {
     const todos = rows_('Usuarios');
-    if (todos.some(x => x.login.toLowerCase() === lg && x.id !== d.id)) throw Error('Já existe usuário com este e-mail.');
+    duplicado_(todos, d.id, lg, em);
     let u = d.id ? todos.find(x => x.id === d.id) : null;
     if (u && u.id === adm.id && (d.ativo !== 'Sim' || d.perfil !== 'Administrador')) throw Error('Você não pode desativar o seu próprio acesso.');
     const novo = !u;
     if (novo) u = { id: Utilities.getUuid() };
-    u.nome = nome; u.login = lg; u.perfil = d.perfil; u.ativo = d.ativo === 'Não' ? 'Não' : 'Sim';
+    u.nome = nome; u.login = lg; u.email = em; u.perfil = d.perfil; u.ativo = d.ativo === 'Não' ? 'Não' : d.ativo === 'Pendente' ? 'Pendente' : 'Sim';
     if (d.senha) {
       if (String(d.senha).length < 6) throw Error('A senha precisa ter pelo menos 6 caracteres.');
       u.salt = Utilities.getUuid(); u.hash = hash_(d.senha, u.salt);
@@ -250,7 +303,7 @@ function salvarEmpresa_(u, o) {
 /* ===================== REGISTROS (todos os módulos) ===================== */
 function regPub_(r) {
   let dados = {}; try { dados = JSON.parse(r.json || '{}'); } catch (e) { }
-  return { id: r.id, empresa: r.empresa, modulo: r.modulo, data: r.data, dados: dados, criado: r.criado, criadoPor: r.criadoPor,
+  return { id: r.id, empresa: r.empresa, modulo: r.modulo, data: r.data, dados: dados, criado: r.criado, criadoPor: r.criadoPor, criadoPorId: r.criadoPorId || '',
     atualizado: r.atualizado, atualizadoPor: r.atualizadoPor, excluido: r.excluido === 'Sim' };
 }
 
@@ -263,11 +316,11 @@ function salvarRegistro_(u, o, todos) {
   if (json.length > 45000) throw Error('Registro grande demais. Reduza os textos.');
   const ex = todos.find(x => x.id === o.id);
   if (ex) {
-    if (!(perm.editar === true || (perm.editar === 'proprios' && ex.criadoPor === u.login))) throw Error('Sem permissão para alterar este registro.');
+    if (!(perm.editar === true || (perm.editar === 'proprios' && (ex.criadoPorId ? ex.criadoPorId === u.id : ex.criadoPor === u.login)))) throw Error('Sem permissão para alterar este registro.');
     // conflito: alguém salvou depois da versão que este aparelho editou
     if ((o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
   } else if (!perm.lancar) throw Error('Sem permissão para lançar.');
-  const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, excluido: '' };
+  const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, criadoPorId: u.id, excluido: '' };
   r.empresa = String(o.empresa); r.modulo = o.modulo; r.data = String(o.data || '').slice(0, 10); r.json = json;
   r.atualizado = agora_(); r.atualizadoPor = u.login;
   if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }

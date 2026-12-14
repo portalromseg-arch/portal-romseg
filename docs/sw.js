@@ -1,6 +1,6 @@
 /* Guarda o app no aparelho para abrir sem internet.
    Ao publicar uma nova versão, aumente o número abaixo. */
-const VERSAO = 'romseg-v2';
+const VERSAO = 'romseg-v3';
 const ARQUIVOS = ['./', 'index.html', 'estilo.css', 'app.js', 'config.js', 'manifest.webmanifest',
   'img/logo.png', 'img/icon-192.png', 'img/icon-512.png'];
 

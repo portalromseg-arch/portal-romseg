@@ -13,13 +13,16 @@ apps-script/   → o "porteiro" no Google: login, perfis e gravação na planilh
 1. Acesse **script.google.com** › **Novo projeto**. Dê o nome *Portal ROMSEG – Servidor*.
 2. Apague o conteúdo de `Código.gs` e cole o arquivo [`apps-script/Codigo.gs`](apps-script/Codigo.gs).
 3. Salve. No alto, escolha a função **instalar** e clique em **Executar**. Autorize o acesso.
-4. Abra **Registro de execução**: aparecem o usuário (portalromseg@gmail.com) e a **senha provisória**.
+4. Abra **Registro de execução**: aparecem o usuário (`admin`) e a **senha provisória**.
    A planilha *Portal ROMSEG – Banco de dados* é criada no Drive.
 5. **Implantar › Nova implantação** › tipo **App da Web**
    - Executar como: **Eu**
    - Quem pode acessar: **Qualquer pessoa**
 6. Copie a URL que termina em `/exec` e cole em [`docs/config.js`](docs/config.js).
 
+> Se o Chrome estiver com várias contas Google abertas, a autorização falha ("Não foi possível abrir o arquivo").
+> Faça a implantação numa janela anônima, só com a conta portalromseg@gmail.com.
+>
 > Ao alterar o `Codigo.gs`, use **Implantar › Gerenciar implantações › Editar › Nova versão**
 > para manter a mesma URL.
 
@@ -27,6 +30,12 @@ apps-script/   → o "porteiro" no Google: login, perfis e gravação na planilh
 
 Settings › Pages › *Build and deployment*: **Deploy from a branch**, branch **main**, pasta **/docs**.
 Endereço: https://portalromseg-arch.github.io/portal-romseg/
+
+## Acesso
+
+- Cada pessoa entra com um **nome de usuário** (ex.: `romel`, `maria.silva`) e senha. O e-mail é opcional.
+- Quem não tem acesso clica em **Cadastre-se** na tela de entrada. O pedido fica *aguardando aprovação*
+  até o administrador aprovar (escolhendo o perfil) ou recusar, em **Usuários e perfis**.
 
 ## Perfis
 
