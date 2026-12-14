@@ -64,6 +64,13 @@ As regras ficam em `PERM`, no início do `Codigo.gs`.
 - O PDF é gerado no próprio aparelho (funciona sem internet). Cabeçalho (documento de referência e revisão)
   em **Configurações do RIO**.
 
+## Mural e cronograma
+
+- Ao entrar, todos veem o **mural**: avisos da semana, a própria agenda do dia (com botão para abrir a empresa),
+  o cronograma da semana, documentos vencidos e a vencer em 30 dias de todas as empresas, e ações atrasadas.
+- O **cronograma** é montado pelo administrador e pela secretária (técnica × manhã/tarde × segunda a sexta),
+  com avisos gerais e *Copiar semana anterior*. A técnica marca as visitas dela como realizadas ou não realizadas.
+
 ## Módulos
 
 - [x] Base: login, perfis, escolha da empresa, sincronização, importação de empresas
@@ -71,5 +78,6 @@ As regras ficam em `PERM`, no início do `Codigo.gs`.
 - [x] Investigação de acidentes (RIO) – offline, com fotos, corpo humano, assinaturas, relatório e PDF
 - [ ] Processo da CIPA
 - [ ] Auditorias
-- [ ] Controle de validades
+- [x] Controle de validades – prazos por documento (Administração › Documentos e prazos), alerta 30 dias antes
+- [x] Mural de avisos e cronograma semanal das técnicas
 - [ ] Treinamentos

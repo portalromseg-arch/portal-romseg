@@ -26,17 +26,25 @@ const ABAS = {
   Config: ['chave', 'valor'],
   Log: ['quando', 'usuario', 'acao', 'detalhe']
 };
-const CONFIG_PADRAO = { rio_doc: '', rio_rev: '0' };
+/* Documentos do controle de validades: prazo em meses (0 = indeterminada) */
+const DOCS_PADRAO = [
+  ['PGR - Programa de Gerenciamento de Risco', 24], ['PCMSO - Programa de Controle Médico Ocupacional', 12],
+  ['LTCAT - Laudo Técnico das Condições do Ambiente de Trabalho', 0], ['Laudo de Periculosidade', 12], ['Laudo de Insalubridade', 0],
+  ['AET - Análise Ergonômica do Trabalho', 0], ['Laudo de Ruído Ambiental', 0], ['AVCB - Auto de Vistoria do Corpo de Bombeiros', 12],
+  ['CIPA - Comissão Interna de Prevenção de Acidentes e Assédio', 12], ['Brigada de Incêndio', 12]
+].map(d => ({ nome: d[0], meses: d[1] }));
+const CONFIG_PADRAO = { rio_doc: '', rio_rev: '0', validade_docs: JSON.stringify(DOCS_PADRAO) };
 
 const PERFIS = ['Administrador', 'Técnico', 'Secretária'];
 /* O que cada perfil pode fazer. Vamos ajustando aos poucos.
-   editar: true = qualquer registro | 'proprios' = só os que ele criou */
+   editar: true = qualquer registro | 'proprios' = só os que ele criou
+   agenda (cronograma): true = monta e altera tudo | 'atribuidas' = só as visitas dela */
 const PERM = {
-  'Administrador': { lancar: true, editar: true, excluir: true, admin: true },
-  'Técnico': { lancar: true, editar: 'proprios', excluir: false, admin: false },
-  'Secretária': { lancar: true, editar: 'proprios', excluir: false, admin: false }
+  'Administrador': { lancar: true, editar: true, excluir: true, admin: true, agenda: true },
+  'Técnico': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: 'atribuidas' },
+  'Secretária': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: true }
 };
-const MODULOS = ['rio', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento'];
+const MODULOS = ['rio', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda'];
 
 /* ===================== INSTALAÇÃO ===================== */
 function instalar() {
@@ -318,7 +326,9 @@ function salvarRegistro_(u, o, todos) {
   if (!/^[\w-]{8,80}$/.test(String(o.id || ''))) throw Error('Identificador inválido.');
   if (MODULOS.indexOf(o.modulo) < 0) throw Error('Módulo inválido.');
   if (!o.empresa) throw Error('Registro sem empresa.');
+  if (o.empresa === '*' && o.modulo !== 'agenda') throw Error('Registro sem empresa.');
   const ex = todos.find(x => x.id === o.id);
+  if (o.modulo === 'agenda') return salvarAgenda_(u, o, ex, todos);
   if (o.modulo === 'rio') {
     const d = o.dados || {};
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data || '')) throw Error('RIO sem data da ocorrência.');
@@ -396,7 +406,7 @@ function salvarConfig(token, c) {
   return lock_(() => {
     Object.keys(CONFIG_PADRAO).forEach(k => {
       if (!c || c[k] == null) return;
-      const v = String(c[k]).slice(0, 200), r = rows_('Config').find(x => x.chave === k);
+      const v = String(c[k]).slice(0, k === 'validade_docs' ? 20000 : 200), r = rows_('Config').find(x => x.chave === k);
       if (r) write_('Config', r._row, { chave: k, valor: v }); else append_('Config', { chave: k, valor: v });
     });
     log_(adm, 'configurações', JSON.stringify(c));
@@ -404,10 +414,27 @@ function salvarConfig(token, c) {
   });
 }
 
+/* Cronograma: administrador e secretária montam; a técnica altera as visitas dela (ex.: marca realizada) */
+function salvarAgenda_(u, o, ex, todos) {
+  const pa = PERM[u.perfil].agenda, d = o.dados || {};
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data || '')) throw Error('Visita sem data.');
+  let dono = '';
+  if (ex) { try { dono = JSON.parse(ex.json || '{}').tecnico; } catch (e) { } }
+  const permitido = pa === true || (pa === 'atribuidas' && d.tecnico === u.id && (!ex || dono === u.id));
+  if (!permitido) throw Error('Sem permissão para alterar o cronograma.');
+  if (ex && (o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
+  const json = JSON.stringify(d);
+  if (json.length > 20000) throw Error('Visita com texto grande demais.');
+  const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, criadoPorId: u.id, excluido: '' };
+  r.empresa = '*'; r.modulo = 'agenda'; r.data = d.data; r.json = json; r.atualizado = agora_(); r.atualizadoPor = u.login;
+  if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
+  return { obj: regPub_(r) };
+}
+
 function excluirRegistro_(u, id, todos) {
-  if (!PERM[u.perfil].excluir) throw Error('Sem permissão para excluir.');
   const ex = todos.find(x => x.id === id);
   if (!ex) return { obj: null };
+  if (!(PERM[u.perfil].excluir || (ex.modulo === 'agenda' && PERM[u.perfil].agenda === true))) throw Error('Sem permissão para excluir.');
   ex.excluido = 'Sim'; ex.atualizado = agora_(); ex.atualizadoPor = u.login;
   write_('Registros', ex._row, ex);
   log_(u, 'excluiu registro', ex.modulo + ' ' + id);
@@ -447,7 +474,8 @@ function sincronizar(token, req) {
       resultados: resultados,
       empresas: rows_('Empresas').filter(novos).map(e => limpa_(e)),
       registros: todos.filter(novos).map(regPub_),
-      usuarios: PERM[u.perfil].admin ? rows_('Usuarios').filter(novos).map(pubUser_) : []
+      // o administrador recebe o cadastro completo; os demais, só nome e perfil (para o cronograma)
+      usuarios: rows_('Usuarios').filter(novos).map(x => PERM[u.perfil].admin ? pubUser_(x) : { id: x.id, nome: x.nome, perfil: x.perfil, ativo: x.ativo })
     };
   });
 }
