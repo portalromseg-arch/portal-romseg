@@ -178,3 +178,5 @@ table.ctl th:nth-child(6),table.ctl td:nth-child(6){left:592px;width:150px;min-w
  table.ctl th:nth-child(1),table.ctl td:nth-child(1){width:150px;min-width:150px;max-width:150px;box-shadow:3px 0 4px -2px rgba(0,0,0,.25)}
 }
 @media print{table.ctl th,table.ctl td{position:static!important;box-shadow:none!important}table.ctl{width:100%}}
+.vis.folga{background:#eceff1;border-style:dashed;border-color:#90a4ae}
+.vis.folga b{color:#455a64}
