@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.4.0';
+const VERSAO_APP = '0.4.1';
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -1118,7 +1118,7 @@ function confirmarVisita(r) {
    <div id="cOutra" class="f" style="margin-top:10px"><label>Empresa onde foi</label><div id="cEmp"></div><input id="cQ" placeholder="Buscar empresa…" autocomplete="off"><div id="cRes"></div></div>
    <div id="cAtiv" class="f" style="margin-top:10px"><label>Atividades realizadas</label>${chkAtiv('cA', marcadas)}</div>
    <div id="cJust" class="f" style="margin-top:10px"><label>Justificativa *</label><textarea id="cJ" style="min-height:60px">${esc(d.justificativa)}</textarea></div>
-   <div class="dlgbar"><button id="cF">Cancelar</button><button class="pri" id="cS">Confirmar</button></div>`, fim => {
+   <div class="dlgbar">${d.status && d.status !== 'Prevista' ? '<button class="dan" id="cD">Desfazer confirmação</button>' : ''}<div style="flex:1"></div><button id="cF">Cancelar</button><button class="pri" id="cS">Confirmar</button></div>`, fim => {
     const empTxt = () => { $('#cEmp').innerHTML = outraEmp ? `<span class="chip">${esc(nomeEmp(empresa(outraEmp)))}</span>` : ''; };
     const modo = () => {
       resp = ($('input[name=cR]:checked') || {}).value || '';
@@ -1129,6 +1129,10 @@ function confirmarVisita(r) {
     $$('input[name=cR]').forEach(x => x.onchange = modo); modo(); empTxt();
     buscaEmpresa('#cQ', '#cRes', id => { outraEmp = id; empTxt(); });
     $('#cF').onclick = () => fim();
+    if ($('#cD')) $('#cD').onclick = async () => {
+      const n = Object.assign({}, d, { status: 'Prevista', realizadas: [], justificativa: '', empresaRealizada: '', confirmadoPor: '', confirmadoEm: '' });
+      await salvarRegistro('agenda', r.id, n.data, n, '*'); fim(); toast('Confirmação desfeita – a visita voltou para prevista'); if (VIEW) VIEW();
+    };
     $('#cS').onclick = async () => {
       if (!resp) return toast('Responda se a visita foi realizada.');
       const ativ = $$('input[name=cA]:checked').map(x => x.value), just = $('#cJ').value.trim();
@@ -1512,14 +1516,11 @@ function mural() {
    ${meusHoje.length ? `<div class="sec"><h2>Sua agenda de hoje</h2><div style="padding:10px 14px">${meusHoje.map(r => { const d = r.dados; return `<div class="hoje">
      <div><span class="tag s-pe">${esc(d.turno)}</span> <b>${esc(ondeVisita(d))}</b><br><span class="hint">${esc(ativPrev(d).join(' · '))}${d.obs ? ' — ' + esc(d.obs) : ''}</span>${resumoConf(d) ? `<br><span class="tag ${d.status === 'Não realizada' ? 's-nc' : 's-ok'}">${esc(resumoConf(d))}</span>` : ''}</div>
      <div>${(d.empresas || []).map(id => `<button class="pri sm" data-abre="${esc(id)}">Abrir ${esc(nomeEmp(empresa(id)))}</button>`).join(' ')} <button class="sm" data-cf="${esc(r.id)}">${d.status && d.status !== 'Prevista' ? 'Alterar confirmação' : 'Confirmar visita'}</button></div></div>`; }).join('')}</div></div>` : ''}
-   <div class="sec"><h2>Cronograma da semana · ${fmtD(seg).slice(0, 5)} a ${fmtD(sex).slice(0, 5)}</h2><div style="padding:6px 14px 12px">
-    ${sem.filter(r => r.dados.tecnico).length ? SEMANA.map((n, i) => { const iso = addDias(seg, i), l = sem.filter(r => r.dados.data === iso && r.dados.tecnico); return l.length ? `<div class="dia ${iso === h ? 'hj' : ''}"><b>${n} ${fmtD(iso).slice(0, 5)}</b>${l.map(r => `<div class="li" data-v="${esc(r.id)}"><i style="background:${corTec(r.dados.tecnico)}"></i><span><b>${esc(nomeUsr(r.dados.tecnico))}</b> · ${esc(r.dados.turno)} · ${esc(ondeVisita(r.dados))}${ativPrev(r.dados).length ? ' <span class="hint">(' + esc(ativPrev(r.dados).join(', ')) + ')</span>' : ''}${ST_ICONE[r.dados.status] ? ' ' + ST_ICONE[r.dados.status] : ''}</span></div>`).join('')}</div>` : ''; }).join('') : '<p class="hint">Nenhuma visita programada para esta semana.</p>'}
-    <button class="sm" id="mCro2">Ver grade completa</button></div></div>
    <div class="sec"><h2>Documentos vencidos · ${venc.length}</h2>${venc.length ? `<table class="list" style="border:0"><tbody>${venc.map(linhaVal).join('')}</tbody></table>` : '<p class="hint" style="padding:0 14px">Nenhum documento vencido. 👍</p>'}</div>
    <div class="sec"><h2>A vencer nos próximos 30 dias · ${aV.length}</h2>${aV.length ? `<table class="list" style="border:0"><tbody>${aV.map(linhaVal).join('')}</tbody></table>` : '<p class="hint" style="padding:0 14px">Nada vencendo nos próximos 30 dias.</p>'}</div>
    ${Object.keys(atrEmp).length ? `<div class="sec"><h2>Ações atrasadas por empresa</h2><table class="list" style="border:0"><tbody>${Object.keys(atrEmp).sort((a, b) => atrEmp[b] - atrEmp[a]).map(id => `<tr class="cl" data-emp="${esc(id)}" data-go="plano"><td>${esc(nomeEmp(empresa(id)))}</td><td style="text-align:right"><span class="tag s-nc">${atrEmp[id]} atrasada(s)</span></td></tr>`).join('')}</tbody></table></div>` : ''}
    <div class="toolbar" style="margin-top:6px"><button id="mSenha">🔑 Trocar senha</button><button id="mSync">🔄 Sincronização</button><div class="sp"></div><button id="mSair">Sair</button></div>`;
-  $('#mEmp').onclick = telaEmpresas; $('#mCro').onclick = $('#mCro2').onclick = () => { CW = segunda(hoje()); cronograma(); };
+  $('#mEmp').onclick = telaEmpresas; $('#mCro').onclick = () => { CW = segunda(hoje()); cronograma(); };
   if ($('#mAdm')) $('#mAdm').onclick = administracao;
   if ($('#mCtl')) $('#mCtl').onclick = controleVisitas;
   if ($('#lUsr')) $('#lUsr').onclick = e => { e.preventDefault(); abrirUsuarios(); };
