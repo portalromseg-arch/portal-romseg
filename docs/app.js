@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.1.1';
+const VERSAO_APP = '0.2.0';
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -33,14 +33,17 @@ const DB = {
   db: null,
   abrir() {
     return new Promise((ok, no) => {
-      const r = indexedDB.open('portal-romseg', 1);
-      r.onupgradeneeded = () => {
+      const r = indexedDB.open('portal-romseg', 2);
+      r.onupgradeneeded = e => {
         const d = r.result;
-        d.createObjectStore('kv', { keyPath: 'k' });
-        d.createObjectStore('empresas', { keyPath: 'id' });
-        d.createObjectStore('registros', { keyPath: 'id' });
-        d.createObjectStore('usuarios', { keyPath: 'id' });
-        d.createObjectStore('fila', { keyPath: 'opId', autoIncrement: true });
+        if (e.oldVersion < 1) {
+          d.createObjectStore('kv', { keyPath: 'k' });
+          d.createObjectStore('empresas', { keyPath: 'id' });
+          d.createObjectStore('registros', { keyPath: 'id' });
+          d.createObjectStore('usuarios', { keyPath: 'id' });
+          d.createObjectStore('fila', { keyPath: 'opId', autoIncrement: true });
+        }
+        if (e.oldVersion < 2) d.createObjectStore('midias', { keyPath: 'chave' });   // fotos e assinaturas
       };
       r.onsuccess = () => { DB.db = r.result; ok(); };
       r.onerror = () => no(r.error);
@@ -65,7 +68,7 @@ const kv = { get: async k => ((await DB.get('kv', k)) || {}).v, set: (k, v) => D
 
 /* ===================== ESTADO ===================== */
 const S = {
-  api: '', token: '', user: null, empresaId: '',
+  api: '', token: '', user: null, empresaId: '', cfg: {},
   empresas: [], registros: [], usuarios: [], fila: [],
   sync: { rodando: false, ultima: '', erro: '' }
 };
@@ -150,7 +153,9 @@ async function sincronizar(manual) {
   try {
     for (let volta = 0; volta < 20; volta++) {
       const fila = (await DB.all('fila')).filter(f => !f.erro);
-      const lote = fila.slice(0, 100);
+      // lote limitado por quantidade e por tamanho (fotos são grandes)
+      const lote = []; let tam = 0;
+      for (const f of fila) { const t = JSON.stringify(f).length; if (lote.length && (lote.length >= 100 || tam + t > 6000000)) break; lote.push(f); tam += t; }
       const desde = (await kv.get('desde')) || '';
       const res = await api('sincronizar', S.token, { desde, ops: lote.map(f => Object.assign({}, f)) });
       for (const r of res.resultados) {
@@ -174,12 +179,13 @@ async function sincronizar(manual) {
         mudou = true;
       }
       // o que mudou no servidor
-      const pend = new Set((await DB.all('fila')).map(f => f.tipo === 'registro' ? f.obj.id : f.id));
+      const pend = new Set((await DB.all('fila')).filter(f => f.tipo !== 'midia').map(f => f.tipo === 'registro' ? f.obj.id : f.id));
       if (res.empresas.length) { await DB.putMany('empresas', res.empresas); mudou = true; }
       const regs = res.registros.filter(r => !pend.has(r.id));
       if (regs.length) { await DB.putMany('registros', regs); mudou = true; }
       if (res.usuarios.length) { await DB.putMany('usuarios', res.usuarios); mudou = true; }
       S.user = res.usuario; await kv.set('user', S.user);
+      if (res.cfg) { S.cfg = res.cfg; await kv.set('cfg', S.cfg); }
       await kv.set('desde', res.agora);
       S.sync.ultima = new Date().toISOString(); await kv.set('ultimaSync', S.sync.ultima);
       if (fila.length <= lote.length) break;
@@ -319,7 +325,7 @@ async function escolher(id) {
 
 /* ===================== INÍCIO ===================== */
 const MODS = [
-  { id: 'rio', ic: '⚠', nome: 'Investigação de acidentes (RIO)', desc: 'Acidentes, incidentes e desvios críticos' },
+  { id: 'rio', ic: '⚠', nome: 'Investigação de acidentes (RIO)', desc: 'Acidentes, incidentes e desvios críticos', ok: true },
   { id: 'cipa', ic: '👥', nome: 'Processo da CIPA', desc: 'Eleição, gestão, reuniões e atas' },
   { id: 'auditoria', ic: '🔎', nome: 'Auditorias', desc: 'Requisitos, evidências e não conformidades' },
   { id: 'validade', ic: '📅', nome: 'Controle de validades', desc: 'PGR, PCMSO, laudos, certificados' },
@@ -333,7 +339,8 @@ function home() {
   VIEW = home; SUJO = false;
   const e = empresa(S.empresaId);
   $('#empTopo').textContent = nomeEmp(e);
-  const acoes = regsEmp('plano').map(r => r.dados), abertas = acoes.filter(a => a.status !== 'Concluída'), atr = abertas.filter(atrasada).length;
+  const rios = regsEmp('rio'), riosAb = rios.filter(r => rioSt(r.dados) === 'ab').length;
+  const acoes = acoesIntegradas().map(x => x.a), abertas = acoes.filter(a => a.status !== 'Concluída'), atr = abertas.filter(atrasada).length;
   const conflitos = S.fila.filter(f => f.erro).length;
   $('#view').innerHTML = `
    <div class="ttl"><h2>${esc(nomeEmp(e))}</h2><button id="bTroca">⇄ Trocar empresa</button></div>
@@ -343,11 +350,13 @@ function home() {
    <div class="cards">
     <div class="card ${abertas.length ? 'alert' : ''}"><b>${abertas.length}</b><span>Ações abertas</span></div>
     <div class="card ${atr ? 'alert' : ''}"><b>${atr}</b><span>Ações atrasadas</span></div>
+    <div class="card ${riosAb ? 'alert' : ''}"><b>${riosAb}</b><span>RIOs em aberto</span></div>
    </div>
    <div class="grp">Módulos</div>
    <div class="tiles">${MODS.map(m => `<button class="tile ${m.ok ? '' : 'off'}" data-m="${m.id}"><div class="ic">${m.ic}</div><div><b>${esc(m.nome)}</b><span>${m.ok ? esc(m.desc) : 'Em construção'}</span></div>${m.id === 'plano' && atr ? `<i class="badge">${atr}</i>` : ''}</button>`).join('')}</div>
    ${isAdm() ? `<div class="grp">Administração</div><div class="tiles">
     <button class="tile adm" data-a="usr"><div class="ic">👤</div><div><b>Usuários e perfis</b><span>Acessos, perfis e senhas</span></div>${pendUsr() ? `<i class="badge" title="aguardando aprovação">${pendUsr()}</i>` : ''}</button>
+    <button class="tile adm" data-a="cfg"><div class="ic">⚙</div><div><b>Configurações do RIO</b><span>Documento de referência e revisão</span></div></button>
     <button class="tile adm" data-a="imp"><div class="ic">🏢</div><div><b>Importar empresas</b><span>Planilha de cadastro (.xlsx)</span></div></button>
    </div>` : ''}
    <div class="grp">Minha conta</div><div class="tiles">
@@ -358,28 +367,39 @@ function home() {
   $('#bTroca').onclick = telaEmpresas;
   if ($('#lUsr')) $('#lUsr').onclick = ev => { ev.preventDefault(); abrirUsuarios(); };
   if ($('#lPend')) $('#lPend').onclick = ev => { ev.preventDefault(); telaSync(); };
-  $$('[data-m]').forEach(b => b.onclick = () => b.dataset.m === 'plano' ? plano() : toast('Este módulo ainda está em construção.'));
-  const A = { usr: abrirUsuarios, imp: telaImportar, senha: trocarSenha, sync: telaSync, sair: sair };
+  const M = { plano: plano, rio: rioLista };
+  $$('[data-m]').forEach(b => b.onclick = () => M[b.dataset.m] ? M[b.dataset.m]() : toast('Este módulo ainda está em construção.'));
+  const A = { usr: abrirUsuarios, cfg: cfgRio, imp: telaImportar, senha: trocarSenha, sync: telaSync, sair: sair };
   $$('[data-a]').forEach(b => b.onclick = () => A[b.dataset.a]());
   window.scrollTo(0, 0);
 }
 function topo(t) { return `<div class="ttl"><button id="bVolta">← Início</button><h2>${esc(t)}</h2></div>`; }
 async function sairTela(fn) { if (SUJO && !(await confirma('Há alterações não salvas. Sair mesmo assim?', 'Sair'))) return; SUJO = false; fn(); }
 function ligaVolta(fn) { const b = $('#bVolta'); if (b) b.onclick = () => sairTela(fn || home); }
-function tituloReg(r) { if (!r) return ''; const d = r.dados || {}; return d.acao || d.titulo || d.descricao || r.modulo; }
+function tituloReg(r) { if (!r) return ''; const d = r.dados || {}; return r.modulo === 'rio' ? 'RIO ' + numStr(d) + ' – ' + (d.tipoOcorr || '') + (d.local ? ' – ' + d.local : '') : d.acao || d.titulo || d.descricao || r.modulo; }
 
 /* ===================== PLANO DE AÇÃO INTEGRADO ===================== */
 const ST_PLANO = ['Aberta', 'Em andamento', 'Concluída'];
 let PF = 'abertas', PQ = '';
+/* Plano integrado = ações lançadas direto + ações do plano de cada RIO (e, depois, dos outros módulos) */
+const ST_DE_RIO = s => s === 'Pendente' || !s ? 'Aberta' : s, ST_PARA_RIO = s => s === 'Aberta' ? 'Pendente' : s;
+function acoesIntegradas() {
+  const out = regsEmp('plano').map(r => ({ r, a: r.dados, tipo: 'plano' }));
+  regsEmp('rio').forEach(r => (r.dados.plano || []).forEach((p, i) => {
+    if (!p.acao) return;
+    out.push({ r, i, tipo: 'rio', a: { acao: p.acao, origem: 'RIO ' + numStr(r.dados), responsavel: p.resp, prazo: p.termino, status: ST_DE_RIO(p.status) } });
+  }));
+  return out;
+}
 function plano() {
   VIEW = plano; SUJO = false;
   const q = norm(PQ);
-  const todas = regsEmp('plano');
-  const lista = todas.filter(r => {
-    const a = r.dados;
+  const todas = acoesIntegradas();
+  const lista = todas.filter(x => {
+    const a = x.a;
     return (PF === 'todas' || (PF === 'atrasadas' ? atrasada(a) : PF === 'concluidas' ? a.status === 'Concluída' : a.status !== 'Concluída'))
       && (!q || norm([a.acao, a.origem, a.responsavel, a.obs].join(' ')).includes(q));
-  }).sort((x, y) => (x.dados.prazo || '9').localeCompare(y.dados.prazo || '9'));
+  }).sort((x, y) => (x.a.prazo || '9').localeCompare(y.a.prazo || '9'));
   const tag = a => a.status === 'Concluída' ? 's-ok' : atrasada(a) ? 's-nc' : a.status === 'Em andamento' ? 's-pe' : 's-ab';
   $('#view').innerHTML = topo('Plano de ação integrado') + `
    <div class="toolbar">
@@ -388,15 +408,32 @@ function plano() {
     ${perm().lancar ? '<button class="pri" id="bNova">+ Nova ação</button>' : ''}
    </div>
    ${lista.length ? `<div style="overflow:auto"><table class="list"><thead><tr><th>Ação</th><th class="hide-m">Origem</th><th class="hide-m">Responsável</th><th>Prazo</th><th>Situação</th></tr></thead><tbody>
-    ${lista.map(r => { const a = r.dados; return `<tr class="cl" data-id="${esc(r.id)}"><td>${esc(a.acao)}${r._pendente ? ' <span class="tag s-na" title="Ainda não enviada ao servidor">⏳</span>' : ''}</td><td class="hide-m">${esc(a.origem) || '—'}</td><td class="hide-m">${esc(a.responsavel) || '—'}</td>
+    ${lista.map(x => { const a = x.a, r = x.r; return `<tr class="cl" data-id="${esc(r.id)}" data-i="${x.tipo === 'rio' ? x.i : ''}"><td>${esc(a.acao)}${r._pendente ? ' <span class="tag s-na" title="Ainda não enviada ao servidor">⏳</span>' : ''}</td><td class="hide-m">${esc(a.origem) || '—'}</td><td class="hide-m">${esc(a.responsavel) || '—'}</td>
      <td class="${atrasada(a) ? 'late' : ''}" style="white-space:nowrap">${fmtD(a.prazo) || '—'}</td><td><span class="tag ${tag(a)}">${atrasada(a) ? 'Atrasada' : esc(a.status)}</span></td></tr>`; }).join('')}
    </tbody></table></div>` : `<div class="empty">${todas.length ? 'Nenhuma ação neste filtro.' : 'Nenhuma ação cadastrada para esta empresa.'}</div>`}`;
   ligaVolta();
   $('#fP').onchange = e => { PF = e.target.value; plano(); };
   $('#q').oninput = e => { PQ = e.target.value; const p = e.target.selectionStart; plano(); $('#q').focus(); $('#q').setSelectionRange(p, p); };
   if ($('#bNova')) $('#bNova').onclick = () => planoForm();
-  $$('tr[data-id]').forEach(tr => tr.onclick = () => planoForm(S.registros.find(r => r.id === tr.dataset.id)));
+  $$('tr[data-id]').forEach(tr => tr.onclick = () => {
+    const r = S.registros.find(x => x.id === tr.dataset.id);
+    r.modulo === 'rio' ? acaoRio(r, +tr.dataset.i) : planoForm(r);
+  });
   window.scrollTo(0, 0);
+}
+/* Ação que veio de um RIO: muda a situação aqui mesmo ou abre o RIO */
+function acaoRio(r, i) {
+  const p = r.dados.plano[i], pode = podeEditar(r);
+  dialogo(`<h3 style="margin-top:0">Ação do RIO ${numStr(r.dados)}</h3><p>${esc(p.acao)}</p>
+   <p class="hint">Responsável: ${esc(p.resp) || '—'} · Término: ${fmtD(p.termino) || '—'}</p>
+   <div class="f"><label>Situação</label><select id="aSt" ${pode ? '' : 'disabled'}>${ST_PLANO.map(s => `<option ${ST_DE_RIO(p.status) === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+   <div class="dlgbar"><button id="aF">Fechar</button><button id="aR">Abrir o RIO</button>${pode ? '<button class="pri" id="aS">Salvar</button>' : ''}</div>`, fim => {
+    $('#aF').onclick = () => fim(); $('#aR').onclick = () => { fim(); rioForm(r.id); };
+    if ($('#aS')) $('#aS').onclick = async () => {
+      const d = JSON.parse(JSON.stringify(r.dados)); d.plano[i].status = ST_PARA_RIO($('#aSt').value);
+      await salvarRegistro('rio', r.id, r.data, d); fim(); toast('Situação atualizada ✔'); plano();
+    };
+  });
 }
 function planoForm(r) {
   VIEW = null; SUJO = false;
@@ -429,6 +466,389 @@ function planoForm(r) {
   window.scrollTo(0, 0);
 }
 
+/* ===================== FOTOS E ASSINATURAS (guardadas no aparelho) ===================== */
+/* Cada imagem recebe uma chave. Fica no aparelho (store "midias") e entra na fila
+   para ir à pasta do Drive. Em outro aparelho, é baixada quando há internet. */
+async function guardarMidia(b64, mime, registro) {
+  const chave = 'm' + uid();
+  await DB.put('midias', { chave, b64, mime });
+  await enfileirar({ tipo: 'midia', chave, b64, mime, registro });
+  return chave;
+}
+async function obterMidias(chaves) {
+  const out = {}, faltam = [];
+  for (const k of chaves.filter(Boolean)) { const m = await DB.get('midias', k); if (m) out[k] = 'data:' + m.mime + ';base64,' + m.b64; else faltam.push(k); }
+  if (faltam.length && navigator.onLine && S.token) {
+    try {
+      for (let i = 0; i < faltam.length; i += 10) {
+        const r = await api('midias', S.token, faltam.slice(i, i + 10));
+        for (const k of Object.keys(r)) { await DB.put('midias', { chave: k, b64: r[k].b64, mime: r[k].mime }); out[k] = 'data:' + r[k].mime + ';base64,' + r[k].b64; }
+      }
+    } catch (e) { }
+  }
+  return out;
+}
+async function prepararFoto(arq) {
+  if (arq.size > 25000000) throw Error('Selecione uma imagem de até 25 MB.');
+  const url = URL.createObjectURL(arq);
+  try {
+    const im = new Image();
+    await new Promise((ok, no) => { im.onload = ok; im.onerror = () => no(Error('Formato de foto não suportado. Use JPG ou PNG.')); im.src = url; });
+    const c = document.createElement('canvas'), ctx = c.getContext('2d');
+    for (const max of [1280, 1000, 760]) {
+      const k = Math.min(1, max / Math.max(im.width, im.height));
+      c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(im, 0, 0, c.width, c.height);
+      for (const q of [.8, .65, .5]) { const v = c.toDataURL('image/jpeg', q).split(',')[1]; if (v.length <= 480000) return v; }
+    }
+    throw Error('Não foi possível reduzir a foto.');
+  } finally { URL.revokeObjectURL(url); }
+}
+async function esperarSync(ms) { const t = Date.now(); while ((S.sync.rodando || S.sync.denovo) && Date.now() - t < (ms || 25000)) await new Promise(r => setTimeout(r, 300)); }
+
+/* ===================== RIO – INVESTIGAÇÃO DE OCORRÊNCIAS ===================== */
+const DIAS = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'];
+const diaSem = d => d ? DIAS[new Date(d + 'T12:00').getDay()] : '';
+const TIPO_OC = ['Acidente', 'Incidente', 'Desvio crítico'];
+const TIPO_AC = ['Pessoal', 'Material/Bens/Equipamento', 'Ambiental', 'Acidente de trajeto', 'Não se aplica'];
+const CLASSIF = ['Sem afastamento', 'Com afastamento', 'Fatal', 'Não se aplica'];
+const ST_RIO = ['Pendente', 'Em andamento', 'Concluída'];
+const COMK = ['tec', 'cipa', 'lider', 'colab'], COML = { tec: 'Técnico de segurança', cipa: 'CIPA', lider: 'Líder', colab: 'Colaborador' };
+const numStr = d => d && d.num ? String(d.num).padStart(3, '0') + '/' + d.ano : 'Provisório';
+const rioPlano = d => (d.plano || []).filter(a => a.acao);
+const rioSt = d => { const p = rioPlano(d); return p.length && p.every(a => a.status === 'Concluída') ? 'ok' : 'ab'; };
+let RF = { q: '', tipo: '', st: '' }, CUR = null;
+
+function rioLista() {
+  VIEW = rioLista; SUJO = false; CUR = null;
+  const rios = regsEmp('rio');
+  const cnt = t => rios.filter(r => r.dados.tipoOcorr === t).length;
+  const acts = rios.flatMap(r => rioPlano(r.dados).filter(a => a.status !== 'Concluída')), late = acts.filter(a => a.termino && a.termino < hoje()).length;
+  const q = norm(RF.q);
+  const list = rios.filter(r => { const d = r.dados; return (!RF.tipo || d.tipoOcorr === RF.tipo) && (!RF.st || rioSt(d) === RF.st) && (!q || norm([numStr(d), d.nome, d.local, d.descricao, d.area, d.cargo].join(' ')).includes(q)); })
+    .sort((a, b) => (b.dados.data || '').localeCompare(a.dados.data || '') || ((b.dados.num || 9999) - (a.dados.num || 9999)));
+  $('#view').innerHTML = topo('RIO – Investigação de Ocorrências') + `
+   <div class="cards">
+    <div class="card"><b>${rios.length}</b><span>RIOs</span></div><div class="card"><b>${cnt('Acidente')}</b><span>Acidentes</span></div>
+    <div class="card"><b>${cnt('Incidente')}</b><span>Incidentes</span></div><div class="card"><b>${cnt('Desvio crítico')}</b><span>Desvios críticos</span></div>
+    <div class="card"><b>${acts.length}</b><span>Ações pendentes</span></div><div class="card ${late ? 'alert' : ''}"><b>${late}</b><span>Ações atrasadas</span></div>
+   </div>
+   <div class="toolbar">
+    <input id="q" placeholder="Buscar por nº, envolvido, local, descrição…" value="${esc(RF.q)}">
+    <select id="ft"><option value="">Todos os tipos</option>${TIPO_OC.map(t => `<option ${RF.tipo === t ? 'selected' : ''}>${t}</option>`).join('')}</select>
+    <select id="fs"><option value="">Todos os status</option><option value="ab" ${RF.st === 'ab' ? 'selected' : ''}>Em aberto</option><option value="ok" ${RF.st === 'ok' ? 'selected' : ''}>Concluído</option></select>
+    ${perm().lancar ? '<button class="pri" id="bNew">+ Novo RIO</button>' : ''}
+   </div>
+   ${list.length ? `<div style="overflow:auto"><table class="list"><thead><tr><th>Nº</th><th>Data</th><th>Tipo</th><th class="hide-m">Envolvido</th><th class="hide-m">Local</th><th>Status</th><th>PDF</th></tr></thead><tbody>
+    ${list.map(r => { const d = r.dados, p = rioPlano(d).filter(a => a.status !== 'Concluída'), l = p.filter(a => a.termino && a.termino < hoje()).length;
+      return `<tr class="cl" data-id="${esc(r.id)}"><td><b>${numStr(d)}</b>${r._pendente ? ' <span class="tag s-na" title="Ainda não enviado ao servidor">⏳</span>' : ''}</td><td style="white-space:nowrap">${fmtD(d.data)}</td>
+      <td><span class="tag t-${esc((d.tipoOcorr || '').split(' ')[0])}">${esc(d.tipoOcorr)}</span></td><td class="hide-m">${esc(d.nome) || '—'}</td><td class="hide-m">${esc(d.local) || '—'}</td>
+      <td><span class="tag ${rioSt(d) === 'ok' ? 's-ok' : 's-ab'}">${rioSt(d) === 'ok' ? 'Concluído' : 'Em aberto'}</span>${l ? `<br><span class="late">${l} ação(ões) atrasada(s)</span>` : ''}</td>
+      <td><button class="sm" data-pdf="${esc(r.id)}" title="Baixar PDF">📄</button></td></tr>`; }).join('')}
+   </tbody></table></div>` : `<div class="empty">${rios.length ? 'Nenhum RIO com esses filtros.' : 'Nenhum RIO registrado para esta empresa.'}</div>`}`;
+  ligaVolta();
+  $('#q').oninput = e => { RF.q = e.target.value; const p = e.target.selectionStart; rioLista(); $('#q').focus(); $('#q').setSelectionRange(p, p); };
+  $('#ft').onchange = e => { RF.tipo = e.target.value; rioLista(); }; $('#fs').onchange = e => { RF.st = e.target.value; rioLista(); };
+  if ($('#bNew')) $('#bNew').onclick = () => rioForm();
+  $$('tr[data-id]').forEach(tr => tr.onclick = () => rioForm(tr.dataset.id));
+  $$('[data-pdf]').forEach(b => b.onclick = async e => { e.stopPropagation(); const r = await carregaRio(b.dataset.pdf); baixarPdf(r); });
+  window.scrollTo(0, 0);
+}
+
+function rioBlank() {
+  const e = empresa(S.empresaId);
+  return { id: '', num: null, ano: null, abertura: hoje(), empresa: nomeEmp(e), subcontratada: '', parceiro: false, tipoOcorr: '', tipoAcid: [], classif: '',
+    nome: '', matricula: '', sexo: '', idade: '', estadoCivil: '', cargo: '', area: '', admissao: '', tempoCargo: '', lider: '', fonte: '',
+    data: hoje(), hora: '', diaSemana: diaSem(hoje()), local: '', descricao: '', disposicao: [{ item: '', resp: '', prazo: '' }], fotos: [], marcas: [],
+    partes: '', hospitalizado: '', tipoLesao: '', causasI: ['', ''], causasB: ['', ''], custo: '', alertaSMS: '', abrangencia: '', ferramenta: '',
+    plano: [{ acao: '', inicio: '', termino: '', resp: '', status: 'Pendente' }],
+    com: { tec: { nome: S.user.nome, data: '', ass: null }, cipa: { nome: '', data: '', ass: null }, lider: { nome: '', data: '', ass: null }, colab: { nome: '', data: '', ass: null } } };
+}
+/* Monta o RIO para a tela/relatório, com as imagens carregadas */
+async function carregaRio(id) {
+  const r = S.registros.find(x => x.id === id);
+  const d = Object.assign(rioBlank(), JSON.parse(JSON.stringify(r.dados)));
+  d.id = r.id; d._reg = { criadoPor: r.criadoPor, atualizadoPor: r.atualizadoPor, atualizado: r.atualizado, pendente: r._pendente, criadoPorId: r.criadoPorId };
+  COMK.forEach(k => { d.com[k] = Object.assign({ nome: '', data: '', ass: '' }, d.com[k] || {}); });
+  const chaves = (d.fotos || []).concat(COMK.map(k => d.com[k].ass)).filter(Boolean);
+  busy(true, 'Abrindo RIO…'); let m; try { m = await obterMidias(chaves); } finally { busy(false); }
+  d.fotos = (d.fotos || []).map(k => ({ chave: k, src: m[k] || null }));
+  COMK.forEach(k => { const a = d.com[k].ass; d.com[k].ass = a ? { chave: a, src: m[a] || null } : null; });
+  return d;
+}
+async function rioForm(id) {
+  VIEW = null;
+  CUR = id ? await carregaRio(id) : rioBlank();
+  SUJO = false; renderRio();
+}
+const radio = (name, opts, val) => `<div class="opts">${opts.map(o => `<label><input type="radio" name="${name}" value="${esc(o)}" ${val === o ? 'checked' : ''}>${esc(o)}</label>`).join('')}</div>`;
+const checks = (name, opts, vals) => `<div class="opts">${opts.map(o => `<label><input type="checkbox" name="${name}" value="${esc(o)}" ${(vals || []).includes(o) ? 'checked' : ''}>${esc(o)}</label>`).join('')}</div>`;
+const fld = (k, label, cls = 'c4', type = 'text') => `<div class="f ${cls}"><label>${label}</label><input type="${type}" data-k="${k}" value="${esc(CUR[k])}"></div>`;
+
+function renderRio() {
+  const r = CUR, reg = r._reg || {};
+  const pode = !r.id || podeEditar({ criadoPor: reg.criadoPor, criadoPorId: reg.criadoPorId });
+  $('#view').innerHTML = `
+  <div class="ttl"><button id="fBack0">← Voltar</button><h2>RIO nº ${numStr(r)}${r.num ? '' : ' <span class="hint">(o número é gerado ao sincronizar)</span>'}</h2>
+   ${reg.criadoPor ? `<div class="hint">Criado por ${esc(reg.criadoPor)}${reg.atualizadoPor ? ` · última alteração: ${esc(reg.atualizadoPor)}` : ''}${reg.pendente ? ' · <b>aguardando envio</b>' : ''}</div>` : ''}</div>
+  <div class="sec"><h2>Identificação</h2><div class="in">
+   ${fld('abertura', 'Data de abertura', 'c4', 'date')}${fld('empresa', 'Empresa', 'c8')}
+   ${fld('subcontratada', 'Subcontratada – nome', 'c8')}
+   <div class="f c4"><label>&nbsp;</label><div class="opts"><label><input type="checkbox" id="parceiro" ${r.parceiro ? 'checked' : ''}>Parceiro</label></div></div>
+   <div class="f c12"><label>Tipo da ocorrência *</label>${radio('tipoOcorr', TIPO_OC, r.tipoOcorr)}</div>
+   <div class="f c12"><label>Tipo de acidente</label>${checks('tipoAcid', TIPO_AC, r.tipoAcid)}</div>
+   <div class="f c12"><label>Classificação de acidente pessoal</label>${radio('classif', CLASSIF, r.classif)}</div>
+  </div></div>
+  <div class="sec"><h2>Integrante envolvido</h2><div class="in">
+   ${fld('nome', 'Nome do integrante envolvido', 'c8')}${fld('matricula', 'Matrícula', 'c4')}
+   <div class="f c4"><label>Sexo</label>${radio('sexo', ['Masc.', 'Fem.'], r.sexo)}</div>
+   ${fld('idade', 'Idade', 'c4', 'number')}${fld('estadoCivil', 'Estado civil', 'c4')}
+   ${fld('cargo', 'Cargo/Função', 'c6')}${fld('area', 'Área/Setor', 'c6')}
+   ${fld('admissao', 'Data de admissão', 'c6')}${fld('tempoCargo', 'Tempo de cargo/função', 'c6')}
+   ${fld('lider', 'Nome do líder / supervisor', 'c6')}${fld('fonte', 'Fonte / natureza da lesão', 'c6')}
+  </div></div>
+  <div class="sec"><h2>Descrição / caracterização da ocorrência</h2><div class="in">
+   ${fld('data', 'Data da ocorrência *', 'c4', 'date')}${fld('hora', 'Hora', 'c4', 'time')}
+   <div class="f c4"><label>Dia da semana</label><select id="dia"><option value="">Selecione…</option>${DIAS.map(d => `<option ${(r.diaSemana || diaSem(r.data)) === d ? 'selected' : ''}>${d}</option>`).join('')}</select></div>
+   ${fld('local', 'Local', 'c12')}
+   <div class="f c12"><label>Descrição da ocorrência *</label><textarea data-k="descricao" rows="4">${esc(r.descricao)}</textarea></div>
+  </div></div>
+  <div class="sec"><h2>Ação de disposição</h2><div class="in"><div class="c12 rows" id="rDisp"></div></div></div>
+  <div class="sec"><h2>Registros fotográficos</h2><div class="in"><div class="c12">
+   <div class="photos" id="photos"></div>
+   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
+    <label class="btn pri-o">📷 Tirar foto<input type="file" id="fCam" accept="image/*" capture="environment" hidden></label>
+    <label class="btn">🖼 Galeria<input type="file" id="fPh" accept="image/*" multiple hidden></label>
+    <span class="hint">Até 8 fotos. Funcionam sem internet e vão para o Drive ao sincronizar.</span></div>
+  </div></div></div>
+  <div class="sec"><h2>Saúde</h2><div class="in">
+   <div class="f c4"><label>Localização da lesão – parte(s) do corpo</label>
+    <div class="body-wrap" id="bodyW"><img src="img/corpo.png" alt="Corpo humano"></div>
+    <div class="hint">Toque no desenho para marcar; toque na marca para remover.</div></div>
+   <div class="c8" style="display:flex;flex-direction:column;gap:12px">
+    <div class="f"><label>Parte(s) do corpo atingida(s) – descrição</label><input data-k="partes" value="${esc(r.partes)}" placeholder="Ex.: mão direita, dedo indicador"></div>
+    <div class="f"><label>Hospitalizado?</label>${radio('hospitalizado', ['Sim', 'Não', 'Não se aplica'], r.hospitalizado)}</div>
+    <div class="f"><label>Tipo de lesão</label><input data-k="tipoLesao" value="${esc(r.tipoLesao)}"></div>
+   </div>
+  </div></div>
+  <div class="sec"><h2>Análise das causas imediatas e básicas</h2><div class="in">
+   <div class="c6 rows"><div class="lbl">Causas imediatas</div><div class="hint">Qual situação ou condição estava imediatamente envolvida ou poderia ter causado o evento?</div><div id="rCI"></div></div>
+   <div class="c6 rows"><div class="lbl">Causas básicas</div><div class="hint">Identificar as falhas de controle.</div><div id="rCB"></div></div>
+   ${fld('custo', 'Valoração do custo do acidente', 'c12')}
+   <div class="f c4"><label>Alerta de SST?</label>${radio('alertaSMS', ['Sim', 'Não'], r.alertaSMS)}</div>
+   <div class="f c4"><label>Necessária análise de abrangência?</label>${radio('abrangencia', ['Sim', 'Não'], r.abrangencia)}</div>
+   <div class="f c4"><label>Ferramenta específica de investigação?</label>${radio('ferramenta', ['Sim', 'Não'], r.ferramenta)}</div>
+  </div></div>
+  <div class="sec"><h2>Plano de ação</h2><div class="in"><div class="c12 hint">Ações corretivas / preventivas para eliminar as causas básicas. Elas aparecem também no Plano de ação integrado da empresa.</div><div class="c12 rows" id="rPlano"></div></div></div>
+  <div class="sec"><h2>Comissão da investigação</h2><div class="in" id="com"></div></div>
+  <div class="formbar">${r.id && perm().excluir ? '<button class="dan" id="fDel">Excluir</button>' : ''}<div style="flex:1"></div><button id="fBack">Voltar</button>${r.id ? '<button id="fPrint">🖨 Imprimir</button><button id="fPdf">📄 PDF</button>' : ''}${pode ? '<button class="pri" id="fSave">Salvar</button>' : ''}</div>`;
+
+  $$('[data-k]').forEach(el => el.oninput = () => { CUR[el.dataset.k] = el.value; SUJO = true; if (el.dataset.k === 'data') { CUR.diaSemana = diaSem(el.value); $('#dia').value = CUR.diaSemana; } });
+  $$('#view input[type=radio]').forEach(el => el.onchange = () => { CUR[el.name] = el.value; SUJO = true; });
+  $$('input[name=tipoAcid]').forEach(el => el.onchange = () => { CUR.tipoAcid = $$('input[name=tipoAcid]:checked').map(i => i.value); SUJO = true; });
+  $('#parceiro').onchange = e => { CUR.parceiro = e.target.checked; SUJO = true; };
+  $('#dia').onchange = e => { CUR.diaSemana = e.target.value; SUJO = true; };
+  rowsTable('rDisp', 'disposicao', [['item', 'Item', 'text'], ['resp', 'Responsável', 'text'], ['prazo', 'Prazo', 'text']], { item: '', resp: '', prazo: '' });
+  listRows('rCI', 'causasI'); listRows('rCB', 'causasB');
+  rowsTable('rPlano', 'plano', [['acao', 'Ação', 'text'], ['inicio', 'Início', 'date'], ['termino', 'Término', 'date'], ['resp', 'Responsável', 'text'], ['status', 'Status', 'sel']], { acao: '', inicio: '', termino: '', resp: '', status: 'Pendente' });
+  renderPhotos(); bodyMarks(); renderCom();
+  if (!pode) $$('#view input,#view textarea,#view select').forEach(x => x.disabled = true);
+  const volta = () => sairTela(rioLista);
+  $('#fBack').onclick = volta; $('#fBack0').onclick = volta;
+  if ($('#fSave')) $('#fSave').onclick = () => salvaRio();
+  if ($('#fPrint')) $('#fPrint').onclick = async () => { if (SUJO && pode && !(await salvaRio(true))) return; imprimir(montaRelatorio(CUR)); };
+  if ($('#fPdf')) $('#fPdf').onclick = async () => { if (SUJO && pode && !(await salvaRio(true))) return; baixarPdf(CUR); };
+  if ($('#fDel')) $('#fDel').onclick = async () => {
+    if (!(await confirma('Excluir o RIO ' + numStr(CUR) + '? As ações dele saem do plano integrado.', 'Excluir'))) return;
+    await excluirRegistro(S.registros.find(x => x.id === CUR.id)); SUJO = false; toast('RIO excluído'); rioLista();
+  };
+  window.scrollTo(0, 0);
+}
+function rowsTable(cid, key, cols, empty) {
+  const box = $('#' + cid); CUR[key] = CUR[key] && CUR[key].length ? CUR[key] : [Object.assign({}, empty)];
+  const draw = () => {
+    box.innerHTML = `<div style="overflow:auto"><table><thead><tr>${cols.map(c => `<th>${c[1]}</th>`).join('')}<th></th></tr></thead><tbody>
+     ${CUR[key].map((row, i) => `<tr>${cols.map(c => `<td>${c[2] === 'sel' ? `<select data-i="${i}" data-c="${c[0]}">${ST_RIO.map(o => `<option ${row[c[0]] === o ? 'selected' : ''}>${o}</option>`).join('')}</select>`
+       : c[0] === 'acao' || c[0] === 'item' ? `<textarea rows="2" style="min-height:40px;min-width:170px" data-i="${i}" data-c="${c[0]}">${esc(row[c[0]])}</textarea>`
+       : `<input type="${c[2]}" data-i="${i}" data-c="${c[0]}" value="${esc(row[c[0]])}">`}</td>`).join('')}
+      <td><button class="sm dan" data-del="${i}" title="Remover">✕</button></td></tr>`).join('')}</tbody></table></div>
+     <button class="sm add">+ Adicionar linha</button>`;
+    box.querySelectorAll('[data-c]').forEach(el => el.oninput = el.onchange = () => { CUR[key][+el.dataset.i][el.dataset.c] = el.value; SUJO = true; });
+    box.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { CUR[key].splice(+b.dataset.del, 1); SUJO = true; draw(); });
+    box.querySelector('.add').onclick = () => { CUR[key].push(Object.assign({}, empty)); draw(); };
+  }; draw();
+}
+function listRows(cid, key) {
+  const box = $('#' + cid); CUR[key] = CUR[key] || [];
+  const draw = () => {
+    box.innerHTML = CUR[key].map((v, i) => `<div style="display:flex;gap:6px;margin-top:6px"><input data-i="${i}" value="${esc(v)}"><button class="sm dan" data-del="${i}">✕</button></div>`).join('') + `<button class="sm add">+ Adicionar causa</button>`;
+    box.querySelectorAll('input').forEach(el => el.oninput = () => { CUR[key][+el.dataset.i] = el.value; SUJO = true; });
+    box.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { CUR[key].splice(+b.dataset.del, 1); SUJO = true; draw(); });
+    box.querySelector('.add').onclick = () => { CUR[key].push(''); draw(); };
+  }; draw();
+}
+function renderPhotos() {
+  const box = $('#photos');
+  box.innerHTML = CUR.fotos.map((f, i) => `<div class="ph">${f.src ? `<img src="${f.src}" alt="Foto ${i + 1}">` : '<span class="hint" style="padding:8px;display:block">Foto disponível quando houver internet</span>'}<button data-i="${i}" title="Remover">✕</button></div>`).join('') || '<span class="hint">Nenhuma foto adicionada.</span>';
+  box.querySelectorAll('button').forEach(b => b.onclick = () => { CUR.fotos.splice(+b.dataset.i, 1); SUJO = true; renderPhotos(); });
+  const anexa = async e => {
+    const fs = [...e.target.files]; e.target.value = ''; if (!fs.length) return;
+    if (CUR.fotos.length + fs.length > 8) return toast('Limite de 8 fotos por RIO.');
+    busy(true, 'Preparando foto…');
+    try { for (const f of fs) CUR.fotos.push({ chave: '', src: 'data:image/jpeg;base64,' + await prepararFoto(f) }); SUJO = true; }
+    catch (x) { toast(x.message); } finally { busy(false); }
+    renderPhotos();
+  };
+  $('#fPh').onchange = anexa; $('#fCam').onchange = anexa;
+}
+function bodyMarks() {
+  const w = $('#bodyW');
+  const draw = () => { w.querySelectorAll('.mk').forEach(m => m.remove()); CUR.marcas.forEach(m => { const s = document.createElement('span'); s.className = 'mk'; s.style.left = m.x + '%'; s.style.top = m.y + '%'; w.appendChild(s); }); };
+  w.onclick = e => {
+    if (e.target.classList.contains('mk')) CUR.marcas.splice([...w.querySelectorAll('.mk')].indexOf(e.target), 1);
+    else { const b = w.getBoundingClientRect(); CUR.marcas.push({ x: +((e.clientX - b.left) / b.width * 100).toFixed(1), y: +((e.clientY - b.top) / b.height * 100).toFixed(1) }); }
+    SUJO = true; draw();
+  };
+  draw();
+}
+function renderCom() {
+  $('#com').innerHTML = COMK.map(k => `<div class="c6 sigbox"><div class="lbl" style="color:var(--gd)">${COML[k]}</div>
+   <div style="display:flex;gap:8px"><div class="f" style="flex:2"><label>Nome</label><input data-cm="${k}" data-f="nome" value="${esc(CUR.com[k].nome)}"></div>
+   <div class="f" style="flex:1"><label>Data</label><input type="date" data-cm="${k}" data-f="data" value="${esc(CUR.com[k].data)}"></div></div>
+   <label class="lbl">Assinatura</label><canvas class="sig" data-sig="${k}"></canvas>
+   <div><button class="sm" data-clr="${k}">Limpar assinatura</button></div></div>`).join('');
+  $$('[data-cm]').forEach(el => el.oninput = () => { CUR.com[el.dataset.cm][el.dataset.f] = el.value; SUJO = true; });
+  $$('canvas.sig').forEach(setupSig);
+  $$('[data-clr]').forEach(b => b.onclick = () => { CUR.com[b.dataset.clr].ass = null; SUJO = true; setupSig($(`[data-sig="${b.dataset.clr}"]`)); });
+}
+function setupSig(cv) {
+  const k = cv.dataset.sig, r = cv.getBoundingClientRect(); cv.width = r.width * 2; cv.height = r.height * 2;
+  const ctx = cv.getContext('2d'); ctx.scale(2, 2); ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.strokeStyle = '#0b2a4a';
+  const a = CUR.com[k].ass; if (a && a.src) { const im = new Image(); im.onload = () => ctx.drawImage(im, 0, 0, r.width, r.height); im.src = a.src; }
+  let d = false; const p = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+  cv.onpointerdown = e => { if (cv.closest('#view') && $('#fSave') === null) return; d = true; cv.setPointerCapture(e.pointerId); ctx.beginPath(); ctx.moveTo(...p(e)); };
+  cv.onpointermove = e => { if (!d) return; ctx.lineTo(...p(e)); ctx.stroke(); };
+  cv.onpointerup = cv.onpointercancel = () => { if (!d) return; d = false; CUR.com[k].ass = { chave: '', src: cv.toDataURL('image/png') }; SUJO = true; };
+}
+/* Salva no aparelho e envia. silent = salvar antes de imprimir/PDF */
+async function salvaRio(silent) {
+  const r = CUR;
+  if (!r.tipoOcorr) return toast('Selecione o tipo da ocorrência.'), false;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(r.data || '')) return toast('Informe a data da ocorrência.'), false;
+  if (!String(r.descricao || '').trim()) return toast('Descreva a ocorrência.'), false;
+  const novo = !r.id; r.id = r.id || uid();
+  busy(true, 'Salvando…');
+  try {
+    for (const f of r.fotos) if (!f.chave && f.src) f.chave = await guardarMidia(f.src.split(',')[1], 'image/jpeg', r.id);
+    for (const k of COMK) { const a = r.com[k].ass; if (a && !a.chave && a.src) a.chave = await guardarMidia(a.src.split(',')[1], 'image/png', r.id); }
+    const dados = {};
+    Object.keys(r).forEach(k => { if (!['id', 'fotos', 'com', '_reg'].includes(k)) dados[k] = r[k]; });
+    dados.fotos = r.fotos.map(f => f.chave).filter(Boolean);
+    dados.com = {}; COMK.forEach(k => { const c = r.com[k]; dados.com[k] = { nome: c.nome, data: c.data, ass: c.ass ? c.ass.chave : '' }; });
+    await salvarRegistro('rio', novo ? r.id : r.id, r.data, dados);
+    if (navigator.onLine) { busy(true, 'Enviando ao servidor…'); await esperarSync(); busy(false); }
+  } finally { busy(false); }
+  const salvo = S.registros.find(x => x.id === r.id);
+  SUJO = false;
+  if (salvo) {
+    r.num = salvo.dados.num; r.ano = salvo.dados.ano;
+    r._reg = { criadoPor: salvo.criadoPor, atualizadoPor: salvo.atualizadoPor, atualizado: salvo.atualizado, pendente: salvo._pendente, criadoPorId: salvo.criadoPorId };
+  }
+  if (silent === true) return true;
+  renderRio();
+  const enviado = salvo && !salvo._pendente;
+  dialogo(`<h3 style="margin-top:0">RIO ${enviado ? numStr(r) + ' salvo ✔' : 'salvo no aparelho ✔'}</h3>
+   <p>${enviado ? 'Enviado ao servidor.' : 'Ele será enviado e receberá o número definitivo assim que houver internet.'}</p>
+   <div class="dlgbar"><button id="sL">Voltar à lista</button><button id="sN">Continuar editando</button><button class="pri" id="sP">📄 Baixar PDF</button></div>`, fim => {
+    $('#sL').onclick = () => { fim(); rioLista(); }; $('#sN').onclick = () => fim(); $('#sP').onclick = () => { fim(); baixarPdf(CUR); };
+  });
+  return true;
+}
+
+/* ---------- relatório no modelo RIO (tela, impressão e PDF) ---------- */
+const ck = v => `<span class="ck">${v ? '✕' : ''}</span>`;
+function montaRelatorio(r) {
+  const cfg = S.cfg || {};
+  const head = `<table class="pt"><tr><td rowspan="2" style="width:24%;text-align:center;vertical-align:middle"><img src="img/logo.png" style="height:46px"></td>
+   <td style="width:58%"><b>DOCUMENTO DE REFERÊNCIA:</b><div style="text-align:center">${esc(cfg.rio_doc) || '&nbsp;'}</div></td><td><b>REV.</b><div style="text-align:center;font-weight:bold">${esc(cfg.rio_rev)}</div></td></tr>
+   <tr><td colspan="2"><b>TÍTULO:</b><div style="text-align:center">RELATÓRIO DE INVESTIGAÇÃO DE OCORRÊNCIA – RIO</div></td></tr></table>`;
+  const disp = (r.disposicao || []).filter(d => d.item || d.resp || d.prazo);
+  const ci = (r.causasI || []).filter(Boolean), cb = (r.causasB || []).filter(Boolean), nC = Math.max(ci.length, cb.length, 3);
+  const pl = rioPlano(r);
+  const sig = k => r.com[k].ass && r.com[k].ass.src ? `<img class="psig" src="${r.com[k].ass.src}"><br>` : '';
+  const com = (a, b, la, lb) => `<tr><td colspan="2" class="g">${la}</td><td colspan="2" class="g">${lb}</td></tr>
+   <tr><td style="height:46px;vertical-align:middle">${fmtD(r.com[a].data)}</td><td style="text-align:center">${sig(a)}${esc(r.com[a].nome)}</td><td style="vertical-align:middle">${fmtD(r.com[b].data)}</td><td style="text-align:center">${sig(b)}${esc(r.com[b].nome)}</td></tr>
+   <tr><td class="g">DATA</td><td class="g">NOME / ASSINATURA</td><td class="g">DATA</td><td class="g">NOME / ASSINATURA</td></tr>`;
+  const fotos = (r.fotos || []).filter(f => f.src);
+  return `<div class="rel"><div class="pg">${head}
+  <table class="pt"><tr><td style="width:58%"><b>EMPRESA:</b> ${esc(r.empresa)}</td><td><b>ABERTURA:</b> ${fmtD(r.abertura)}</td><td style="width:22%"><b>RIO Nº:</b> ${numStr(r)}</td></tr>
+   <tr><td colspan="2"><b>SUBCONTRATADA – NOME:</b> ${esc(r.subcontratada)}</td><td>${ck(r.parceiro)}PARCEIRO</td></tr>
+   <tr><td colspan="3"><b>TIPO DA OCORRÊNCIA:</b> &nbsp; ${TIPO_OC.map(t => ck(r.tipoOcorr === t) + t.toUpperCase()).join(' &nbsp; &nbsp; ')}</td></tr></table>
+  <table class="pt"><tr><td style="width:16%"><b>TIPO DE ACIDENTE:</b></td>${TIPO_AC.map(t => `<td>${ck((r.tipoAcid || []).includes(t))}${t.toUpperCase()}</td>`).join('')}</tr></table>
+  <table class="pt"><tr><td style="width:30%"><b>CLASSIFICAÇÃO DE ACIDENTE PESSOAL:</b></td>${CLASSIF.map(t => `<td>${ck(r.classif === t)}${t.toUpperCase()}</td>`).join('')}</tr></table>
+  <table class="pt"><tr><td colspan="4"><b>NOME DO INTEGRANTE ENVOLVIDO:</b> ${esc(r.nome)}</td></tr>
+   <tr><td><b>MATRÍCULA:</b> ${esc(r.matricula)}</td><td><b>SEXO:</b> ${ck(r.sexo === 'Masc.')}MASC. ${ck(r.sexo === 'Fem.')}FEM.</td><td><b>IDADE:</b> ${esc(r.idade)}</td><td><b>ESTADO CIVIL:</b> ${esc(r.estadoCivil)}</td></tr>
+   <tr><td colspan="2"><b>CARGO/FUNÇÃO:</b> ${esc(r.cargo)}</td><td colspan="2"><b>ÁREA/SETOR:</b> ${esc(r.area)}</td></tr>
+   <tr><td colspan="2"><b>DATA DE ADMISSÃO:</b> ${esc(r.admissao)}</td><td colspan="2"><b>TEMPO DE CARGO/FUNÇÃO:</b> ${esc(r.tempoCargo)}</td></tr>
+   <tr><td colspan="2"><b>NOME DO LÍDER / SUPERVISOR:</b> ${esc(r.lider)}</td><td colspan="2"><b>FONTE / NATUREZA DA LESÃO:</b> ${esc(r.fonte)}</td></tr></table>
+  <table class="pt"><tr><td colspan="3" class="h">DESCRIÇÃO / CARACTERIZAÇÃO DA OCORRÊNCIA</td></tr>
+   <tr><td><b>DATA DA OCORRÊNCIA:</b> ${fmtD(r.data)}</td><td><b>HORA:</b> ${esc(r.hora)}</td><td><b>DIA DA SEMANA:</b> ${esc(r.diaSemana || diaSem(r.data))}</td></tr>
+   <tr><td colspan="3"><b>LOCAL:</b> ${esc(r.local)}</td></tr>
+   <tr><td colspan="3" style="height:50px"><b>Descrição da ocorrência:</b> ${esc(r.descricao).replace(/\n/g, '<br>')}</td></tr></table>
+  <table class="pt"><tr><td colspan="3" class="h">AÇÃO DE DISPOSIÇÃO</td></tr><tr><td class="g" style="width:55%">ITEM</td><td class="g">RESPONSÁVEL</td><td class="g" style="width:20%">PRAZO</td></tr>
+   ${(disp.length ? disp : [{}, {}]).map(d => `<tr><td style="height:18px">${esc(d.item)}</td><td style="text-align:center">${esc(d.resp)}</td><td style="text-align:center">${esc(d.prazo)}</td></tr>`).join('')}</table>
+  <table class="pt"><tr><td class="h">REGISTROS FOTOGRÁFICOS</td></tr><tr><td>${fotos.length ? `<div class="pph">${fotos.map(f => `<img src="${f.src}">`).join('')}</div>` : '&nbsp;'}</td></tr></table>
+  <table class="pt"><tr><td colspan="2" class="h">SAÚDE</td></tr>
+   <tr><td style="width:36%" rowspan="3"><b>LOCALIZAÇÃO DA LESÃO – PARTE(S) DO CORPO:</b> ${esc(r.partes)}<div class="pbody"><img src="img/corpo.png">${(r.marcas || []).map(m => `<span class="mk" style="left:${+m.x}%;top:${+m.y}%"></span>`).join('')}</div></td>
+    <td><b>HOSPITALIZADO?</b><br><br>${['Sim', 'Não', 'Não se aplica'].map(t => ck(r.hospitalizado === t) + t.toUpperCase()).join(' &nbsp; &nbsp; ')}</td></tr>
+   <tr><td style="height:50px"><b>TIPO DE LESÃO:</b> ${esc(r.tipoLesao)}</td></tr><tr><td></td></tr></table>
+  </div>
+  <div class="pg pg2">${head}
+  <table class="pt"><tr><td colspan="2" class="h">ANÁLISE DAS CAUSAS IMEDIATAS E BÁSICAS ENVOLVIDAS</td></tr>
+   <tr><td class="g" style="text-align:left">Causas imediatas: qual situação ou condição estava imediatamente envolvida ou poderia ter causado o evento?</td><td class="g" style="text-align:left">Causas básicas: identificar as falhas de controle.</td></tr>
+   ${Array.from({ length: nC }, (_, i) => `<tr><td style="height:24px">${esc(ci[i] || '')}</td><td>${esc(cb[i] || '')}</td></tr>`).join('')}
+   <tr><td colspan="2" class="g" style="text-align:left">Valoração do custo do acidente: <span style="font-weight:normal">${esc(r.custo)}</span></td></tr></table>
+  <table class="pt"><tr><td class="g">Alerta de SST?</td><td class="g">Necessária análise de abrangência?</td><td class="g">Necessário utilizar ferramenta específica de investigação?</td></tr>
+   <tr>${['alertaSMS', 'abrangencia', 'ferramenta'].map(k => `<td style="text-align:center">${ck(r[k] === 'Sim')}SIM ${ck(r[k] === 'Não')}NÃO</td>`).join('')}</tr></table>
+  <table class="pt"><colgroup><col style="width:44%"><col style="width:12%"><col style="width:12%"><col style="width:20%"><col style="width:12%"></colgroup><tr><td colspan="5" class="h">PLANO DE AÇÃO</td></tr>
+   <tr><td class="g" style="text-align:left">Ações corretivas / preventivas para prevenir a recorrência e eliminar as causas básicas</td><td class="g">Início</td><td class="g">Término</td><td class="g">Responsável</td><td class="g">Status</td></tr>
+   ${(pl.length ? pl : [{}, {}]).map(a => `<tr><td style="height:24px">${esc(a.acao)}</td><td style="text-align:center">${fmtD(a.inicio)}</td><td style="text-align:center">${fmtD(a.termino)}</td><td>${esc(a.resp)}</td><td style="text-align:center">${esc(a.status || '')}</td></tr>`).join('')}</table>
+  <table class="pt"><colgroup><col style="width:12%"><col style="width:38%"><col style="width:12%"><col style="width:38%"></colgroup><tr><td colspan="4" class="h">COMISSÃO DA INVESTIGAÇÃO</td></tr>
+   ${com('tec', 'cipa', 'TÉCNICO DE SEGURANÇA:', 'CIPA:')}${com('lider', 'colab', 'LÍDER:', 'COLABORADOR:')}</table>
+  </div></div>`;
+}
+function imprimir(html) { $('#print').innerHTML = html; setTimeout(() => window.print(), 400); }
+function libPdf() {
+  return window.html2pdf ? Promise.resolve() : new Promise((ok, no) => {
+    const s = document.createElement('script'); s.src = 'lib/html2pdf.bundle.min.js';
+    s.onload = ok; s.onerror = () => no(Error('Gerador de PDF indisponível. Use Imprimir › Salvar como PDF.')); document.head.appendChild(s);
+  });
+}
+async function baixarPdf(r) {
+  busy(true, 'Gerando PDF…'); const w = document.createElement('div');
+  try {
+    await libPdf();
+    w.style.cssText = 'position:fixed;left:-12000px;top:0;width:194mm;background:#fff'; w.innerHTML = montaRelatorio(r); document.body.appendChild(w);
+    await Promise.all([...w.querySelectorAll('img')].map(i => i.complete ? 1 : new Promise(z => { i.onload = i.onerror = z; })));
+    const nome = 'RIO_' + numStr(r).replace('/', '-') + '_' + String(r.empresa || '').replace(/[^\wÀ-ú]+/g, '_').slice(0, 30) + '.pdf';
+    await html2pdf().set({ margin: [8, 8, 8, 8], filename: nome, image: { type: 'jpeg', quality: 0.92 }, html2canvas: { scale: 2, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0 },
+      jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }, pagebreak: { mode: ['css'], before: '.pg2', avoid: 'tr' } }).from(w.firstChild).save();
+    toast('PDF baixado: ' + nome);
+  } catch (e) { toast(e.message || 'Erro ao gerar o PDF', 5000); }
+  finally { w.remove(); busy(false); }
+}
+
+/* ---------- configurações do relatório (administrador) ---------- */
+function cfgRio() {
+  dialogo(`<h3 style="margin-top:0">Configurações do RIO</h3>
+   <div class="f" style="margin-bottom:10px"><label>Documento de referência (cabeçalho do relatório)</label><input id="cD" value="${esc((S.cfg || {}).rio_doc)}" placeholder="Ex.: PR-ROMSEG-SST-001"></div>
+   <div class="f"><label>Revisão</label><input id="cR" value="${esc((S.cfg || {}).rio_rev)}"></div>
+   <div class="dlgbar"><button id="cC">Fechar</button><button class="pri" id="cS">Salvar</button></div>`, fim => {
+    $('#cC').onclick = () => fim();
+    $('#cS').onclick = async () => { try { S.cfg = await call('Salvando…', 'salvarConfig', S.token, { rio_doc: $('#cD').value.trim(), rio_rev: $('#cR').value.trim() }); await kv.set('cfg', S.cfg); fim(); toast('Configuração salva ✔'); } catch (e) { } };
+  });
+}
+
 /* ===================== SINCRONIZAÇÃO (tela) ===================== */
 async function telaSync() {
   VIEW = telaSync;
@@ -440,8 +860,8 @@ async function telaSync() {
    ${S.sync.erro ? `<div class="erro">Último erro: ${esc(S.sync.erro)}</div>` : ''}
    <div class="toolbar"><button class="pri" id="bS">🔄 Sincronizar agora</button></div>
    ${fila.length ? `<div class="grp">Aguardando envio</div><table class="list"><tbody>${fila.map(f => {
-      const r = f.tipo === 'registro' ? f.obj : S.registros.find(x => x.id === f.id);
-      return `<tr><td>${esc(f.tipo === 'excluir' ? 'Exclusão' : (MODS.find(m => m.id === (r || {}).modulo) || {}).nome || f.tipo)}<br><span class="hint">${esc(nomeEmp(empresa((r || {}).empresa)))} · ${new Date(f.quando).toLocaleString('pt-BR')}</span></td>
+      const r = f.tipo === 'registro' ? f.obj : S.registros.find(x => x.id === (f.tipo === 'midia' ? f.registro : f.id));
+      return `<tr><td>${esc(f.tipo === 'midia' ? (f.mime === 'image/png' ? 'Assinatura' : 'Foto') : f.tipo === 'excluir' ? 'Exclusão' : (MODS.find(m => m.id === (r || {}).modulo) || {}).nome || f.tipo)}<br><span class="hint">${esc(nomeEmp(empresa((r || {}).empresa)))} · ${new Date(f.quando).toLocaleString('pt-BR')}</span></td>
        <td>${esc(tituloReg(r))}${f.erro ? `<div class="late">${esc(f.erro)}</div>` : ''}</td><td>${f.erro ? `<button class="sm" data-re="${f.opId}">Tentar de novo</button> <button class="sm dan" data-dc="${f.opId}">Descartar</button>` : '⏳'}</td></tr>`; }).join('')}</tbody></table>` : ''}
    ${confl.length ? `<div class="grp">Conflitos de edição</div><p class="hint">Estes registros foram alterados por outra pessoa enquanto você editava. Ficou valendo a versão do servidor; sua versão está abaixo para você conferir e refazer o que for preciso.</p>
     <table class="list"><tbody>${confl.slice().reverse().map((c, i) => `<tr><td>${new Date(c.quando).toLocaleString('pt-BR')}<br><span class="hint">${esc(nomeEmp(empresa(c.empresa)))}</span></td><td><b>${esc(c.titulo)}</b><br><span class="hint">Alterado no servidor por ${esc(c.servidor.atualizadoPor)}</span><details><summary>Minha versão</summary><pre style="white-space:pre-wrap;font-size:12px">${esc(JSON.stringify(c.meu, null, 1))}</pre></details></td></tr>`).join('')}</tbody></table>
@@ -463,7 +883,7 @@ async function telaSync() {
   $('#bZera').onclick = async () => {
     if (S.fila.length) return toast('Há alterações não enviadas. Sincronize antes de apagar os dados do aparelho.', 5000);
     if (!(await confirma('Apagar todos os dados guardados neste aparelho? Nada é apagado do servidor; tudo será baixado de novo no próximo login.', 'Apagar'))) return;
-    for (const s of ['empresas', 'registros', 'usuarios', 'fila']) await DB.limpar(s);
+    for (const s of ['empresas', 'registros', 'usuarios', 'fila', 'midias']) await DB.limpar(s);
     for (const k of ['desde', 'token', 'empresa', 'recentes', 'conflitos']) await kv.set(k, '');
     location.reload();
   };
@@ -605,6 +1025,7 @@ async function iniciar() {
   S.user = (await kv.get('user')) || null;
   S.empresaId = (await kv.get('empresa')) || '';
   S.sync.ultima = (await kv.get('ultimaSync')) || '';
+  S.cfg = (await kv.get('cfg')) || {};
   await carregarMemoria(); status();
   $('#bHome').onclick = () => S.token ? sairTela(home) : null;
   $('#bSync').onclick = () => S.token ? sairTela(telaSync) : null;

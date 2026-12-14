@@ -22,8 +22,11 @@ const ABAS = {
   Empresas: ['id', 'codigo', 'razao', 'fantasia', 'cnpj', 'cpf', 'cnae', 'atividade', 'grau', 'fone', 'celular', 'email',
     'cep', 'logradouro', 'numero', 'bairro', 'cidade', 'uf', 'matriz', 'situacao', 'ativo', 'atualizado', 'atualizadoPor'],
   Registros: ['id', 'empresa', 'modulo', 'data', 'json', 'criado', 'criadoPor', 'atualizado', 'atualizadoPor', 'excluido', 'criadoPorId'],
+  Midias: ['chave', 'arquivo', 'registro', 'mime', 'criado', 'criadoPor'],
+  Config: ['chave', 'valor'],
   Log: ['quando', 'usuario', 'acao', 'detalhe']
 };
+const CONFIG_PADRAO = { rio_doc: '', rio_rev: '0' };
 
 const PERFIS = ['Administrador', 'Técnico', 'Secretária'];
 /* O que cada perfil pode fazer. Vamos ajustando aos poucos.
@@ -44,6 +47,7 @@ function instalar() {
     id = ss.getId(); p.setProperty('DB', id);
   }
   Object.keys(ABAS).forEach(aba_);
+  pastaMidias_();
   const padrao = db_().getSheetByName('Página1') || db_().getSheetByName('Sheet1');
   if (padrao && db_().getSheets().length > 1) db_().deleteSheet(padrao);
   if (!rows_('Usuarios').length) {
@@ -135,7 +139,9 @@ const API = {
   trocarSenha: trocarSenha,
   sincronizar: sincronizar,
   salvarUsuario: salvarUsuario,
-  importarEmpresas: importarEmpresas
+  importarEmpresas: importarEmpresas,
+  midias: midias,
+  salvarConfig: salvarConfig
 };
 
 /* ===================== ACESSO ===================== */
@@ -312,19 +318,90 @@ function salvarRegistro_(u, o, todos) {
   if (!/^[\w-]{8,80}$/.test(String(o.id || ''))) throw Error('Identificador inválido.');
   if (MODULOS.indexOf(o.modulo) < 0) throw Error('Módulo inválido.');
   if (!o.empresa) throw Error('Registro sem empresa.');
-  const json = JSON.stringify(o.dados || {});
-  if (json.length > 45000) throw Error('Registro grande demais. Reduza os textos.');
   const ex = todos.find(x => x.id === o.id);
+  if (o.modulo === 'rio') {
+    const d = o.dados || {};
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data || '')) throw Error('RIO sem data da ocorrência.');
+    if (['Acidente', 'Incidente', 'Desvio crítico'].indexOf(d.tipoOcorr) < 0) throw Error('RIO sem tipo de ocorrência.');
+    if (!String(d.descricao || '').trim()) throw Error('RIO sem descrição.');
+  }
   if (ex) {
     if (!(perm.editar === true || (perm.editar === 'proprios' && (ex.criadoPorId ? ex.criadoPorId === u.id : ex.criadoPor === u.login)))) throw Error('Sem permissão para alterar este registro.');
     // conflito: alguém salvou depois da versão que este aparelho editou
     if ((o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
   } else if (!perm.lancar) throw Error('Sem permissão para lançar.');
+  if (o.modulo === 'rio') numeraRio_(o, ex, todos);
+  const json = JSON.stringify(o.dados || {});
+  if (json.length > 45000) throw Error('Registro grande demais. Reduza os textos.');
   const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, criadoPorId: u.id, excluido: '' };
   r.empresa = String(o.empresa); r.modulo = o.modulo; r.data = String(o.data || '').slice(0, 10); r.json = json;
   r.atualizado = agora_(); r.atualizadoPor = u.login;
   if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
   return { obj: regPub_(r) };
+}
+
+/* Número do RIO: sequência por empresa e por ano (001/2026), dado pelo servidor
+   na sincronização – assim dois técnicos offline nunca geram o mesmo número. */
+function numeraRio_(o, ex, todos) {
+  if (ex) {
+    let d0 = {}; try { d0 = JSON.parse(ex.json || '{}'); } catch (e) { }
+    o.dados.num = d0.num; o.dados.ano = d0.ano;
+    if (d0.num) return;
+  }
+  const ano = Number(Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy'));
+  let max = 0;
+  todos.forEach(x => {
+    if (x.modulo !== 'rio' || x.empresa !== String(o.empresa) || x.id === o.id) return;
+    try { const j = JSON.parse(x.json); if (Number(j.ano) === ano) max = Math.max(max, Number(j.num) || 0); } catch (e) { }
+  });
+  o.dados.num = max + 1; o.dados.ano = ano;
+}
+
+/* ===================== FOTOS E ASSINATURAS (pasta no Drive) ===================== */
+function pastaMidias_() {
+  const p = PropertiesService.getScriptProperties();
+  const id = p.getProperty('PASTA_MIDIAS');
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) { } }
+  const f = DriveApp.createFolder('Portal ROMSEG – Fotos e assinaturas');
+  p.setProperty('PASTA_MIDIAS', f.getId());
+  return f;
+}
+function salvarMidia_(u, op) {
+  const chave = String(op.chave || ''), b64 = String(op.b64 || ''), mime = String(op.mime || '');
+  if (!/^[\w-]{8,80}$/.test(chave)) throw Error('Foto com identificador inválido.');
+  if (['image/jpeg', 'image/png'].indexOf(mime) < 0) throw Error('Tipo de imagem não aceito.');
+  if (b64.length > 700000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) throw Error('Imagem inválida ou muito grande.');
+  if (rows_('Midias').some(x => x.chave === chave)) return {};          // já recebida (reenvio)
+  const blob = Utilities.newBlob(Utilities.base64Decode(b64), mime, chave + (mime === 'image/png' ? '.png' : '.jpg'));
+  const arq = pastaMidias_().createFile(blob);
+  append_('Midias', { chave: chave, arquivo: arq.getId(), registro: String(op.registro || ''), mime: mime, criado: agora_(), criadoPor: u.login });
+  return {};
+}
+function midias(token, chaves) {
+  auth_(token);
+  if (!Array.isArray(chaves)) return {};
+  const mapa = {}; rows_('Midias').forEach(x => mapa[x.chave] = x);
+  const out = {};
+  chaves.slice(0, 20).forEach(k => {
+    const m = mapa[k]; if (!m) return;
+    try { out[k] = { mime: m.mime, b64: Utilities.base64Encode(DriveApp.getFileById(m.arquivo).getBlob().getBytes()) }; } catch (e) { }
+  });
+  return out;
+}
+
+/* ===================== CONFIGURAÇÕES ===================== */
+function cfg_() { const c = Object.assign({}, CONFIG_PADRAO); rows_('Config').forEach(r => c[r.chave] = r.valor); return c; }
+function salvarConfig(token, c) {
+  const adm = auth_(token, true);
+  return lock_(() => {
+    Object.keys(CONFIG_PADRAO).forEach(k => {
+      if (!c || c[k] == null) return;
+      const v = String(c[k]).slice(0, 200), r = rows_('Config').find(x => x.chave === k);
+      if (r) write_('Config', r._row, { chave: k, valor: v }); else append_('Config', { chave: k, valor: v });
+    });
+    log_(adm, 'configurações', JSON.stringify(c));
+    return cfg_();
+  });
 }
 
 function excluirRegistro_(u, id, todos) {
@@ -346,12 +423,14 @@ function sincronizar(token, req) {
   req = req || {};
   return lock_(() => {
     const ops = Array.isArray(req.ops) ? req.ops.slice(0, 200) : [];
+    if (ops.some(o => o.tipo === 'midia')) pastaMidias_();
     const todos = rows_('Registros');
     const resultados = ops.map(op => {
       try {
         let r;
         if (op.tipo === 'registro') r = salvarRegistro_(u, op.obj || {}, todos);
         else if (op.tipo === 'excluir') r = excluirRegistro_(u, op.id, todos);
+        else if (op.tipo === 'midia') r = salvarMidia_(u, op);
         else if (op.tipo === 'empresa') r = { empresa: salvarEmpresa_(u, op.obj || {}) };
         else throw Error('Operação desconhecida.');
         return Object.assign({ opId: op.opId, ok: true }, r);
@@ -364,6 +443,7 @@ function sincronizar(token, req) {
     return {
       agora: agora,
       usuario: pubUser_(u),
+      cfg: cfg_(),
       resultados: resultados,
       empresas: rows_('Empresas').filter(novos).map(e => limpa_(e)),
       registros: todos.filter(novos).map(regPub_),

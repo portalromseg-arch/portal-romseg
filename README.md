@@ -55,11 +55,20 @@ As regras ficam em `PERM`, no início do `Codigo.gs`.
   em **Sincronização › Conflitos** para conferência.
 - O primeiro login em cada aparelho precisa de internet. A sessão vale 90 dias.
 
+## RIO
+
+- O número (001/2026, 002/2026…) é por empresa e por ano. Feito sem internet, o RIO fica como *Provisório*
+  e recebe o número definitivo na sincronização – dois técnicos offline nunca geram o mesmo número.
+- Fotos e assinaturas ficam guardadas no aparelho e vão para a pasta *Portal ROMSEG – Fotos e assinaturas* no Drive.
+- As ações do plano de ação do RIO aparecem no **Plano de ação integrado** da empresa.
+- O PDF é gerado no próprio aparelho (funciona sem internet). Cabeçalho (documento de referência e revisão)
+  em **Configurações do RIO**.
+
 ## Módulos
 
 - [x] Base: login, perfis, escolha da empresa, sincronização, importação de empresas
 - [x] Plano de ação integrado
-- [ ] Investigação de acidentes (RIO)
+- [x] Investigação de acidentes (RIO) – offline, com fotos, corpo humano, assinaturas, relatório e PDF
 - [ ] Processo da CIPA
 - [ ] Auditorias
 - [ ] Controle de validades

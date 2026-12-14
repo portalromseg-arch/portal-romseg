@@ -1,8 +1,8 @@
 /* Guarda o app no aparelho para abrir sem internet.
    Ao publicar uma nova versão, aumente o número abaixo. */
-const VERSAO = 'romseg-v3';
+const VERSAO = 'romseg-v4';
 const ARQUIVOS = ['./', 'index.html', 'estilo.css', 'app.js', 'config.js', 'manifest.webmanifest',
-  'img/logo.png', 'img/icon-192.png', 'img/icon-512.png'];
+  'img/logo.png', 'img/icon-192.png', 'img/icon-512.png', 'img/corpo.png', 'lib/html2pdf.bundle.min.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSAO).then(c => c.addAll(ARQUIVOS)));
