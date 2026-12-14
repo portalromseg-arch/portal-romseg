@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.4.10';
+const VERSAO_APP = '0.4.11';
 const VERSAO_SERVIDOR = 3;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -359,10 +359,14 @@ function home() {
     <div class="card ${riosAb ? 'alert' : ''}"><b>${riosAb}</b><span>RIOs em aberto</span></div>
     <div class="card ${vv.length ? 'alert' : ''}"><b>${vv.length + va.length}</b><span>Validades em alerta</span></div>
    </div>
+   ${quadroVisitas(e)}
    <div class="grp">Módulos</div>
    <div class="tiles">${MODS.map(m => `<button class="tile ${m.ok ? '' : 'off'}" data-m="${m.id}"><div class="ic">${m.ic}</div><div><b>${esc(m.nome)}</b><span>${m.ok ? esc(m.desc) : 'Em construção'}</span></div>${m.id === 'plano' && atr ? `<i class="badge">${atr}</i>` : ''}</button>`).join('')}</div>
    `;
   $('#bTroca').onclick = telaEmpresas; $('#bMural').onclick = mural;
+  if ($('#bHistV')) $('#bHistV').onclick = () => relatorioVisitas([e], nomeEmp(e));
+  if ($('#bCfgV')) $('#bCfgV').onclick = () => contratoForm(e);
+  $$('#qVis [data-v]').forEach(b => b.onclick = () => abrirVisita(S.registros.find(r => r.id === b.dataset.v)));
   if ($('#lPend')) $('#lPend').onclick = ev => { ev.preventDefault(); telaSync(); };
   const M = { plano: plano, rio: rioLista, validade: validades };
   $$('[data-m]').forEach(b => b.onclick = () => M[b.dataset.m] ? M[b.dataset.m]() : toast('Este módulo ainda está em construção.'));
@@ -1315,9 +1319,33 @@ function controleVisitas() {
   window.scrollTo(0, 0);
 }
 const cabRel = (titulo, sub) => `<style>@page{size:A4 landscape;margin:8mm}</style><div class="rel"><div style="display:flex;align-items:center;gap:14px;margin-bottom:8px"><img src="img/logo.png" style="height:40px"><div><h2 style="color:#245b43;margin:0">${esc(titulo)}</h2><div style="font-size:9pt;color:#444">${esc(sub)} · emitido em ${new Date().toLocaleString('pt-BR')}</div></div></div>`;
+/* Quadro de visitas na tela da empresa */
+function quadroVisitas(e) {
+  const v = visitasPorEmpresa()[e.id] || { real: [], prev: [], nao: [] }, s = situacaoEmpresa(e, v), h = hoje();
+  if (!e.periodicidade && !v.real.length && !v.prev.length && !v.nao.length) return isAdm() ? `<div class="grp">Visitas</div><p class="hint">Nenhuma visita registrada para esta empresa. <a href="#" id="bCfgV">Definir periodicidade</a></p>` : '';
+  const tags = { atr: 's-nc', prev: 's-ab', ok: 's-ok', na: 's-na', sus: 's-na' };
+  const feitas = v.real.map(x => ['Realizada', x]).concat(v.nao.map(x => ['Não realizada', x])).filter(([, x]) => x.data <= h).sort((a, b) => b[1].data.localeCompare(a[1].data)).slice(0, 8);
+  const prox = v.prev.filter(x => x.data >= h).sort((a, b) => a.data.localeCompare(b.data)).slice(0, 4);
+  const lin = (st, x) => { const d = x.r ? x.r.dados : null;
+    return `<tr ${x.r ? `class="cl" data-v="${esc(x.r.id)}"` : ''}><td style="white-space:nowrap">${fmtD(x.data)}</td><td>${d ? esc(d.turno) : ''}</td><td>${d ? esc(nomeUsr(d.tecnico).split(' ')[0]) : '<span class="hint">planilha</span>'}</td>
+     <td>${d ? esc(((d.realizadas || []).length ? d.realizadas : ativPrev(d)).join(', ')) : ''}</td><td><span class="tag ${st === 'Realizada' ? 's-ok' : st === 'Prevista' ? 's-pe' : 's-nc'}">${esc(st)}</span>${d && d.justificativa ? `<br><span class="hint">${esc(d.justificativa)}</span>` : ''}</td></tr>`; };
+  const ano = h.slice(0, 4), noAno = v.real.filter(x => x.data.startsWith(ano) && x.data <= h).length;
+  return `<div class="grp">Visitas</div><div class="sec" id="qVis"><div style="padding:12px 14px">
+   <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+    <span><span class="hint">Periodicidade:</span> <b>${esc(e.periodicidade || '—')}</b></span>
+    <span><span class="hint">Técnica:</span> <b>${esc(e.tecnicoResp ? nomeUsr(e.tecnicoResp) : '—')}</b></span>
+    <span><span class="hint">Última:</span> <b>${fmtD(s.ult) || '—'}</b></span><span><span class="hint">Próxima:</span> <b>${fmtD(s.prox) || '—'}</b></span>
+    <span><span class="hint">Realizadas em ${ano}:</span> <b>${noAno}</b></span><span class="tag ${tags[s.st]}">${esc(s.txt)}</span>
+    <div style="flex:1"></div><button class="sm" id="bHistV">📄 Histórico completo</button>${isAdm() ? '<button class="sm" id="bCfgV">⚙ Periodicidade</button>' : ''}
+   </div>
+   ${prox.length || feitas.length ? `<div style="overflow:auto"><table class="list"><thead><tr><th>Data</th><th>Turno</th><th>Técnica</th><th>Atividades</th><th>Situação</th></tr></thead><tbody>
+    ${prox.map(x => lin('Prevista', x)).join('')}${feitas.map(([st, x]) => lin(st, x)).join('')}</tbody></table></div>` : '<p class="hint">Sem visitas registradas.</p>'}
+  </div></div>`;
+}
 /* Relatório de visitas (histórico) das empresas filtradas, num período */
 function relatorioVisitas(emps, filtros) {
   const h = hoje();
+  if (!CV.de) { CV.de = h.slice(0, 4) + '-01-01'; CV.ate = h; }
   dialogo(`<h3 style="margin-top:0">Relatório de visitas</h3><p class="hint">${emps.length} empresa(s) conforme os filtros do controle (${esc(filtros)}).</p>
    <div class="in2"><div class="f"><label>De</label><input type="date" id="rD" value="${CV.de}"></div><div class="f"><label>Até</label><input type="date" id="rA" value="${CV.ate}"></div>
    <div class="f"><label>Incluir</label><div class="opts"><label><input type="checkbox" id="rR" checked>Realizadas</label><label><input type="checkbox" id="rN" checked>Não realizadas</label><label><input type="checkbox" id="rP">Previstas</label></div></div></div>
