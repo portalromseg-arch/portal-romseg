@@ -227,3 +227,46 @@ button.lnk{border:0;background:none;padding:2px 0;font-size:12px;font-weight:bol
 .qb button.on.P{background:#fff4de;border:2px solid #e0a100;color:#7a4b00;font-weight:bold}
 .qlbl.pa{color:#8a5a00}
 .incl.pa>span{background:#fff1d6;color:#8a5a00}
+/* CIPA */
+.cbar{display:flex;gap:3px;margin-top:6px}.cbar i{flex:1;height:5px;border-radius:3px;background:#e3e9e6}.cbar i.ok{background:var(--g)}.cbar i.and{background:#7aa6e0}.cbar i.atr{background:var(--red)}
+.cstep{display:flex;gap:4px;overflow-x:auto;margin:6px 0 14px;padding-bottom:4px}
+.cstep button{flex:1 0 92px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px;border-radius:8px;font-size:11px;white-space:normal;line-height:1.2;text-align:center}
+.cstep i{font-style:normal;width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#e3e9e6;color:var(--mut);font-weight:bold}
+.cstep .ok i{background:var(--g);color:#fff}.cstep .and i{background:#e3eefc;color:#1d4f91}.cstep .atr i{background:#fde2e2;color:#a31515}.cstep .cur{border-color:var(--g);background:#f2f8f5}
+details.cet>summary{display:flex;align-items:center;gap:10px;padding:12px 14px;cursor:pointer;list-style:none;background:#fff}details.cet>summary::-webkit-details-marker{display:none}
+details.cet>summary b{flex:1;color:var(--gd)}details.cet[open]>summary{border-bottom:1px solid var(--bd)}
+.cnum{width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:bold;background:#e3e9e6;color:var(--mut);flex:none}
+.cnum.ok{background:var(--g);color:#fff}.cnum.and{background:#e3eefc;color:#1d4f91}.cnum.atr{background:#fde2e2;color:#a31515}
+.cdim{background:var(--soft);border-radius:8px;padding:10px 12px;font-size:13px}
+table.cpz td{padding:7px 9px}.cbtns{display:flex;gap:8px;flex-wrap:wrap}
+.crow{display:flex;gap:6px;margin-bottom:6px}.crow input,.crow select{flex:1}.crow input[type=time],.crow input[type=date]{flex:0 0 150px}
+.ccand{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--bd);border-radius:10px;padding:10px;margin-bottom:10px;background:#fff}
+.ccand .in{display:grid;grid-template-columns:repeat(12,1fr);gap:8px}
+.cfoto{width:92px;height:92px;border-radius:50%;overflow:hidden;background:#eef2f1;display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none;text-align:center;font-size:12px;color:var(--mut);border:2px dashed var(--bd)}
+.cfoto img{width:100%;height:100%;object-fit:cover}
+.cpart{background:#fff;border:1px solid var(--bd);border-radius:10px;padding:12px 14px;margin-bottom:10px;font-size:14px}
+.cres{display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap}.cres>div{flex:1;min-width:120px;background:var(--soft);border-radius:8px;padding:10px 12px}.cres b{display:block;font-size:22px;color:var(--gd)}.cres span{font-size:12px;color:var(--mut)}
+.cvoto{margin-bottom:10px}.cvoto>div{display:flex;align-items:center;gap:8px;font-size:14px}.cvoto>div b{flex:1}.cvoto em{font-style:normal;color:var(--mut);font-size:13px}
+.cvoto p{margin:4px 0 0;height:8px;background:#eef2f1;border-radius:8px;overflow:hidden}.cvoto p i{display:block;height:8px;background:var(--g);border-radius:8px}
+.cpres{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid #eef2f1}.cpres select{width:180px}
+/* urna eletrônica (tela cheia) */
+body.emUrna{overflow:hidden}
+#urna{position:fixed;inset:0;z-index:300;background:#f3f6f5;overflow:auto;display:flex;justify-content:center}
+#urna>div{width:100%;max-width:980px;padding:18px}
+.uhead{display:flex;align-items:center;gap:12px;background:#245b43;color:#fff;border-radius:14px;padding:12px 16px;margin-bottom:16px}.uhead img{height:44px;background:#fff;border-radius:8px;padding:3px}
+.uhead b{display:block;font-size:18px}.uhead span{font-size:14px;opacity:.9}
+.ucont{display:flex;gap:10px;margin-bottom:16px}.ucont div{flex:1;background:#fff;border:1px solid var(--bd);border-radius:10px;padding:12px;text-align:center}.ucont b{display:block;font-size:26px;color:var(--gd)}.ucont span{font-size:12px;color:var(--mut)}
+.umesa{max-width:620px!important}.ulbl{display:block;font-weight:bold;margin-bottom:6px}#uNome{font-size:18px;padding:14px}
+.ubig{width:100%;font-size:20px;padding:16px;margin:12px 0;border-radius:12px}
+.uvl{background:#fff;border:1px solid var(--bd);border-radius:10px;padding:10px 14px;margin:8px 0 16px}.uvl summary{cursor:pointer;font-weight:bold}.uvl div{padding:4px 0;border-bottom:1px solid #eef2f1}
+.ubar{display:flex;gap:10px}.ubar button{flex:1}
+.ugrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px}
+.ucard{display:flex;flex-direction:column;align-items:center;gap:6px;padding:16px 10px;border-radius:16px;border:2px solid var(--bd);background:#fff;white-space:normal;text-align:center}
+.ucard:hover,.ucard:active{border-color:var(--g);background:#f2f8f5}
+.ucard img,.ucard .usem{width:130px;height:130px;border-radius:50%;object-fit:cover;border:4px solid #e0a100}
+.ucard .usem{display:flex;align-items:center;justify-content:center;font-size:54px;font-weight:bold;color:#245b43;background:#e8f0ed}
+.ucard b{font-size:18px;color:var(--ink)}.ucard span{font-size:13px;color:var(--mut)}
+.ubranco .usem{border-color:#b0bec5;color:#78909c;background:#eceff1}
+.ucanc{margin-top:22px;background:none;border:0;color:var(--mut);font-size:13px;text-decoration:underline;width:100%}
+.uconf{text-align:center}.uconf h2{color:var(--gd);font-size:26px}.ucard.grande{max-width:340px;margin:0 auto 20px;padding:24px}.ucard.grande img,.ucard.grande .usem{width:200px;height:200px}.ucard.grande b{font-size:24px}
+.uok{text-align:center;padding-top:18vh!important}.uok div{width:120px;height:120px;border-radius:50%;background:var(--g);color:#fff;font-size:70px;line-height:120px;margin:0 auto 16px}.uok h2{color:var(--gd);font-size:30px;margin:0 0 6px}.uok p{font-size:18px;color:var(--mut)}

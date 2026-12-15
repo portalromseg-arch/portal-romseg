@@ -105,3 +105,17 @@ Módulo **Inspeções (check lists)** dentro de cada empresa. Modelos: *Check li
 - Novos modelos de check list: copiar o bloco `posto` em `CHECKLISTS` (app.js).
 
 Requer o Código.gs versão 4 (aceita anexos em PDF e o módulo `inspecao`).
+
+## Processo da CIPA (NR-5)
+
+Módulo **Processo da CIPA** dentro de cada empresa, em 8 etapas:
+1. Dados da gestão – dimensionamento calculado pelo Quadro I (nº de empregados × grau de risco), editável e com confirmação; comissão eleitoral; prazos da NR-5 a partir do fim do mandato.
+2. Edital de convocação (PDF no modelo Romseg), com alertas de prazo.
+3. Inscrição dos candidatos com foto; relação de inscritos e cartaz dos candidatos (PDF).
+4. Eleição por **urna eletrônica no próprio portal**: a mesa (técnico) libera um voto por vez, o eleitor toca na foto do candidato e confirma. Funciona sem internet e em mais de um aparelho. A lista de quem votou sobe na hora (impede voto duplo); a contagem fica só no aparelho e sobe ao encerrar a urna (sigilo).
+5. Apuração automática: quórum de 50% (prorrogação com mínimo de 1/3), classificação de efetivos e suplentes, desempate pelo maior tempo de serviço; ata de eleição e lista de votação (PDF).
+6. Posse: representantes do empregador, presidente, vice, secretário(a), calendário de 12 reuniões; ata de posse (PDF).
+7. Reuniões: ata (pauta, assuntos, deliberações que entram no Plano de ação integrado), presença e controle de frequência com alerta de faltas; ata + lista de presença (PDF).
+8. Treinamento: carga horária pelo grau de risco, conteúdo da NR-5, lista de presença e certificados (PDF).
+
+O mural mostra prazos do processo eleitoral, reuniões sem ata e mandatos terminando.
