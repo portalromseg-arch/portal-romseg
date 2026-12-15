@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.5.6';
+const VERSAO_APP = '0.5.7';
 const VERSAO_SERVIDOR = 4;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -331,7 +331,7 @@ async function escolher(id, semAbrir) {
 const MODS = [
   { id: 'rio', ic: '⚠', nome: 'Investigação de acidentes (RIO)', desc: 'Acidentes, incidentes e desvios críticos', ok: true },
   { id: 'cipa', ic: '👥', nome: 'Processo da CIPA', desc: 'Eleição, gestão, reuniões e atas' },
-  { id: 'inspecao', ic: '📋', nome: 'Inspeções (check lists)', desc: 'Posto de combustíveis e GRO, com gráfico e PDF', ok: true },
+  { id: 'inspecao', ic: '📋', nome: 'Inspeções (check lists)', desc: 'Posto, GRO e auditoria geral por NR, com gráfico e PDF', ok: true },
   { id: 'auditoria', ic: '🔎', nome: 'Auditorias', desc: 'Requisitos, evidências e não conformidades' },
   { id: 'validade', ic: '📅', nome: 'Controle de validades', desc: 'PGR, PCMSO, laudos, AVCB, brigada', ok: true },
   { id: 'plano', ic: '📌', nome: 'Plano de ação integrado', desc: 'Todas as ações da empresa', ok: true },
@@ -930,6 +930,147 @@ const CHECKLISTS = {
         [28, 'Existe local adequado para a guarda dos EPIs?'],
         [29, 'Os registros de entrega dos EPIs estão adequados?']]]
     ]
+  },
+  geral: {
+    nome: 'Auditoria geral – Diagnóstico de SST', titulo: 'Relatório de diagnóstico de Segurança e Saúde do Trabalho (SST)',
+    temas: [
+      ["NR-1 — Disposições gerais e gerenciamento de riscos", [
+        [1, "Comprovação de entrega de ordens de serviço", "NR 1 – 1.7 b)"],
+        [2, "Treinamento admissional", "NR 1 – 1.7"],
+        [3, "Programa de Gerenciamento de Riscos (PGR)", "NR 1 – 1.5"],
+        [4, "Evidências da execução das ações do plano de ação", "NR 1 – 1.5.5.2"],
+        [5, "Inclusão de regras de conduta a respeito do assédio sexual e de outras formas de violência nas normas internas da empresa, com ampla divulgação do seu conteúdo aos empregados e às empregadas", "1.4.1.1"],
+        [6, "Fixação de procedimentos para recebimento e acompanhamento de denúncias, para apuração dos fatos e, quando for o caso, para aplicação de sanções administrativas aos responsáveis diretos e indiretos pelos atos de assédio sexual e de violência, garantido o anonimato da pessoa denunciante, sem prejuízo dos procedimentos jurídicos cabíveis", "1.4.1.1"],
+        [7, "Realização, no mínimo a cada 12 (doze) meses, de ações de capacitação, de orientação e de sensibilização dos empregados e das empregadas de todos os níveis hierárquicos da empresa sobre temas relacionados à violência, ao assédio, à igualdade e à diversidade no âmbito do trabalho", "1.4.1.1"],
+        [8, "A capacitação inclui: a) treinamento inicial; b) treinamento periódico; e c) treinamento eventual", "NR 1 – 1.7.1.2"],
+        [9, "A capacitação está consignada nos documentos funcionais do empregado", "NR 1 – 1.7.4"]]],
+      ["NR-4 — SESMT", [
+        [10, "SESMT registrado por meio do sistema eletrônico disponível no portal gov.br", "NR 4 – 4.6.1"],
+        [11, "Plano de trabalho elaborado, com monitoramento de metas, indicadores e resultados de segurança e saúde no trabalho", "NR 4 – 4.3"],
+        [12, "Os profissionais integrantes do SESMT possuem formação e registro profissional em conformidade com a regulamentação da profissão e com os instrumentos normativos do respectivo conselho profissional, quando existente", "NR 4 – 4.3.3"]]],
+      ["NR-5 — CIPA", [
+        [13, "Documentação do processo eleitoral da CIPA (inscrição, votação, cédulas, atas de eleição e posse, calendário de reuniões)", "NR 5 – 5.32 / 5.14"],
+        [14, "Certificado de treinamento dos membros da CIPA", "NR 5 – 5.38.1"],
+        [15, "Plano de trabalho da CIPA", "NR 5 – 5.16 b)"],
+        [16, "Evidências da promoção anual da SIPAT", "NR 5 – 5.16 o)"],
+        [17, "A SIPAT inclui temas referentes à prevenção e ao combate ao assédio sexual e a outras formas de violência no trabalho nas suas atividades e práticas", "NR 5 – 5.47"],
+        [18, "Registro da percepção dos riscos dos trabalhadores, por meio do mapa de risco ou de outra técnica ou ferramenta apropriada, com assessoria do SESMT, onde houver", "NR 1 – 1.5.3.3"],
+        [19, "Calendário de reuniões da CIPA preestabelecido, com atas das reuniões ordinárias e extraordinárias", "NR 5 – 5.6.5"],
+        [20, "Cópias das atas de eleição e posse fornecidas aos membros titulares e suplentes da CIPA", "NR 5 – 5.4.8"],
+        [21, "Ata de eleição e ata de posse", "NR 5 – 5.5.8"],
+        [22, "Toda a documentação referente à CIPA mantida no estabelecimento, à disposição da inspeção do trabalho, pelo prazo mínimo de 5 (cinco) anos", "NR 5 – 5.9.2"]]],
+      ["NR-6 — EPI", [
+        [23, "Plano de gerenciamento de EPIs", "Nota nº 27/2008"],
+        [24, "Especificação dos EPIs adequados para cada cargo/função (planilha EPI x função)", "NR 6 – 6.6.1 a)"],
+        [25, "Registro de treinamento de uso, guarda, higienização e substituição de EPI", "NR 6 – 6.6.1 d)"],
+        [26, "Fichas de EPI com assinatura do colaborador e Certificado de Aprovação (CA)", "NR 6 – 6.6.1 h)"],
+        [27, "Controle dos prazos de validade dos EPIs", "NR 6 – 6.9.1"]]],
+      ["NR-7 — PCMSO", [
+        [28, "PCMSO elaborado (por CNPJ) e registrado no conselho (CRM)", "NR 7 – 7.1.1"],
+        [29, "ASO arquivado no local de trabalho e assinado (médico e colaborador)", "NR 7 – 7.4.6.1 / 7.4.6.2"],
+        [30, "Relatório analítico do PCMSO apresentado e discutido na CIPA", "NR 7 – 7.5.4"],
+        [31, "Emissão de CAT e relatório de investigação de acidente", "NR 7 – 7.4.4.1"],
+        [32, "Relatório analítico do PCMSO", "NR 7 – 7.5.4"],
+        [33, "O empregador garante a elaboração e efetiva implantação do PCMSO, custeia sem ônus para o empregado todos os procedimentos relacionados e indica médico do trabalho responsável pelo PCMSO", "NR 7 – 7.4.1"],
+        [34, "O ASO indica o nome e o número de registro profissional do médico responsável pelo PCMSO, se houver", "NR 7 – 7.5.19"],
+        [35, "Evidências das ações do PCMSO", ""],
+        [36, "PCMSO em consonância com o PGR da unidade", ""]]],
+      ["NR-9 — Avaliação e controle das exposições", [
+        [37, "Documento base atualizado e assinado por profissional habilitado", "NR 9 – 9.2.1"],
+        [38, "Avaliação das exposições ocupacionais aos agentes físicos, químicos e biológicos", "NR 9 – 9.3.1 a)"],
+        [39, "Certificados de calibração dos instrumentos de medição (ex.: dosimetria de ruído)", "NR 9 – 9.3.4"]]],
+      ["NR-10 — Instalações e serviços em eletricidade", [
+        [40, "Prontuário das instalações elétricas (carga instalada superior a 75 kW)", "NR 10 – 10.2.4"],
+        [41, "Procedimentos e instruções técnicas de segurança e medidas de controle", "NR 10 – 10.2.4 a)"],
+        [42, "Documentação das inspeções e medições do sistema de proteção contra descargas atmosféricas e dos aterramentos elétricos", "NR 10 – 10.2.4"],
+        [43, "Qualificação, habilitação, capacitação e autorização dos trabalhadores", "NR 10 – 10.2.4"],
+        [44, "Registros de treinamento NR-10 básico e complementar", "NR 10 – 10.3.8 e 10.3.9"],
+        [45, "Registros de treinamento NR-10 SEP", "NR 10 – 10.8.8"],
+        [46, "Uso de bloqueio e etiqueta em energias perigosas (LOTO)", "NR 10 – 10.5"],
+        [47, "Esquemas unifilares atualizados das instalações elétricas, com as especificações do sistema de aterramento e demais equipamentos e dispositivos de proteção", "NR 10 – 10.2.3"],
+        [48, "Resultados dos testes de isolação elétrica realizados em equipamentos de proteção individual e coletiva", "NR 10 – 10.2.4"],
+        [49, "Vestimentas de trabalho adequadas às atividades, contemplando a condutibilidade, a inflamabilidade e as influências eletromagnéticas", "NR 10 – 10.2.9.2"],
+        [50, "Proibição do uso de adornos pessoais nos trabalhos com instalações elétricas ou em suas proximidades", "NR 10 – 10.2.9.3"],
+        [51, "Serviços em instalações elétricas precedidos de ordens de serviço específicas, aprovadas por trabalhador autorizado, contendo no mínimo o tipo, a data, o local e as referências aos procedimentos de trabalho a serem adotados", "NR 10 – 10.11.2"],
+        [52, "Carta de anuência para quem realiza atividade com eletricidade", "NR 10"],
+        [53, "Atendimento aos requisitos para a concessão da autorização, por meio de anuência formal da organização", "NR 10"],
+        [54, "Serviços em eletricidade nas áreas classificadas realizados somente mediante permissão de trabalho, precedida de análise de risco e procedimento de trabalho, por trabalhador autorizado", "NR 10"]]],
+      ["NR-11 — Transporte, movimentação e manuseio de materiais", [
+        [55, "Treinamento de segurança na operação de máquinas de movimentação de cargas e empilhamento", "NR 11"],
+        [56, "Manual de instrução do fabricante do equipamento, atendendo aos requisitos da NR-12, para a correta operação e manutenção e para subsidiar a capacitação do operador", "NR 11 – Anexo I – 1.2.2"],
+        [57, "Inspeção nos equipamentos e acessórios, com registros de inspeção diária de segurança", "NR 11 – Anexo I – 1.3.1"],
+        [58, "Operadores de equipamentos de transporte motorizado habilitados e portando, durante o horário de trabalho, cartão de identificação com nome e fotografia, em lugar visível", "NR 11 – 11.1.6"],
+        [59, "Cartão de identificação com validade de 1 (um) ano; para a revalidação, o empregado passa por exame de saúde completo, por conta do empregador", "NR 11 – 11.1.6.1"]]],
+      ["NR-12 — Segurança em máquinas e equipamentos", [
+        [60, "Inscrições das máquinas e equipamentos escritas na língua portuguesa (Brasil)", "NR 12 – 12.12.4"],
+        [61, "Inventário atualizado das máquinas e equipamentos", "NR 12 – 12.153"],
+        [62, "Procedimento de segurança e operação das máquinas e equipamentos", "NR 12 – 12.39"],
+        [63, "Ordem de serviço de máquinas e equipamentos com risco de acidente", "NR 12 – 12.132.1"],
+        [64, "Evidência das inspeções e da manutenção preventiva/corretiva das máquinas", "NR 12 – 12.131"],
+        [65, "Capacitação (treinamento NR-12)", "NR 12 – 12.135 a 12.141"],
+        [66, "Elaboração de laudo técnico das máquinas e equipamentos", "NR 12"],
+        [67, "Manutenção, inspeção, reparos, limpeza, ajuste e outras intervenções executadas por profissionais capacitados, qualificados ou legalmente habilitados, formalmente autorizados pelo empregador, com as máquinas e equipamentos parados", "NR 12 – 12.11.3"],
+        [68, "Bloqueio mecânico e elétrico na posição \"desligado\" ou \"fechado\" de todos os dispositivos de corte de fontes de energia, para impedir a reenergização, com cartão ou etiqueta de bloqueio contendo horário e data do bloqueio, motivo da manutenção e nome do responsável", "NR 12 – 12.11.3"]]],
+      ["NR-13 — Caldeiras, vasos de pressão e tubulações", [
+        [69, "Prontuário dos vasos de pressão (ex.: compressor) com PMTA e dispositivos de segurança", "NR 13 – 13.6.4"],
+        [70, "Capacitação de operadores de vasos de pressão categorias I e II", "NR 13 – 13.6.4 a)"],
+        [71, "Registro de segurança", "NR 13 – 13.6.4 b); 13.6.5"],
+        [72, "Projeto de instalação/alteração e reparo", "NR 13 – 13.6.4 c)/d)"],
+        [73, "Teste hidrostático por profissional legalmente habilitado", "NR 13 – 13.9.4"],
+        [74, "Relatórios de inspeção de segurança", "NR 13 – 13.6.4 e); 13.10.8"]]],
+      ["NR-15 — Atividades e operações insalubres", [
+        [75, "Laudo técnico de comprovação de insalubridade", "NR 15 – 15.4.1"],
+        [76, "Documentação do profissional habilitado responsável pela elaboração do laudo de insalubridade", "NR 15 – 15.4.1"]]],
+      ["NR-16 — Atividades e operações perigosas", [
+        [77, "Laudo técnico de comprovação de periculosidade", "NR 16 – 16.3"],
+        [78, "Documentação do profissional habilitado responsável pela elaboração do laudo de periculosidade", "NR 16 – 16.3"]]],
+      ["NR-17 — Ergonomia", [
+        [79, "Análise Ergonômica do Trabalho (AET) realizada nas situações previstas na norma", "NR 17 – 17.3.2"],
+        [80, "Planos de ação, nos termos do PGR, para as medidas de prevenção e adequações decorrentes da avaliação ergonômica preliminar e para as recomendações da AET", "NR 17 – 17.3.6"],
+        [81, "Realização do treinamento ergonômico", "NR 17"]]],
+      ["NR-23 — Proteção contra incêndios", [
+        [82, "Plano de atendimento de emergência", "IT-17"],
+        [83, "Auto de Vistoria do Corpo de Bombeiros (AVCB)", "IT-01"],
+        [84, "Inspeção periódica dos sistemas de combate a incêndio", "NR 23 – 23.1"],
+        [85, "Trabalhadores informados sobre a utilização dos equipamentos de combate a incêndio, os procedimentos de resposta às emergências e de evacuação com segurança e os dispositivos de alarme existentes", "NR 23 – 23.3.2"],
+        [86, "Realização e análise crítica de simulados", "IT-17"],
+        [87, "Treinamento de prevenção e combate a incêndio", "NR 23"],
+        [88, "Medidas de prevenção contra incêndios em conformidade com a legislação estadual e, quando aplicável, com as normas técnicas oficiais", "NR 23 – 23.3.1"]]],
+      ["Documentos legais complementares", [
+        [89, "LTCAT – Laudo Técnico das Condições Ambientais do Trabalho", "Lei 8.213"],
+        [90, "eSocial (SST)", "Lei 8.213"],
+        [91, "Programa de Proteção Auditiva (PPA)", "IN MTE 01/2004 e NHO-01"]]],
+      ["NR-24 — Condições sanitárias e de conforto", [
+        [92, "Instalação sanitária constituída por bacia sanitária sifonada, dotada de assento com tampo, e por lavatório", "NR 24 – 24.2.1"],
+        [93, "Vestiários, quando a atividade exige vestimentas de trabalho ou uniforme com troca no próprio local, ou exige que o estabelecimento disponibilize chuveiro", "NR 24 – 24.4.1"],
+        [94, "Armários de compartimentos duplos ou dois armários simples nas atividades com exposição a material infectante, substâncias tóxicas, irritantes ou aerodispersoides, ou com poeiras que impregnem a pele e as roupas", "NR 24 – 24.4.5"],
+        [95, "Locais para refeições em condições de conforto e higiene, para uso nos intervalos da jornada de trabalho", "NR 24 – 24.5.1"]]],
+      ["NR-26 — Sinalização de segurança", [
+        [96, "Cores adotadas para comunicação de segurança nos locais de trabalho, indicando e advertindo acerca dos perigos e riscos existentes", "NR 26 – 26.3.1"],
+        [97, "Cores usadas para identificar equipamentos de segurança, delimitar áreas, identificar tubulações de líquidos e gases e advertir contra riscos de acordo com as normas técnicas oficiais", "NR 26 – 26.3.2"],
+        [98, "Ficha com dados de segurança (FDS) de todos os produtos químicos disponível na área de uso", "NR 26 – 26.4.3"],
+        [99, "Trabalhadores treinados para compreender a rotulagem preventiva e a FDS dos produtos químicos, e sobre perigos, riscos, medidas preventivas para o uso seguro e procedimentos em situações de emergência", "NR 26 – 26.5.2"],
+        [100, "Realização do treinamento de ficha de segurança", "NR 26"]]],
+      ["NR-33 — Espaços confinados", [
+        [101, "Responsável técnico pelo cumprimento das atribuições indicado formalmente", "NR 33 – 33.3.2"],
+        [102, "Sinalização de segurança e bloqueio dos espaços confinados para evitar a entrada de pessoas não autorizadas", "NR 33 – 33.3.2"],
+        [103, "Capacitação inicial e periódica dos supervisores de entrada, vigias e trabalhadores autorizados", "NR 33 – 33.3.2"],
+        [104, "Treinamento de supervisor de espaço confinado", "NR 33"],
+        [105, "Disponibilidade dos serviços de emergência e salvamento, e de simulados, quando da realização de trabalhos em espaços confinados", "NR 33 – 33.3.2"],
+        [106, "Permissão de Entrada e Trabalho (PET) contemplando as peculiaridades dos espaços confinados da organização", "NR 33 – 33.3.2"],
+        [107, "Plano de resgate elaborado", "NR 33 – 33.3.1"],
+        [108, "Análise Preliminar de Riscos (APR) elaborada", "NR 33 – 33.3.1"],
+        [109, "Avaliação quantitativa da atmosfera antes de realizar a atividade", "NR 33 – 33.3.3"],
+        [110, "Procedimentos de segurança relacionados ao espaço confinado elaborados", "NR 33 – 33.3.2"],
+        [111, "Aptidão para trabalhos em espaços confinados consignada no ASO, nos termos da NR-07", "NR 33 – 33.5.19.2"]]],
+      ["NR-35 — Trabalho em altura", [
+        [112, "Evidência da gestão do trabalho em altura e autorização dos integrantes", "NR 35 – 35.2.1"],
+        [113, "Análise de risco (APR) e procedimento operacional", "NR 35 – 35.2.1 b)/c)"],
+        [114, "Capacitação para trabalho em altura (carga horária, conteúdo, certificados)", "NR 35 – 35.3"],
+        [115, "Exame específico de aptidão para trabalho em altura no ASO", "NR 35 – 35.4.1"],
+        [116, "Realização da Análise de Risco (AR) e, quando aplicável, emissão da Permissão de Trabalho (PT)", "NR 35 – 35.3"],
+        [117, "Inspeção de EPIs, acessórios e sistemas de ancoragem", "NR 35 – 35.5.2.2"]]]
+    ]
   }
 };
 const RESP_CL = { C: ['Conforme', 's-ok'], NC: ['Não conforme', 's-nc'], NA: ['N/A', 's-na'] };
@@ -1022,10 +1163,10 @@ function blocoValidades() {
    ${docs.length ? `<div class="vdocs">${docs.map(x => `<div><b>${esc(x.nome)}</b><span>${x.venc ? 'Vence ' + fmtD(x.venc) : 'Emitido ' + fmtD(x.emissao)}</span><i class="tag ${stDoc(x)}">${txtDoc(x)}</i></div>`).join('')}</div>` : ''}
   </div>`;
 }
-function cardQ(n, txt) {
+function cardQ(n, txt, ref) {
   const x = INS.resp[n] || {}, r = x.r, a = x.anexo, nc = r === 'NC';
   return `<div class="qcard ${nc ? 'nc' : r ? 'ok' : ''}" data-q="${n}">
-   <div class="qt"><b>${numCL(modeloCL(INS), n)}.</b> ${esc(txt)}</div>
+   <div class="qt"><b>${numCL(modeloCL(INS), n)}.</b> ${esc(txt)}${ref ? `<span class="qref">${esc(ref)}</span>` : ''}</div>
    <div class="qb">${Object.keys(RESP_CL).map(k => `<button type="button" class="${r === k ? 'on ' + k : ''}" data-r="${k}">${k === 'NA' ? 'N/A' : RESP_CL[k][0]}</button>`).join('')}</div>
    ${nc ? `<label class="qlbl">Descrição da não conformidade *</label><textarea data-nc="${n}" rows="2" placeholder="O que foi encontrado?">${esc(x.nc)}</textarea>` : ''}
    ${a ? `<div class="qan">${a.mime === 'application/pdf' ? '<span class="qpdf">PDF</span>' : a.src ? `<img src="${a.src}" alt="Anexo do item ${numCL(modeloCL(INS), n)}">` : '<span class="qpdf">foto</span>'}
@@ -1050,15 +1191,22 @@ function renderInsp() {
    </div></div>
    ${blocoValidades()}
    <div id="iProg">${progInsp()}</div>
-   ${m.temas.map((t, i) => `<div class="qtema">${i + 1} · ${esc(t[0])}</div>${t[1].map(([n, txt]) => cardQ(n, txt)).join('')}`).join('')}
+   ${m.temas.map((t, i) => `<div class="qtema"><span>${i + 1} · ${esc(t[0])}</span>${pode ? `<button type="button" class="sm" data-tna="${i}">Tema não se aplica</button>` : ''}</div>${t[1].map(([n, txt, ref]) => cardQ(n, txt, ref)).join('')}`).join('')}
    <div class="sec"><h2>Encerramento</h2><div class="in">
     <div class="f c12"><label>Comentários finais</label><textarea data-k="comentarios" rows="4">${esc(d.comentarios)}</textarea></div>
    </div></div>
    <div class="formbar">${d.id && perm().excluir ? '<button class="dan" id="iDel">Excluir</button>' : ''}<div style="flex:1"></div><button id="iBack">Voltar</button>${pode ? '<button id="iSave">Salvar rascunho</button>' : ''}<button class="pri" id="iRes">Ver resultado</button></div></div>`;
   const v = $('#insF');
   $$('[data-k]').forEach(el => el.oninput = () => { INS[el.dataset.k] = el.value; SUJO = true; });
-  const troca = n => { const it = itensCL(m).find(x => x[0] === n); const c = v.querySelector(`[data-q="${n}"]`); c.outerHTML = cardQ(n, it[1]); $('#iProg').innerHTML = progInsp(); if (!pode) travaInsp(); };
-  v.onclick = e => {
+  const troca = n => { const it = itensCL(m).find(x => x[0] === n); const c = v.querySelector(`[data-q="${n}"]`); c.outerHTML = cardQ(n, it[1], it[2]); $('#iProg').innerHTML = progInsp(); if (!pode) travaInsp(); };
+  v.onclick = async e => {
+    const tb = e.target.closest('[data-tna]');
+    if (tb && pode) {
+      const t = m.temas[+tb.dataset.tna];
+      if (!(await confirma(`Marcar todos os itens de "${t[0]}" como Não se aplica?`, 'Marcar N/A'))) return;
+      t[1].forEach(([n]) => { const x = INS.resp[n] = INS.resp[n] || {}; x.r = 'NA'; delete x.nc; troca(n); });
+      SUJO = true; return;
+    }
     const b = e.target.closest('[data-r],[data-rm]'); if (!b || !pode) return;
     const n = +b.closest('[data-q]').dataset.q, x = INS.resp[n] = INS.resp[n] || {};
     if (b.dataset.r) { x.r = x.r === b.dataset.r ? '' : b.dataset.r; if (x.r === 'NC') setTimeout(() => { const t = v.querySelector(`[data-nc="${n}"]`); if (t) t.focus(); }, 30); }
@@ -1171,10 +1319,10 @@ function montaInsp(d) {
   const chip = r => r ? `<span class="ich ${r}">${RESP_CL[r][0] === 'N/A' ? 'Não se aplica' : RESP_CL[r][0]}</span>` : '<span class="ich">Sem resposta</span>';
   const anexo = a => !a ? '' : a.mime === 'application/pdf' ? `<div class="iarq">📄 Arquivo anexo: ${esc(a.nome || 'arquivo.pdf')}</div>` : a.src ? `<img src="${a.src}">` : '';
   const outras = [];
-  const itens = m.temas.map(t => `<div class="itema">${esc(t[0])}</div>` + t[1].map(([n, txt]) => {
+  const itens = m.temas.map(t => `<div class="itema">${esc(t[0])}</div>` + t[1].map(([n, txt, ref]) => {
     const x = d.resp[n] || {};
     if (x.r !== 'NC' && x.anexo && (x.anexo.src || x.anexo.mime === 'application/pdf')) outras.push([n, txt, x.anexo]);
-    return `<div class="iq"><div class="il"><span class="in">${String(numCL(m, n)).padStart(2, '0')}</span><span class="it">${esc(txt)}</span>${chip(x.r)}</div>
+    return `<div class="iq"><div class="il"><span class="in">${String(numCL(m, n)).padStart(2, '0')}</span><span class="it">${esc(txt)}${ref ? `<span class="iref">${esc(ref)}</span>` : ''}</span>${chip(x.r)}</div>
      ${x.r === 'NC' ? `<div class="inc">${x.anexo && x.anexo.src && x.anexo.mime !== 'application/pdf' ? `<img src="${x.anexo.src}">` : ''}<div><div class="incl2">Descrição da não conformidade</div><div>${esc(x.nc).replace(/\n/g, '<br>') || '—'}</div>${x.anexo && x.anexo.mime === 'application/pdf' ? anexo(x.anexo) : ''}</div></div>` : ''}</div>`;
   }).join('')).join('');
   return `<div class="insp"><style>
@@ -1193,7 +1341,7 @@ function montaInsp(d) {
   .insp h2{font-size:11pt;color:#245b43;margin:6px 0 2px}
   .insp .itema{font-size:7.5pt;font-weight:bold;letter-spacing:.08em;text-transform:uppercase;color:#245b43;padding:8px 0 3px;page-break-after:avoid}
   .insp .iq{border-top:1px solid #e6ecea;page-break-inside:avoid}
-  .insp .il{display:flex;align-items:center;gap:8px;padding:4px 0}.insp .in{width:18px;color:#78909c;font-weight:bold;font-size:8.5pt}.insp .it{flex:1}
+  .insp .il{display:flex;align-items:center;gap:8px;padding:4px 0}.insp .in{width:18px;color:#78909c;font-weight:bold;font-size:8.5pt}.insp .it{flex:1}.insp .iref{display:block;font-size:7.5pt;color:#78909c}
   .insp .ich{font-size:7.5pt;font-weight:bold;border-radius:8px;padding:1px 7px;white-space:nowrap;background:#eceff1;color:#455a64}
   .insp .ich.C{background:#dcf3e5;color:#0f6b36}.insp .ich.NC{background:#fde2e2;color:#a31515}.insp .ich.AV{background:#fff1d6;color:#8a5a00}
   .insp .ivt{width:100%;border-collapse:collapse;margin:4px 0 10px;font-size:8.5pt;page-break-inside:avoid}.insp .ivt th{text-align:left;font-size:7pt;letter-spacing:.06em;text-transform:uppercase;color:#5d6b66;padding:4px 6px;border-bottom:1px solid #cfdad4}.insp .ivt td{padding:4px 6px;border-bottom:1px solid #eef2f1}

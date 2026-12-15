@@ -94,7 +94,7 @@ As regras ficam em `PERM`, no início do `Codigo.gs`.
 
 ## Inspeções (check lists)
 
-Módulo **Inspeções (check lists)** dentro de cada empresa. Modelos: *Check list de acompanhamento de SST em postos de combustíveis* (24 itens, 6 temas) e *Relatório de auditoria – GRO* (32 itens, 5 temas).
+Módulo **Inspeções (check lists)** dentro de cada empresa. Modelos: *Check list de acompanhamento de SST em postos de combustíveis* (24 itens, 6 temas) , *Relatório de auditoria – GRO* (32 itens, 5 temas) e *Auditoria geral – Diagnóstico de SST* (117 itens, divididos por NR, com a referência normativa de cada item). Cada tema tem o botão "Tema não se aplica".
 
 - Cada pergunta: **Conforme / Não conforme / N/A**. Não conforme exige a descrição da NC.
 - 1 anexo por pergunta: foto (reduzida automaticamente) ou PDF de até 500 KB.

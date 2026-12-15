@@ -218,3 +218,6 @@ button.lnk{border:0;background:none;padding:2px 0;font-size:12px;font-weight:bol
 .qvis>summary::-webkit-details-marker{display:none}
 .qvis .qvmais{margin-left:auto;color:var(--g);font-weight:bold;font-size:13px}
 .qvis .qvmais::after{content:' ▾'}.qvis[open] .qvmais::after{content:' ▴'}.qvis[open] .qvmais{font-size:0}.qvis[open] .qvmais::after{font-size:13px;content:'Ocultar ▴'}
+.qref{display:block;font-size:11.5px;color:var(--mut);margin-top:3px}
+.qtema{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.qtema button{text-transform:none;letter-spacing:0;font-weight:normal}
