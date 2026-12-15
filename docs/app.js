@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.5.5';
+const VERSAO_APP = '0.5.6';
 const VERSAO_SERVIDOR = 4;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -894,8 +894,7 @@ const CHECKLISTS = {
     temas: [
       ['Programas de segurança', [
         [1, 'O plano de ação do PGR está sendo executado?'],
-        [2, 'O PCMSO e ASO estão atualizados?'],
-        [3, 'O AVCB/CLCB está atualizado?'],
+        [2, 'Os ASOs estão atualizados?'],
         [4, 'Foi elaborado o relatório analítico do PCMSO?'],
         [5, 'A forma de acompanhamento do PGR está sendo atualizada?'],
         [6, 'Foi emitida a CAT e RAT?'],
@@ -904,13 +903,17 @@ const CHECKLISTS = {
       ['Inspeções de segurança', [
         [9, 'Há extintores e hidrantes de incêndio no local de trabalho?'],
         [10, 'Os extintores de incêndio e hidrantes estão devidamente carregados, com lacres e dentro do prazo de validade?'],
-        [11, 'Foi realizada a inspeção de segurança nos veículos da empresa?']]],
+        [11, 'Foi realizada a inspeção de segurança nos veículos da empresa?'],
+        [30, 'A área possui as sinalizações de segurança necessárias?'],
+        [31, 'As escadas possuem guarda-corpo e corrimão?'],
+        [33, 'Local livre de riscos de acidente visíveis?'],
+        [34, 'Possui kit de primeiros socorros e está adequado?']]],
       ['Capacitação / qualificação', [
         [12, 'A equipe foi treinada em Prevenção e Combate a Incêndio?'],
         [13, 'A equipe conhece como proceder em caso de incidentes e acidentes?'],
         [14, 'A equipe foi treinada no plano de emergência?'],
         [15, 'A equipe participou do treinamento admissional?'],
-        [16, 'Documentação referente ao processo eleitoral da CIPA: treinamento, lista de inscrição, lista de votação, cédulas de votação, ata de eleição e de posse, calendário anual das reuniões e ata de reunião.'],
+        [16, 'A documentação do processo eleitoral da CIPA está completa (treinamento, lista de inscrição, lista de votação, cédulas de votação, ata de eleição e de posse, calendário anual das reuniões e atas de reunião)?'],
         [17, 'Todos os colaboradores possuem a capacitação/qualificação necessária?']]],
       ['Ordem, limpeza e arrumação', [
         [18, 'Local de trabalho limpo e organizado?'],
@@ -925,13 +928,7 @@ const CHECKLISTS = {
         [26, 'EPIs adequados à função?'],
         [27, 'Estão sendo utilizados corretamente?'],
         [28, 'Existe local adequado para a guarda dos EPIs?'],
-        [29, 'Os registros de entrega dos EPIs estão adequados?']]],
-      ['Itens adicionais', [
-        [30, 'A área está sinalizada em Segurança do Trabalho?'],
-        [31, 'As escadas possuem guarda-corpo e corrimão?'],
-        [32, 'Piso em bom estado, sem danos que ofereçam risco de acidentes?'],
-        [33, 'Local livre de riscos de acidente visíveis?'],
-        [34, 'Possui kit de primeiros socorros e está adequado?']]]
+        [29, 'Os registros de entrega dos EPIs estão adequados?']]]
     ]
   }
 };
