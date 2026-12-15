@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.5.4';
+const VERSAO_APP = '0.5.5';
 const VERSAO_SERVIDOR = 4;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -899,7 +899,7 @@ const CHECKLISTS = {
         [4, 'Foi elaborado o relatório analítico do PCMSO?'],
         [5, 'A forma de acompanhamento do PGR está sendo atualizada?'],
         [6, 'Foi emitida a CAT e RAT?'],
-        [7, 'Existe alguma função/cargo ou risco novo que não foi mapeado no PGR?'],
+        [7, 'Todas as funções/cargos e riscos estão mapeados no PGR, sem função ou risco novo fora do programa?'],
         [8, 'Os assentos e mobiliários estão adequados conforme a NR-17 – Ergonomia?']]],
       ['Inspeções de segurança', [
         [9, 'Há extintores e hidrantes de incêndio no local de trabalho?'],
@@ -911,13 +911,13 @@ const CHECKLISTS = {
         [14, 'A equipe foi treinada no plano de emergência?'],
         [15, 'A equipe participou do treinamento admissional?'],
         [16, 'Documentação referente ao processo eleitoral da CIPA: treinamento, lista de inscrição, lista de votação, cédulas de votação, ata de eleição e de posse, calendário anual das reuniões e ata de reunião.'],
-        [17, 'Existem colaboradores sem capacitação/qualificação?']]],
+        [17, 'Todos os colaboradores possuem a capacitação/qualificação necessária?']]],
       ['Ordem, limpeza e arrumação', [
         [18, 'Local de trabalho limpo e organizado?'],
         [19, 'Possui coletores de resíduos?'],
         [20, 'Baldes de resíduos do banheiro têm tampa e pedal de acionamento?'],
         [21, 'O banheiro tem papel toalha e sabonete líquido?'],
-        [22, 'Fiação elétrica exposta?'],
+        [22, 'Fiação elétrica protegida, sem partes expostas?'],
         [23, 'Existe o controle de higienização dos banheiros e bebedouros?'],
         [24, 'Existe o controle de troca do filtro do bebedouro?'],
         [25, 'Ferramentas e equipamentos estão em perfeito estado de uso?']]],
@@ -928,9 +928,9 @@ const CHECKLISTS = {
         [29, 'Os registros de entrega dos EPIs estão adequados?']]],
       ['Itens adicionais', [
         [30, 'A área está sinalizada em Segurança do Trabalho?'],
-        [31, 'Possui escada sem guarda-corpo e corrimão?'],
-        [32, 'Piso danificado com risco de acidentes?'],
-        [33, 'Identificou algum risco de acidente visível?'],
+        [31, 'As escadas possuem guarda-corpo e corrimão?'],
+        [32, 'Piso em bom estado, sem danos que ofereçam risco de acidentes?'],
+        [33, 'Local livre de riscos de acidente visíveis?'],
         [34, 'Possui kit de primeiros socorros e está adequado?']]]
     ]
   }
