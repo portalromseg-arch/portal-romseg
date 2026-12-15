@@ -101,6 +101,7 @@ Módulo **Inspeções (check lists)** dentro de cada empresa. O primeiro modelo 
 - Funciona sem internet; anexos vão para o Drive em `Fotos e assinaturas / EMPRESA (cód.) / Inspeção AAAA-MM-DD`.
 - **Resultado**: índice de conformidade = conformes ÷ (conformes + não conformes); N/A não entra na conta. Gráfico geral e por tema.
 - **Finalizar e gerar PDF**: exige todas as perguntas respondidas. O relatório traz o gráfico e, logo abaixo de cada item não conforme, a descrição da NC com a foto.
+- **Validade dos documentos** no início do check list: alerta se o controle de validades não estiver preenchido, se houver documento vencido, a vencer em 30 dias ou sem registro. O relatório traz a tabela com emissão e vencimento só dos documentos que a empresa possui (os marcados "não se aplica" ficam fora). Ao finalizar, as datas daquele dia ficam gravadas na inspeção.
 - Novos modelos de check list: copiar o bloco `posto` em `CHECKLISTS` (app.js).
 
 Requer o Código.gs versão 4 (aceita anexos em PDF e o módulo `inspecao`).

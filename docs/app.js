@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.5.0';
+const VERSAO_APP = '0.5.1';
 const VERSAO_SERVIDOR = 4;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -956,6 +956,27 @@ async function inspForm(id, modelo) {
 }
 const podeInsp = () => !INS.id || podeEditar({ criadoPor: (INS._reg || {}).criadoPor, criadoPorId: (INS._reg || {}).criadoPorId });
 
+/* Validade dos documentos da empresa: os que ela possui (com registro e que se aplicam) */
+const nomeCurtoDoc = n => String(n).split(' - ')[0];
+function docsAtuais() {
+  return validadesDe(S.empresaId).filter(x => x.d && !x.d.naoAplica)
+    .map(x => ({ nome: nomeCurtoDoc(x.doc.nome), emissao: x.d.emissao || '', venc: x.d.vencimento || '', st: x.st }));
+}
+/* inspeção finalizada guarda as datas daquele dia; em andamento mostra as atuais */
+const docsInsp = d => d.status === 'Finalizada' && Array.isArray(d.docs) ? d.docs : docsAtuais();
+const stDoc = x => ST_VAL[x.st] ? ST_VAL[x.st][0] : 's-na';
+const txtDoc = x => x.st === 'vencido' ? 'Vencido' : x.st === 'avencer' ? 'A vencer' : x.st === 'indet' ? 'Indeterminada' : 'Em dia';
+function blocoValidades() {
+  const v = validadesDe(S.empresaId), sem = v.filter(x => x.st === 'sem'), venc = v.filter(x => x.st === 'vencido'), av = v.filter(x => x.st === 'avencer');
+  const docs = docsAtuais(), nada = !v.some(x => x.d);
+  return `<div class="ibox"><div class="ilbl" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>Validade dos documentos</span><button type="button" class="sm" id="iVal">Abrir controle de validades</button></div>
+   ${nada ? '<div class="al v" style="cursor:default">⛔ <span><b>Controle de validades não preenchido.</b> Preencha antes de concluir a inspeção.</span></div>' : ''}
+   ${venc.length ? `<div class="al v" style="cursor:default">⛔ <span><b>Vencido(s):</b> ${venc.map(x => esc(nomeCurtoDoc(x.doc.nome)) + ' (' + fmtD(x.d.vencimento) + ')').join(' · ')}</span></div>` : ''}
+   ${av.length ? `<div class="al a" style="cursor:default">⏰ <span><b>A vencer em 30 dias:</b> ${av.map(x => esc(nomeCurtoDoc(x.doc.nome)) + ' (' + fmtD(x.d.vencimento) + ')').join(' · ')}</span></div>` : ''}
+   ${!nada && sem.length ? `<div class="al a" style="cursor:default">⚠ <span><b>Sem registro:</b> ${sem.map(x => esc(nomeCurtoDoc(x.doc.nome))).join(' · ')}. Registre a emissão ou marque "não se aplica".</span></div>` : ''}
+   ${docs.length ? `<div class="vdocs">${docs.map(x => `<div><b>${esc(x.nome)}</b><span>${x.venc ? 'Vence ' + fmtD(x.venc) : 'Emitido ' + fmtD(x.emissao)}</span><i class="tag ${stDoc(x)}">${txtDoc(x)}</i></div>`).join('')}</div>` : ''}
+  </div>`;
+}
 function cardQ(n, txt) {
   const x = INS.resp[n] || {}, r = x.r, a = x.anexo, nc = r === 'NC';
   return `<div class="qcard ${nc ? 'nc' : r ? 'ok' : ''}" data-q="${n}">
@@ -982,6 +1003,7 @@ function renderInsp() {
     <div class="f c4"><label>Inspecionado por</label><input data-k="auditor" value="${esc(d.auditor)}"></div>
     <div class="f c4"><label>Acompanhado por</label><input data-k="acompanhante" value="${esc(d.acompanhante)}" placeholder="Nome de quem acompanhou"></div>
    </div></div>
+   ${blocoValidades()}
    <div id="iProg">${progInsp()}</div>
    ${m.temas.map((t, i) => `<div class="qtema">${i + 1} · ${esc(t[0])}</div>${t[1].map(([n, txt]) => cardQ(n, txt)).join('')}`).join('')}
    <div class="sec"><h2>Encerramento</h2><div class="in">
@@ -1016,6 +1038,7 @@ function renderInsp() {
   if (!pode) travaInsp();
   const volta = () => sairTela(inspLista);
   $('#iBack').onclick = volta; $('#iBack0').onclick = volta;
+  $('#iVal').onclick = async () => { if (SUJO && podeInsp()) { if (!(await salvaInsp())) return; toast('Inspeção salva como rascunho. Depois, volte em Inspeções para continuar.', 5000); } else SUJO = false; validades(); };
   if ($('#iSave')) $('#iSave').onclick = async () => { if (await salvaInsp()) toast(navigator.onLine ? 'Rascunho salvo ✔' : 'Salvo no aparelho ✔ Será enviado quando houver internet.', 4000); };
   $('#iRes').onclick = () => { if (pode && SUJO) salvaInsp().then(ok => ok && resultadoInsp()); else resultadoInsp(); };
   if ($('#iDel')) $('#iDel').onclick = async () => { if (!(await confirma('Excluir esta inspeção?', 'Excluir'))) return; await excluirRegistro(S.registros.find(x => x.id === INS.id)); SUJO = false; toast('Inspeção excluída'); inspLista(); };
@@ -1039,8 +1062,9 @@ async function salvaInsp(finalizar) {
       if (x.anexo && x.anexo.chave) resp[n].anexo = { chave: x.anexo.chave, mime: x.anexo.mime, nome: x.anexo.nome };
     }
     const dados = { modelo: d.modelo, data: d.data, auditor: d.auditor, acompanhante: d.acompanhante, comentarios: d.comentarios, status: finalizar ? 'Finalizada' : (d.status || 'Em andamento'), resp };
+    dados.docs = d.status === 'Finalizada' && !finalizar && Array.isArray(d.docs) ? d.docs : docsAtuais();   // datas dos documentos no dia da inspeção
     await salvarRegistro('inspecao', novo ? d.id : d.id, d.data, dados);
-    d.status = dados.status;
+    d.status = dados.status; d.docs = dados.docs;
     if (navigator.onLine) { busy(true, 'Enviando ao servidor…'); await esperarSync(); busy(false); }
   } finally { busy(false); }
   const s = S.registros.find(x => x.id === d.id);
@@ -1070,6 +1094,7 @@ function resultadoInsp() {
   const ncs = itensCL(m).filter(([n]) => (d.resp[n] || {}).r === 'NC');
   $('#view').innerHTML = `<div class="ttl"><button id="rBack0">← Perguntas</button><h2>Resultado da inspeção</h2></div>
    <p class="hint" style="margin-top:-6px">${esc(nomeEmp(empresa(S.empresaId)))} · ${fmtD(d.data)} · ${esc(m.nome)}</p>
+   ${blocoValidades()}
    ${c.sr ? `<div class="al a" style="cursor:default;width:100%">⏳ <span><b>${c.sr} pergunta(s) sem resposta.</b> Responda todas para finalizar.</span></div>` : ''}
    <div class="ires">
     <div class="ibox idon"><img src="${donutImg(c, 150)}" width="150" height="150" alt="${pctTxt(c.pct)} de conformidade">
@@ -1083,6 +1108,7 @@ function resultadoInsp() {
    <div class="formbar"><button id="rBack">Voltar às perguntas</button><div style="flex:1"></div><button id="rPrint">🖨 Imprimir</button>${pode ? '<button class="pri" id="rFim">Finalizar e gerar PDF</button>' : '<button class="pri" id="rPdf">📄 PDF</button>'}</div>`;
   $('#rBack').onclick = $('#rBack0').onclick = renderInsp;
   $('#rPrint').onclick = () => imprimir(montaInsp(INS));
+  $('#iVal').onclick = () => sairTela(validades);
   if ($('#rPdf')) $('#rPdf').onclick = () => pdfInsp(INS);
   if ($('#rFim')) $('#rFim').onclick = async () => {
     if (c.sr) return toast(`Faltam ${c.sr} pergunta(s) sem resposta.`, 4000);
@@ -1124,7 +1150,8 @@ function montaInsp(d) {
   .insp .iq{border-top:1px solid #e6ecea;page-break-inside:avoid}
   .insp .il{display:flex;align-items:center;gap:8px;padding:4px 0}.insp .in{width:18px;color:#78909c;font-weight:bold;font-size:8.5pt}.insp .it{flex:1}
   .insp .ich{font-size:7.5pt;font-weight:bold;border-radius:8px;padding:1px 7px;white-space:nowrap;background:#eceff1;color:#455a64}
-  .insp .ich.C{background:#dcf3e5;color:#0f6b36}.insp .ich.NC{background:#fde2e2;color:#a31515}
+  .insp .ich.C{background:#dcf3e5;color:#0f6b36}.insp .ich.NC{background:#fde2e2;color:#a31515}.insp .ich.AV{background:#fff1d6;color:#8a5a00}
+  .insp .ivt{width:100%;border-collapse:collapse;margin:4px 0 10px;font-size:8.5pt;page-break-inside:avoid}.insp .ivt th{text-align:left;font-size:7pt;letter-spacing:.06em;text-transform:uppercase;color:#5d6b66;padding:4px 6px;border-bottom:1px solid #cfdad4}.insp .ivt td{padding:4px 6px;border-bottom:1px solid #eef2f1}
   .insp .inc{display:flex;gap:10px;margin:0 0 6px 26px;border:1px solid #f3cdcd;border-left:3px solid #c62828;background:#fffafa;border-radius:0 8px 8px 0;padding:7px 9px;font-size:8.5pt}
   .insp .inc img{width:120px;height:90px;object-fit:cover;border-radius:5px;flex:none}
   .insp .incl2{font-size:7pt;font-weight:bold;letter-spacing:.06em;text-transform:uppercase;color:#a31515}
@@ -1139,6 +1166,7 @@ function montaInsp(d) {
    <div><small>Data da inspeção</small><b>${fmtD(d.data)}</b></div><div><small>Inspecionado por</small><b>${esc(d.auditor) || '—'}</b></div><div><small>Acompanhado por</small><b>${esc(d.acompanhante) || '—'}</b></div></div>
   <div class="ichart"><div class="idn"><div class="ilbl">Índice de conformidade</div><img src="${donutImg(c, 130)}"><p><b style="color:#007f68">${c.c}</b> C · <b style="color:#c62828">${c.nc}</b> NC · <b>${c.na}</b> N/A</p></div>
    <div style="flex:1"><div class="ilbl">Conformidade por tema</div>${barras(c)}</div></div>
+  ${(() => { const ds = docsInsp(d); return ds.length ? `<h2>Validade dos documentos</h2><table class="ivt"><tr><th>Documento</th><th>Emissão</th><th>Vencimento</th><th>Situação</th></tr>${ds.map(x => `<tr><td><b>${esc(x.nome)}</b></td><td>${fmtD(x.emissao) || '—'}</td><td>${x.venc ? fmtD(x.venc) : 'Indeterminada'}</td><td><span class="ich ${x.st === 'vencido' ? 'NC' : x.st === 'avencer' ? 'AV' : x.st === 'indet' ? '' : 'C'}">${txtDoc(x)}</span></td></tr>`).join('')}</table>` : ''; })()}
   <h2>Check list</h2>${itens}
   ${d.comentarios ? `<div class="icom"><div class="ilbl">Comentários finais</div>${esc(d.comentarios).replace(/\n/g, '<br>')}</div>` : ''}
   ${outras.length ? `<h2 style="margin-top:14px">Outros registros</h2><div class="ifot">${outras.map(([n, t, a]) => `<div>${a.mime === 'application/pdf' ? `<div class="iarq" style="height:95px;display:flex;align-items:center;justify-content:center;background:#f3f6f5;border-radius:6px">📄 ${esc(a.nome)}</div>` : `<img src="${a.src}">`}<b style="color:#20352e">Item ${String(n).padStart(2, '0')}</b> · ${esc(t.length > 50 ? t.slice(0, 48) + '…' : t)}</div>`).join('')}</div>` : ''}
