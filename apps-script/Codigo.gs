@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 3;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 4;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 90;              // sessão longa: permite abrir o app offline
 
@@ -45,7 +45,7 @@ const PERM = {
   'Técnico': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: 'atribuidas' },
   'Secretária': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: true }
 };
-const MODULOS = ['rio', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda'];
+const MODULOS = ['rio', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao'];
 
 /* ===================== INSTALAÇÃO ===================== */
 function instalar() {
@@ -349,6 +349,7 @@ function salvarRegistro_(u, o, todos) {
   r.atualizado = agora_(); r.atualizadoPor = u.login;
   if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
   if (o.modulo === 'rio') { try { organizarMidiasRio_(r, o.dados); } catch (e) { } }   // organização do Drive nunca impede salvar
+  if (o.modulo === 'inspecao') { try { organizarMidiasInsp_(r, o.dados); } catch (e) { } }
   return { obj: regPub_(r) };
 }
 
@@ -413,6 +414,26 @@ function organizarMidiasRio_(r, d, empresas, mapa) {
     } catch (err) { }
   });
 }
+/* Anexos de uma inspeção: Fotos e assinaturas / EMPRESA (cód.) / Inspeção 2026-12-15 (id)
+   e renomeia: "Inspeção 2026-12-15 - Item 02.jpg" */
+function organizarMidiasInsp_(r, d, empresas, mapa) {
+  const itens = [];
+  Object.keys((d && d.resp) || {}).forEach(n => { const a = d.resp[n].anexo; if (a && a.chave) itens.push([a.chave, 'Item ' + String(n).padStart(2, '0')]); });
+  if (!itens.length) return;
+  empresas = empresas || rows_('Empresas');
+  if (!mapa) { mapa = {}; rows_('Midias').forEach(x => mapa[x.chave] = x); }
+  const e = empresas.find(x => x.id === r.empresa) || {};
+  const ident = 'Inspeção ' + String(d.data || '').slice(0, 10);
+  const pasta = subPasta_(subPasta_(pastaMidias_(), limpaNome_((e.fantasia || e.razao || 'Sem empresa') + (e.codigo ? ' (cód. ' + e.codigo + ')' : ''))), ident + ' (' + String(r.id).slice(-4) + ')');
+  itens.forEach(([k, rot]) => {
+    const m = mapa[k]; if (!m) return;
+    try {
+      const arq = DriveApp.getFileById(m.arquivo), nome = ident + ' - ' + rot + (EXT_[m.mime] || '');
+      if (arq.getName() !== nome) arq.setName(nome);
+      moverPara_(arq, pasta);
+    } catch (err) { }
+  });
+}
 /* Rode uma vez pelo editor para organizar tudo o que já existe no Drive */
 function organizarDrive() {
   const raiz = pastaRaiz_();
@@ -424,18 +445,21 @@ function organizarDrive() {
   const empresas = rows_('Empresas'), mapa = {}; rows_('Midias').forEach(x => mapa[x.chave] = x);
   let n = 0;
   rows_('Registros').forEach(r => {
-    if (r.modulo !== 'rio' || r.excluido === 'Sim') return;
+    if (r.excluido === 'Sim') return;
+    if (r.modulo === 'inspecao') { try { organizarMidiasInsp_(r, JSON.parse(r.json || '{}'), empresas, mapa); n++; } catch (e) { } return; }
+    if (r.modulo !== 'rio') return;
     try { organizarMidiasRio_(r, JSON.parse(r.json || '{}'), empresas, mapa); n++; } catch (e) { }
   });
   Logger.log('Drive organizado: ' + n + ' RIO(s). Pasta: ' + raiz.getUrl());
 }
+const EXT_ = { 'image/png': '.png', 'image/jpeg': '.jpg', 'application/pdf': '.pdf' };
 function salvarMidia_(u, op) {
   const chave = String(op.chave || ''), b64 = String(op.b64 || ''), mime = String(op.mime || '');
   if (!/^[\w-]{8,80}$/.test(chave)) throw Error('Foto com identificador inválido.');
-  if (['image/jpeg', 'image/png'].indexOf(mime) < 0) throw Error('Tipo de imagem não aceito.');
-  if (b64.length > 700000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) throw Error('Imagem inválida ou muito grande.');
+  if (['image/jpeg', 'image/png', 'application/pdf'].indexOf(mime) < 0) throw Error('Tipo de arquivo não aceito.');
+  if (b64.length > 700000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) throw Error('Arquivo inválido ou muito grande.');
   if (rows_('Midias').some(x => x.chave === chave)) return {};          // já recebida (reenvio)
-  const blob = Utilities.newBlob(Utilities.base64Decode(b64), mime, chave + (mime === 'image/png' ? '.png' : '.jpg'));
+  const blob = Utilities.newBlob(Utilities.base64Decode(b64), mime, chave + EXT_[mime]);
   const arq = pastaMidias_().createFile(blob);
   append_('Midias', { chave: chave, arquivo: arq.getId(), registro: String(op.registro || ''), mime: mime, criado: agora_(), criadoPor: u.login });
   return {};

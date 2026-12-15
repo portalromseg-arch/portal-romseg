@@ -91,3 +91,16 @@ As regras ficam em `PERM`, no início do `Codigo.gs`.
 - [x] Controle de validades – prazos por documento (Administração › Documentos e prazos), alerta 30 dias antes
 - [x] Mural de avisos e cronograma semanal das técnicas
 - [ ] Treinamentos
+
+## Inspeções (check lists)
+
+Módulo **Inspeções (check lists)** dentro de cada empresa. O primeiro modelo é o *Check list de acompanhamento de SST em postos de combustíveis* (24 itens, em 6 temas).
+
+- Cada pergunta: **Conforme / Não conforme / N/A**. Não conforme exige a descrição da NC.
+- 1 anexo por pergunta: foto (reduzida automaticamente) ou PDF de até 500 KB.
+- Funciona sem internet; anexos vão para o Drive em `Fotos e assinaturas / EMPRESA (cód.) / Inspeção AAAA-MM-DD`.
+- **Resultado**: índice de conformidade = conformes ÷ (conformes + não conformes); N/A não entra na conta. Gráfico geral e por tema.
+- **Finalizar e gerar PDF**: exige todas as perguntas respondidas. O relatório traz o gráfico e, logo abaixo de cada item não conforme, a descrição da NC com a foto.
+- Novos modelos de check list: copiar o bloco `posto` em `CHECKLISTS` (app.js).
+
+Requer o Código.gs versão 4 (aceita anexos em PDF e o módulo `inspecao`).

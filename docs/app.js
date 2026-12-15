@@ -3,8 +3,8 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.4.14';
-const VERSAO_SERVIDOR = 3;   // versão do Codigo.gs que este app espera
+const VERSAO_APP = '0.5.0';
+const VERSAO_SERVIDOR = 4;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -331,6 +331,7 @@ async function escolher(id, semAbrir) {
 const MODS = [
   { id: 'rio', ic: '⚠', nome: 'Investigação de acidentes (RIO)', desc: 'Acidentes, incidentes e desvios críticos', ok: true },
   { id: 'cipa', ic: '👥', nome: 'Processo da CIPA', desc: 'Eleição, gestão, reuniões e atas' },
+  { id: 'inspecao', ic: '📋', nome: 'Inspeções (check lists)', desc: 'Check list de posto de combustíveis, com gráfico e PDF', ok: true },
   { id: 'auditoria', ic: '🔎', nome: 'Auditorias', desc: 'Requisitos, evidências e não conformidades' },
   { id: 'validade', ic: '📅', nome: 'Controle de validades', desc: 'PGR, PCMSO, laudos, AVCB, brigada', ok: true },
   { id: 'plano', ic: '📌', nome: 'Plano de ação integrado', desc: 'Todas as ações da empresa', ok: true },
@@ -368,14 +369,14 @@ function home() {
   if ($('#bCfgV')) $('#bCfgV').onclick = () => contratoForm(e);
   $$('#qVis [data-v]').forEach(b => b.onclick = () => abrirVisita(S.registros.find(r => r.id === b.dataset.v)));
   if ($('#lPend')) $('#lPend').onclick = ev => { ev.preventDefault(); telaSync(); };
-  const M = { plano: plano, rio: rioLista, validade: validades };
+  const M = { plano: plano, rio: rioLista, validade: validades, inspecao: inspLista };
   $$('[data-m]').forEach(b => b.onclick = () => M[b.dataset.m] ? M[b.dataset.m]() : toast('Este módulo ainda está em construção.'));
   window.scrollTo(0, 0);
 }
 function topo(t) { return `<div class="ttl"><button id="bVolta">← Voltar</button><h2>${esc(t)}</h2></div>`; }
 async function sairTela(fn) { if (SUJO && !(await confirma('Há alterações não salvas. Sair mesmo assim?', 'Sair'))) return; SUJO = false; fn(); }
 function ligaVolta(fn) { const b = $('#bVolta'); if (b) b.onclick = () => sairTela(fn || home); }
-function tituloReg(r) { if (!r) return ''; const d = r.dados || {}; return r.modulo === 'agenda' ? 'Cronograma – ' + fmtD(d.data) + ' – ' + ondeVisita(d) : r.modulo === 'validade' ? 'Validade – ' + (d.doc || '') : r.modulo === 'rio' ? 'RIO ' + numStr(d) + ' – ' + (d.tipoOcorr || '') + (d.local ? ' – ' + d.local : '') : d.acao || d.titulo || d.descricao || r.modulo; }
+function tituloReg(r) { if (!r) return ''; const d = r.dados || {}; return r.modulo === 'agenda' ? 'Cronograma – ' + fmtD(d.data) + ' – ' + ondeVisita(d) : r.modulo === 'validade' ? 'Validade – ' + (d.doc || '') : r.modulo === 'inspecao' ? 'Inspeção – ' + fmtD(d.data) + ' – ' + ((CHECKLISTS[d.modelo] || {}).nome || '') : r.modulo === 'rio' ? 'RIO ' + numStr(d) + ' – ' + (d.tipoOcorr || '') + (d.local ? ' – ' + d.local : '') : d.acao || d.titulo || d.descricao || r.modulo; }
 
 /* ===================== PLANO DE AÇÃO INTEGRADO ===================== */
 const ST_PLANO = ['Aberta', 'Em andamento', 'Concluída'];
@@ -846,6 +847,317 @@ function cfgRio() {
     $('#cC').onclick = () => fim();
     $('#cS').onclick = async () => { try { S.cfg = await call('Salvando…', 'salvarConfig', S.token, { rio_doc: $('#cD').value.trim(), rio_rev: $('#cR').value.trim() }); await kv.set('cfg', S.cfg); fim(); toast('Configuração salva ✔'); } catch (e) { } };
   });
+}
+
+/* ===================== INSPEÇÕES (CHECK LISTS) ===================== */
+/* Cada modelo de check list fica aqui. Para criar outro, copie o bloco "posto" com um novo nome.
+   O número de cada item é fixo: as respostas ficam guardadas por número. */
+const CHECKLISTS = {
+  posto: {
+    nome: 'Posto de combustíveis', titulo: 'Check list de acompanhamento de SST em postos de combustíveis',
+    temas: [
+      ['Documentação e treinamentos', [
+        [1, 'ASO (riscos ocupacionais, validade e assinatura).'],
+        [2, 'Certificados e listas de treinamentos (NR 20, Benzeno, NR 6, Procedimentos Operacionais, NR 35 e Brigada de Incêndio com CCR 005/19 e Anexo J).'],
+        [3, 'Mapa de risco.'],
+        [4, 'Certificado ROMSEG de implantação da NR 20.'],
+        [5, 'Comprovar a disponibilização aos colaboradores das FDS dos produtos comercializados pela empresa.']]],
+      ['Uniformes e EPI', [
+        [6, 'Uniformes com faixas refletivas.'],
+        [7, 'Identificação do colaborador apto para trabalho em altura (NR 35).'],
+        [8, 'EPI ilha – luvas, botas e creme de proteção.'],
+        [9, 'EPI coleta/descarregamento – luvas, botas, máscara, capacete, cinto de segurança e avental.']]],
+      ['Conforto e higiene', [
+        [10, 'Assentos para descanso e sinalização.'],
+        [11, 'Fornecimento de papel toalha.'],
+        [21, 'Banheiros com sabonete líquido, lixeira com tampa e papel toalha.'],
+        [22, 'Vestiários e armários.'],
+        [23, 'Área de descanso, refeição.']]],
+      ['Benzeno e resíduos', [
+        [12, 'Descarte de resíduos contaminados, recipiente identificado na cor laranja.'],
+        [13, 'Ausência de flanelas para uso de limpeza em componentes contendo benzeno.'],
+        [20, 'Existência de rodilhas em cada um dos bicos de abastecimento contendo benzeno.']]],
+      ['Sinalização e tráfego', [
+        [14, 'Redutor de velocidade.'],
+        [15, 'Placa de sinalização de 10 km/h.'],
+        [16, 'Placas fotoluminescentes – todas as faces ou ângulos.'],
+        [17, 'Placas Proibido Fumar – todas as faces ou ângulos.'],
+        [18, 'Placas de sinalização Benzeno.'],
+        [19, 'Placas de sinalização Desarme automático.']]],
+      ['Combate a incêndio', [
+        [24, 'Controle de inspeção de extintores.']]]
+    ]
+  }
+};
+const RESP_CL = { C: ['Conforme', 's-ok'], NC: ['Não conforme', 's-nc'], NA: ['N/A', 's-na'] };
+const itensCL = m => m.temas.flatMap(t => t[1]);
+const modeloCL = d => CHECKLISTS[d.modelo] || CHECKLISTS.posto;
+/* Conformidade = conformes ÷ (conformes + não conformes). "Não se aplica" não entra na conta. */
+function calcInsp(d) {
+  const res = d.resp || {};
+  const conta = its => { const o = { c: 0, nc: 0, na: 0, sr: 0 }; its.forEach(([n]) => { const r = (res[n] || {}).r; r === 'C' ? o.c++ : r === 'NC' ? o.nc++ : r === 'NA' ? o.na++ : o.sr++; }); o.pct = o.c + o.nc ? o.c / (o.c + o.nc) * 100 : null; return o; };
+  const m = modeloCL(d);
+  return Object.assign(conta(itensCL(m)), { temas: m.temas.map(t => Object.assign({ nome: t[0] }, conta(t[1]))) });
+}
+const pctTxt = p => p == null ? '—' : (Math.round(p * 10) / 10).toLocaleString('pt-BR') + '%';
+const corPct = p => p == null ? '#b0bec5' : p >= 90 ? '#007f68' : p >= 70 ? '#e0a100' : '#c62828';
+const nivelPct = p => p == null ? '' : p >= 90 ? 'Bom · 90% ou mais' : p >= 70 ? 'Regular · 70% a 89%' : 'Crítico · abaixo de 70%';
+let INS = null;
+
+function inspLista() {
+  VIEW = inspLista; SUJO = false; INS = null;
+  const regs = regsEmp('inspecao').sort((a, b) => (b.dados.data || '').localeCompare(a.dados.data || '') || (b.criado || '').localeCompare(a.criado || ''));
+  const fin = regs.filter(r => r.dados.status === 'Finalizada'), pcts = fin.map(r => calcInsp(r.dados).pct).filter(p => p != null);
+  const media = pcts.length ? pcts.reduce((a, b) => a + b, 0) / pcts.length : null;
+  $('#view').innerHTML = topo('Inspeções – check lists') + `
+   <div class="cards">
+    <div class="card"><b>${regs.length}</b><span>Inspeções</span></div>
+    <div class="card"><b>${fin.length}</b><span>Finalizadas</span></div>
+    <div class="card ${regs.length - fin.length ? 'alert' : ''}"><b>${regs.length - fin.length}</b><span>Em andamento</span></div>
+    <div class="card"><b style="color:${corPct(media)}">${pctTxt(media)}</b><span>Conformidade média</span></div>
+   </div>
+   <div class="toolbar"><div style="flex:1"></div>${perm().lancar ? '<button class="pri" id="bNova">+ Nova inspeção</button>' : ''}</div>
+   ${regs.length ? `<div style="overflow:auto"><table class="list"><thead><tr><th>Data</th><th>Check list</th><th class="hide-m">Inspecionado por</th><th>Conformidade</th><th>Situação</th><th>PDF</th></tr></thead><tbody>
+    ${regs.map(r => { const d = r.dados, c = calcInsp(d);
+      return `<tr class="cl" data-id="${esc(r.id)}"><td style="white-space:nowrap">${fmtD(d.data)}${r._pendente ? ' <span class="tag s-na" title="Ainda não enviada ao servidor">⏳</span>' : ''}</td><td>${esc(modeloCL(d).nome)}</td>
+      <td class="hide-m">${esc(d.auditor) || '—'}</td><td><b style="color:${corPct(c.pct)}">${pctTxt(c.pct)}</b>${c.nc ? ` <span class="hint">· ${c.nc} NC</span>` : ''}</td>
+      <td><span class="tag ${d.status === 'Finalizada' ? 's-ok' : 's-ab'}">${d.status === 'Finalizada' ? 'Finalizada' : 'Em andamento'}</span></td>
+      <td><button class="sm" data-pdf="${esc(r.id)}" title="Baixar PDF">📄</button></td></tr>`; }).join('')}
+   </tbody></table></div>` : '<div class="empty">Nenhuma inspeção registrada para esta empresa.</div>'}`;
+  ligaVolta();
+  if ($('#bNova')) $('#bNova').onclick = novaInsp;
+  $$('tr[data-id]').forEach(tr => tr.onclick = () => inspForm(tr.dataset.id));
+  $$('[data-pdf]').forEach(b => b.onclick = async e => { e.stopPropagation(); pdfInsp(await carregaInsp(b.dataset.pdf)); });
+  window.scrollTo(0, 0);
+}
+function novaInsp() {
+  const ks = Object.keys(CHECKLISTS);
+  if (ks.length === 1) return inspForm(null, ks[0]);
+  dialogo(`<h3 style="margin-top:0">Nova inspeção</h3><div class="f"><label>Check list</label><select id="nM">${ks.map(k => `<option value="${k}">${esc(CHECKLISTS[k].nome)}</option>`).join('')}</select></div>
+   <div class="dlgbar"><button id="nC">Cancelar</button><button class="pri" id="nO">Começar</button></div>`, fim => {
+    $('#nC').onclick = () => fim(); $('#nO').onclick = () => { const m = $('#nM').value; fim(); inspForm(null, m); };
+  });
+}
+/* Abre a inspeção com os anexos carregados (do aparelho ou, se faltar, do Drive) */
+async function carregaInsp(id) {
+  const r = S.registros.find(x => x.id === id);
+  const d = JSON.parse(JSON.stringify(r.dados));
+  d.id = r.id; d.resp = d.resp || {};
+  d._reg = { criadoPor: r.criadoPor, criadoPorId: r.criadoPorId, atualizadoPor: r.atualizadoPor, pendente: r._pendente };
+  const ch = Object.values(d.resp).map(x => x.anexo && x.anexo.chave).filter(Boolean);
+  let m = {}; if (ch.length) { busy(true, 'Abrindo inspeção…'); try { m = await obterMidias(ch); } finally { busy(false); } }
+  Object.values(d.resp).forEach(x => { if (x.anexo) x.anexo.src = m[x.anexo.chave] || null; });
+  return d;
+}
+async function inspForm(id, modelo) {
+  VIEW = null;
+  INS = id ? await carregaInsp(id) : { id: '', modelo: modelo || 'posto', data: hoje(), auditor: S.user.nome || S.user.login, acompanhante: '', comentarios: '', status: 'Em andamento', resp: {} };
+  SUJO = false; renderInsp();
+}
+const podeInsp = () => !INS.id || podeEditar({ criadoPor: (INS._reg || {}).criadoPor, criadoPorId: (INS._reg || {}).criadoPorId });
+
+function cardQ(n, txt) {
+  const x = INS.resp[n] || {}, r = x.r, a = x.anexo, nc = r === 'NC';
+  return `<div class="qcard ${nc ? 'nc' : r ? 'ok' : ''}" data-q="${n}">
+   <div class="qt"><b>${n}.</b> ${esc(txt)}</div>
+   <div class="qb">${Object.keys(RESP_CL).map(k => `<button type="button" class="${r === k ? 'on ' + k : ''}" data-r="${k}">${k === 'NA' ? 'N/A' : RESP_CL[k][0]}</button>`).join('')}</div>
+   ${nc ? `<label class="qlbl">Descrição da não conformidade *</label><textarea data-nc="${n}" rows="2" placeholder="O que foi encontrado?">${esc(x.nc)}</textarea>` : ''}
+   ${a ? `<div class="qan">${a.mime === 'application/pdf' ? '<span class="qpdf">PDF</span>' : a.src ? `<img src="${a.src}" alt="Anexo do item ${n}">` : '<span class="qpdf">foto</span>'}
+      <div><div>${esc(a.nome || (a.mime === 'application/pdf' ? 'arquivo.pdf' : 'foto.jpg'))}</div><button type="button" class="lnk dan" data-rm="${n}">Remover</button></div></div>`
+    : `<label class="qadd">📎 Anexar foto ou arquivo<input type="file" accept="image/*,application/pdf" data-up="${n}" hidden></label>`}
+  </div>`;
+}
+function progInsp() {
+  const c = calcInsp(INS), tot = c.c + c.nc + c.na + c.sr, resp = tot - c.sr;
+  return `<div class="qprog"><div style="display:flex;justify-content:space-between"><span>Progresso</span><b>${resp} de ${tot} respondidas</b></div>
+   <div class="qbar"><i style="width:${tot ? resp / tot * 100 : 0}%"></i></div>
+   <div class="qchips"><span class="tag s-ok">${c.c} conformes</span><span class="tag s-nc">${c.nc} não conformes</span><span class="tag s-na">${c.na} N/A</span></div></div>`;
+}
+function renderInsp() {
+  const d = INS, m = modeloCL(d), reg = d._reg || {}, pode = podeInsp();
+  $('#view').innerHTML = `<div id="insF"><div class="ttl"><button id="iBack0">← Voltar</button><h2>Inspeção – ${esc(m.nome)}</h2>
+   ${reg.criadoPor ? `<div class="hint">Criada por ${esc(reg.criadoPor)}${reg.atualizadoPor ? ' · última alteração: ' + esc(reg.atualizadoPor) : ''}${reg.pendente ? ' · <b>aguardando envio</b>' : ''}</div>` : ''}</div>
+   <div class="sec"><h2>${esc(nomeEmp(empresa(S.empresaId)))}</h2><div class="in">
+    <div class="f c4"><label>Data da inspeção</label><input type="date" data-k="data" value="${esc(d.data)}"></div>
+    <div class="f c4"><label>Inspecionado por</label><input data-k="auditor" value="${esc(d.auditor)}"></div>
+    <div class="f c4"><label>Acompanhado por</label><input data-k="acompanhante" value="${esc(d.acompanhante)}" placeholder="Nome de quem acompanhou"></div>
+   </div></div>
+   <div id="iProg">${progInsp()}</div>
+   ${m.temas.map((t, i) => `<div class="qtema">${i + 1} · ${esc(t[0])}</div>${t[1].map(([n, txt]) => cardQ(n, txt)).join('')}`).join('')}
+   <div class="sec"><h2>Encerramento</h2><div class="in">
+    <div class="f c12"><label>Comentários finais</label><textarea data-k="comentarios" rows="4">${esc(d.comentarios)}</textarea></div>
+   </div></div>
+   <div class="formbar">${d.id && perm().excluir ? '<button class="dan" id="iDel">Excluir</button>' : ''}<div style="flex:1"></div><button id="iBack">Voltar</button>${pode ? '<button id="iSave">Salvar rascunho</button>' : ''}<button class="pri" id="iRes">Ver resultado</button></div></div>`;
+  const v = $('#insF');
+  $$('[data-k]').forEach(el => el.oninput = () => { INS[el.dataset.k] = el.value; SUJO = true; });
+  const troca = n => { const it = itensCL(m).find(x => x[0] === n); const c = v.querySelector(`[data-q="${n}"]`); c.outerHTML = cardQ(n, it[1]); $('#iProg').innerHTML = progInsp(); if (!pode) travaInsp(); };
+  v.onclick = e => {
+    const b = e.target.closest('[data-r],[data-rm]'); if (!b || !pode) return;
+    const n = +b.closest('[data-q]').dataset.q, x = INS.resp[n] = INS.resp[n] || {};
+    if (b.dataset.r) { x.r = x.r === b.dataset.r ? '' : b.dataset.r; if (x.r === 'NC') setTimeout(() => { const t = v.querySelector(`[data-nc="${n}"]`); if (t) t.focus(); }, 30); }
+    else delete x.anexo;
+    SUJO = true; troca(n);
+  };
+  v.oninput = e => { const t = e.target; if (t.dataset.nc) { INS.resp[+t.dataset.nc].nc = t.value; SUJO = true; } };
+  v.onchange = async e => {
+    const t = e.target; if (!t.dataset.up) return;
+    const n = +t.dataset.up, f = t.files[0]; t.value = ''; if (!f) return;
+    busy(true, 'Preparando anexo…');
+    try {
+      let an;
+      if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) {
+        if (f.size > 500000) throw Error('O PDF deve ter até 500 KB. Para arquivos maiores, tire uma foto da página principal.');
+        const b64 = await new Promise((ok, no) => { const rd = new FileReader(); rd.onload = () => ok(String(rd.result).split(',')[1]); rd.onerror = () => no(Error('Não foi possível ler o arquivo.')); rd.readAsDataURL(f); });
+        an = { chave: '', mime: 'application/pdf', nome: f.name.slice(0, 80), src: 'data:application/pdf;base64,' + b64 };
+      } else an = { chave: '', mime: 'image/jpeg', nome: (f.name || 'foto').replace(/\.\w+$/, '').slice(0, 70) + '.jpg', src: 'data:image/jpeg;base64,' + await prepararFoto(f) };
+      (INS.resp[n] = INS.resp[n] || {}).anexo = an; SUJO = true; troca(n);
+    } catch (x) { toast(x.message, 5000); } finally { busy(false); }
+  };
+  if (!pode) travaInsp();
+  const volta = () => sairTela(inspLista);
+  $('#iBack').onclick = volta; $('#iBack0').onclick = volta;
+  if ($('#iSave')) $('#iSave').onclick = async () => { if (await salvaInsp()) toast(navigator.onLine ? 'Rascunho salvo ✔' : 'Salvo no aparelho ✔ Será enviado quando houver internet.', 4000); };
+  $('#iRes').onclick = () => { if (pode && SUJO) salvaInsp().then(ok => ok && resultadoInsp()); else resultadoInsp(); };
+  if ($('#iDel')) $('#iDel').onclick = async () => { if (!(await confirma('Excluir esta inspeção?', 'Excluir'))) return; await excluirRegistro(S.registros.find(x => x.id === INS.id)); SUJO = false; toast('Inspeção excluída'); inspLista(); };
+  window.scrollTo(0, 0);
+}
+function travaInsp() { $$('#view input,#view textarea,#view .qb button').forEach(x => x.disabled = true); $$('#view .qadd,#view [data-rm]').forEach(x => x.style.display = 'none'); }
+
+/* Salva no aparelho e envia (anexos novos entram na fila do Drive) */
+async function salvaInsp(finalizar) {
+  const d = INS;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data || '')) return toast('Informe a data da inspeção.'), false;
+  const novo = !d.id; d.id = d.id || uid();
+  busy(true, 'Salvando…');
+  try {
+    const resp = {};
+    for (const [n, x] of Object.entries(d.resp)) {
+      if (x.anexo && !x.anexo.chave && x.anexo.src) x.anexo.chave = await guardarMidia(x.anexo.src.split(',')[1], x.anexo.mime, d.id);
+      if (!x.r && !x.anexo) continue;
+      resp[n] = { r: x.r || '' };
+      if (x.r === 'NC' && x.nc) resp[n].nc = x.nc;
+      if (x.anexo && x.anexo.chave) resp[n].anexo = { chave: x.anexo.chave, mime: x.anexo.mime, nome: x.anexo.nome };
+    }
+    const dados = { modelo: d.modelo, data: d.data, auditor: d.auditor, acompanhante: d.acompanhante, comentarios: d.comentarios, status: finalizar ? 'Finalizada' : (d.status || 'Em andamento'), resp };
+    await salvarRegistro('inspecao', novo ? d.id : d.id, d.data, dados);
+    d.status = dados.status;
+    if (navigator.onLine) { busy(true, 'Enviando ao servidor…'); await esperarSync(); busy(false); }
+  } finally { busy(false); }
+  const s = S.registros.find(x => x.id === d.id);
+  if (s) d._reg = { criadoPor: s.criadoPor, criadoPorId: s.criadoPorId, atualizadoPor: s.atualizadoPor, pendente: s._pendente };
+  SUJO = false; return true;
+}
+
+/* ---------- gráfico (desenhado em imagem: sai igual na tela, na impressão e no PDF) ---------- */
+function donutImg(c, px) {
+  const cv = document.createElement('canvas'), s = px * 2; cv.width = cv.height = s;
+  const g = cv.getContext('2d'), r = s * .4, lw = s * .11, cx = s / 2;
+  g.lineWidth = lw; g.lineCap = 'butt';
+  const tot = c.c + c.nc;
+  g.strokeStyle = tot ? '#f6caca' : '#e3e9e6'; g.beginPath(); g.arc(cx, cx, r, 0, Math.PI * 2); g.stroke();
+  if (c.c) { g.strokeStyle = '#007f68'; g.beginPath(); g.arc(cx, cx, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * c.c / tot); g.stroke(); }
+  if (c.nc && c.c) { g.strokeStyle = '#c62828'; g.beginPath(); g.arc(cx, cx, r, -Math.PI / 2 + Math.PI * 2 * c.c / tot, Math.PI * 1.5); g.stroke(); }
+  else if (c.nc) { g.strokeStyle = '#c62828'; g.beginPath(); g.arc(cx, cx, r, 0, Math.PI * 2); g.stroke(); }
+  g.fillStyle = '#20352e'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = `800 ${s * .17}px Arial, sans-serif`; g.fillText(pctTxt(c.pct), cx, cx - s * .03);
+  g.fillStyle = '#5d6b66'; g.font = `${s * .065}px Arial, sans-serif`; g.fillText('conformidade', cx, cx + s * .1);
+  return cv.toDataURL('image/png');
+}
+const barras = c => c.temas.map(t => `<div class="ibar"><div><span>${esc(t.nome)}</span><b>${pctTxt(t.pct)}</b></div><p><i style="width:${t.pct == null ? 0 : t.pct}%;background:${corPct(t.pct)}"></i></p></div>`).join('');
+
+function resultadoInsp() {
+  const d = INS, m = modeloCL(d), c = calcInsp(d), pode = podeInsp();
+  const ncs = itensCL(m).filter(([n]) => (d.resp[n] || {}).r === 'NC');
+  $('#view').innerHTML = `<div class="ttl"><button id="rBack0">← Perguntas</button><h2>Resultado da inspeção</h2></div>
+   <p class="hint" style="margin-top:-6px">${esc(nomeEmp(empresa(S.empresaId)))} · ${fmtD(d.data)} · ${esc(m.nome)}</p>
+   ${c.sr ? `<div class="al a" style="cursor:default;width:100%">⏳ <span><b>${c.sr} pergunta(s) sem resposta.</b> Responda todas para finalizar.</span></div>` : ''}
+   <div class="ires">
+    <div class="ibox idon"><img src="${donutImg(c, 150)}" width="150" height="150" alt="${pctTxt(c.pct)} de conformidade">
+     <div><div><i style="background:#007f68"></i><b>${c.c}</b> conformes</div><div><i style="background:#c62828"></i><b>${c.nc}</b> não conformes</div><div><i style="background:#b0bec5"></i><b>${c.na}</b> não se aplica</div>
+     ${c.pct != null ? `<span class="tag" style="background:${corPct(c.pct)}1f;color:${corPct(c.pct)};margin-top:6px">${nivelPct(c.pct)}</span>` : ''}</div></div>
+    <div class="ibox"><div class="ilbl">Conformidade por tema</div>${barras(c)}</div>
+   </div>
+   <div class="ibox"><div class="ilbl" style="color:#a31515">Não conformidades · ${ncs.length}</div>
+    ${ncs.length ? ncs.map(([n, t]) => `<div class="incl"><span>${n}</span><div><b>${esc(t)}</b><div class="hint">${esc((d.resp[n] || {}).nc) || '<i>sem descrição</i>'}</div></div></div>`).join('') : '<p class="hint">Nenhuma não conformidade.</p>'}
+   </div>
+   <div class="formbar"><button id="rBack">Voltar às perguntas</button><div style="flex:1"></div><button id="rPrint">🖨 Imprimir</button>${pode ? '<button class="pri" id="rFim">Finalizar e gerar PDF</button>' : '<button class="pri" id="rPdf">📄 PDF</button>'}</div>`;
+  $('#rBack').onclick = $('#rBack0').onclick = renderInsp;
+  $('#rPrint').onclick = () => imprimir(montaInsp(INS));
+  if ($('#rPdf')) $('#rPdf').onclick = () => pdfInsp(INS);
+  if ($('#rFim')) $('#rFim').onclick = async () => {
+    if (c.sr) return toast(`Faltam ${c.sr} pergunta(s) sem resposta.`, 4000);
+    const sem = ncs.filter(([n]) => !String((d.resp[n] || {}).nc || '').trim());
+    if (sem.length) return toast('Descreva a não conformidade do(s) item(ns) ' + sem.map(x => x[0]).join(', ') + '.', 5000);
+    if (!(await salvaInsp(true))) return;
+    toast('Inspeção finalizada ✔'); await pdfInsp(INS); resultadoInsp();
+  };
+  window.scrollTo(0, 0);
+}
+
+/* ---------- relatório (impressão e PDF) ---------- */
+function montaInsp(d) {
+  const m = modeloCL(d), c = calcInsp(d), e = empresa(S.empresaId) || {};
+  const chip = r => r ? `<span class="ich ${r}">${RESP_CL[r][0] === 'N/A' ? 'Não se aplica' : RESP_CL[r][0]}</span>` : '<span class="ich">Sem resposta</span>';
+  const anexo = a => !a ? '' : a.mime === 'application/pdf' ? `<div class="iarq">📄 Arquivo anexo: ${esc(a.nome || 'arquivo.pdf')}</div>` : a.src ? `<img src="${a.src}">` : '';
+  const outras = [];
+  const itens = m.temas.map(t => `<div class="itema">${esc(t[0])}</div>` + t[1].map(([n, txt]) => {
+    const x = d.resp[n] || {};
+    if (x.r !== 'NC' && x.anexo && (x.anexo.src || x.anexo.mime === 'application/pdf')) outras.push([n, txt, x.anexo]);
+    return `<div class="iq"><div class="il"><span class="in">${String(n).padStart(2, '0')}</span><span class="it">${esc(txt)}</span>${chip(x.r)}</div>
+     ${x.r === 'NC' ? `<div class="inc">${x.anexo && x.anexo.src && x.anexo.mime !== 'application/pdf' ? `<img src="${x.anexo.src}">` : ''}<div><div class="incl2">Descrição da não conformidade</div><div>${esc(x.nc).replace(/\n/g, '<br>') || '—'}</div>${x.anexo && x.anexo.mime === 'application/pdf' ? anexo(x.anexo) : ''}</div></div>` : ''}</div>`;
+  }).join('')).join('');
+  return `<div class="insp"><style>
+  .insp{font-family:Arial,Helvetica,sans-serif;color:#20352e;background:#fff;font-size:9.5pt;line-height:1.4}
+  .insp *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .insp .ih{display:flex;align-items:center;gap:14px;padding-bottom:10px;border-bottom:2px solid #007f68}
+  .insp .ih img{height:52px}.insp .ih h1{margin:2px 0 0;font-size:15pt;line-height:1.2;color:#20352e}
+  .insp .ik{font-size:7.5pt;font-weight:bold;letter-spacing:.1em;text-transform:uppercase;color:#007f68}
+  .insp .igrid{display:flex;gap:8px;margin:12px 0}.insp .igrid>div{flex:1;background:#f3f6f5;border-radius:8px;padding:8px 10px}
+  .insp .igrid small{display:block;font-size:7pt;font-weight:bold;letter-spacing:.06em;text-transform:uppercase;color:#5d6b66}.insp .igrid b{font-size:9.5pt}
+  .insp .ichart{display:flex;gap:12px;margin-bottom:12px;page-break-inside:avoid}
+  .insp .ichart>div{border:1px solid #dbe4e0;border-radius:10px;padding:12px}
+  .insp .idn{width:34%;text-align:center}.insp .idn img{width:130px;height:130px}.insp .idn p{margin:4px 0 0;font-size:8.5pt;color:#5d6b66}
+  .insp .ilbl{font-size:7.5pt;font-weight:bold;letter-spacing:.08em;text-transform:uppercase;color:#5d6b66;margin-bottom:6px;text-align:left}
+  .insp .ibar{margin-bottom:6px}.insp .ibar>div{display:flex;justify-content:space-between;font-size:8.5pt}.insp .ibar p{margin:2px 0 0;height:6px;background:#eef2f1;border-radius:6px;overflow:hidden}.insp .ibar i{display:block;height:6px;border-radius:6px}
+  .insp h2{font-size:11pt;color:#245b43;margin:6px 0 2px}
+  .insp .itema{font-size:7.5pt;font-weight:bold;letter-spacing:.08em;text-transform:uppercase;color:#245b43;padding:8px 0 3px;page-break-after:avoid}
+  .insp .iq{border-top:1px solid #e6ecea;page-break-inside:avoid}
+  .insp .il{display:flex;align-items:center;gap:8px;padding:4px 0}.insp .in{width:18px;color:#78909c;font-weight:bold;font-size:8.5pt}.insp .it{flex:1}
+  .insp .ich{font-size:7.5pt;font-weight:bold;border-radius:8px;padding:1px 7px;white-space:nowrap;background:#eceff1;color:#455a64}
+  .insp .ich.C{background:#dcf3e5;color:#0f6b36}.insp .ich.NC{background:#fde2e2;color:#a31515}
+  .insp .inc{display:flex;gap:10px;margin:0 0 6px 26px;border:1px solid #f3cdcd;border-left:3px solid #c62828;background:#fffafa;border-radius:0 8px 8px 0;padding:7px 9px;font-size:8.5pt}
+  .insp .inc img{width:120px;height:90px;object-fit:cover;border-radius:5px;flex:none}
+  .insp .incl2{font-size:7pt;font-weight:bold;letter-spacing:.06em;text-transform:uppercase;color:#a31515}
+  .insp .iarq{margin-top:4px;color:#5d6b66;font-size:8pt}
+  .insp .icom{border-left:3px solid #007f68;background:#f3f6f5;border-radius:0 8px 8px 0;padding:9px 11px;margin-top:12px;page-break-inside:avoid}
+  .insp .ifot{display:flex;flex-wrap:wrap;gap:8px}.insp .ifot>div{width:23.5%;font-size:7.5pt;color:#5d6b66;page-break-inside:avoid}.insp .ifot img{width:100%;height:95px;object-fit:cover;border-radius:6px;display:block;margin-bottom:3px}
+  .insp .iass{display:flex;gap:30px;margin-top:34px;page-break-inside:avoid}.insp .iass>div{flex:1;border-top:1px solid #9aa8a3;padding-top:4px;font-size:8.5pt;color:#5d6b66}
+  .insp .irod{margin-top:14px;font-size:7.5pt;color:#90a4ae;text-align:right}
+  </style>
+  <div class="ih"><img src="img/logo.png"><div style="flex:1"><div class="ik">Romseg · Segurança e Saúde do Trabalho</div><h1>${esc(m.titulo)}</h1></div></div>
+  <div class="igrid"><div style="flex:2"><small>Empresa</small><b>${esc(e.razao || nomeEmp(e))}</b>${e.cnpj ? `<div style="font-size:8pt;color:#5d6b66">CNPJ ${esc(e.cnpj)}</div>` : ''}</div>
+   <div><small>Data da inspeção</small><b>${fmtD(d.data)}</b></div><div><small>Inspecionado por</small><b>${esc(d.auditor) || '—'}</b></div><div><small>Acompanhado por</small><b>${esc(d.acompanhante) || '—'}</b></div></div>
+  <div class="ichart"><div class="idn"><div class="ilbl">Índice de conformidade</div><img src="${donutImg(c, 130)}"><p><b style="color:#007f68">${c.c}</b> C · <b style="color:#c62828">${c.nc}</b> NC · <b>${c.na}</b> N/A</p></div>
+   <div style="flex:1"><div class="ilbl">Conformidade por tema</div>${barras(c)}</div></div>
+  <h2>Check list</h2>${itens}
+  ${d.comentarios ? `<div class="icom"><div class="ilbl">Comentários finais</div>${esc(d.comentarios).replace(/\n/g, '<br>')}</div>` : ''}
+  ${outras.length ? `<h2 style="margin-top:14px">Outros registros</h2><div class="ifot">${outras.map(([n, t, a]) => `<div>${a.mime === 'application/pdf' ? `<div class="iarq" style="height:95px;display:flex;align-items:center;justify-content:center;background:#f3f6f5;border-radius:6px">📄 ${esc(a.nome)}</div>` : `<img src="${a.src}">`}<b style="color:#20352e">Item ${String(n).padStart(2, '0')}</b> · ${esc(t.length > 50 ? t.slice(0, 48) + '…' : t)}</div>`).join('')}</div>` : ''}
+  <div class="iass"><div><b style="color:#20352e">${esc(d.auditor)}</b><br>Inspecionado por</div><div><b style="color:#20352e">${esc(d.acompanhante) || '&nbsp;'}</b><br>Acompanhado por</div></div>
+  <div class="irod">Portal ROMSEG · Gestão Integrada de SST</div></div>`;
+}
+async function pdfInsp(d) {
+  busy(true, 'Gerando PDF…'); const w = document.createElement('div');
+  try {
+    await libPdf();
+    w.style.cssText = 'position:fixed;left:-12000px;top:0;width:194mm;background:#fff'; w.innerHTML = montaInsp(d); document.body.appendChild(w);
+    await Promise.all([...w.querySelectorAll('img')].map(i => i.complete ? 1 : new Promise(z => { i.onload = i.onerror = z; })));
+    const e = empresa(S.empresaId) || {};
+    const nome = 'Inspecao_' + (d.data || hoje()) + '_' + String(nomeEmp(e)).replace(/[^\wÀ-ú]+/g, '_').slice(0, 30) + '.pdf';
+    await html2pdf().set({ margin: [10, 8, 10, 8], filename: nome, image: { type: 'jpeg', quality: 0.92 }, html2canvas: { scale: 2, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0 },
+      jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }, pagebreak: { mode: ['css'], avoid: ['.iq', '.ichart', '.icom', '.ifot>div', '.iass'] } }).from(w.firstChild).save();
+    toast('PDF baixado: ' + nome);
+  } catch (x) { toast(x.message || 'Erro ao gerar o PDF', 5000); }
+  finally { w.remove(); busy(false); }
 }
 
 /* ===================== CONTROLE DE VALIDADES ===================== */
@@ -1709,7 +2021,7 @@ async function telaSync() {
    <div class="toolbar"><button class="pri" id="bS">🔄 Sincronizar agora</button></div>
    ${fila.length ? `<div class="grp">Aguardando envio</div><table class="list"><tbody>${fila.map(f => {
       const r = f.tipo === 'registro' ? f.obj : S.registros.find(x => x.id === (f.tipo === 'midia' ? f.registro : f.id));
-      return `<tr><td>${esc(f.tipo === 'midia' ? (f.mime === 'image/png' ? 'Assinatura' : 'Foto') : f.tipo === 'excluir' ? 'Exclusão' : (MODS.find(m => m.id === (r || {}).modulo) || {}).nome || f.tipo)}<br><span class="hint">${esc(nomeEmp(empresa((r || {}).empresa)))} · ${new Date(f.quando).toLocaleString('pt-BR')}</span></td>
+      return `<tr><td>${esc(f.tipo === 'midia' ? (f.mime === 'image/png' ? 'Assinatura' : f.mime === 'application/pdf' ? 'Arquivo' : 'Foto') : f.tipo === 'excluir' ? 'Exclusão' : (MODS.find(m => m.id === (r || {}).modulo) || {}).nome || f.tipo)}<br><span class="hint">${esc(nomeEmp(empresa((r || {}).empresa)))} · ${new Date(f.quando).toLocaleString('pt-BR')}</span></td>
        <td>${esc(tituloReg(r))}${f.erro ? `<div class="late">${esc(f.erro)}</div>` : ''}</td><td>${f.erro ? `<button class="sm" data-re="${f.opId}">Tentar de novo</button> <button class="sm dan" data-dc="${f.opId}">Descartar</button>` : '⏳'}</td></tr>`; }).join('')}</tbody></table>` : ''}
    ${confl.length ? `<div class="grp">Conflitos de edição</div><p class="hint">Estes registros foram alterados por outra pessoa enquanto você editava. Ficou valendo a versão do servidor; sua versão está abaixo para você conferir e refazer o que for preciso.</p>
     <table class="list"><tbody>${confl.slice().reverse().map((c, i) => `<tr><td>${new Date(c.quando).toLocaleString('pt-BR')}<br><span class="hint">${esc(nomeEmp(empresa(c.empresa)))}</span></td><td><b>${esc(c.titulo)}</b><br><span class="hint">Alterado no servidor por ${esc(c.servidor.atualizadoPor)}</span><details><summary>Minha versão</summary><pre style="white-space:pre-wrap;font-size:12px">${esc(JSON.stringify(c.meu, null, 1))}</pre></details></td></tr>`).join('')}</tbody></table>
