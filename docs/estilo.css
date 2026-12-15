@@ -214,3 +214,7 @@ button.lnk{border:0;background:none;padding:2px 0;font-size:12px;font-weight:bol
 .vdocs>div{background:var(--bg);border-radius:8px;padding:8px 10px;font-size:12px;display:flex;flex-direction:column;gap:2px}
 .vdocs b{color:var(--ink);font-size:13px}.vdocs span{color:var(--mut)}.vdocs i{font-style:normal;align-self:flex-start;margin-top:3px}
 .ibox .al{margin-bottom:6px}
+.qvis>summary{display:flex;gap:18px;flex-wrap:wrap;align-items:center;padding:12px 14px;cursor:pointer;list-style:none}
+.qvis>summary::-webkit-details-marker{display:none}
+.qvis .qvmais{margin-left:auto;color:var(--g);font-weight:bold;font-size:13px}
+.qvis .qvmais::after{content:' ▾'}.qvis[open] .qvmais::after{content:' ▴'}.qvis[open] .qvmais{font-size:0}.qvis[open] .qvmais::after{font-size:13px;content:'Ocultar ▴'}

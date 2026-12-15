@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.5.1';
+const VERSAO_APP = '0.5.2';
 const VERSAO_SERVIDOR = 4;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -1670,17 +1670,19 @@ function quadroVisitas(e) {
     return `<tr ${x.r ? `class="cl" data-v="${esc(x.r.id)}"` : ''}><td style="white-space:nowrap">${fmtD(x.data)}</td><td>${d ? esc(d.turno) : ''}</td><td>${d ? esc(nomeUsr(d.tecnico).split(' ')[0]) : '<span class="hint">planilha</span>'}</td>
      <td>${d ? esc(((d.realizadas || []).length ? d.realizadas : ativPrev(d)).join(', ')) : ''}</td><td><span class="tag ${st === 'Realizada' ? 's-ok' : st === 'Prevista' ? 's-pe' : 's-nc'}">${esc(st)}</span>${d && d.justificativa ? `<br><span class="hint">${esc(d.justificativa)}</span>` : ''}</td></tr>`; };
   const ano = h.slice(0, 4), noAno = v.real.filter(x => x.data.startsWith(ano) && x.data <= h).length;
-  return `<div class="grp">Visitas</div><div class="sec" id="qVis"><div style="padding:12px 14px">
-   <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+  return `<div class="grp">Visitas</div><details class="sec qvis" id="qVis"><summary>
     <span><span class="hint">Periodicidade:</span> <b>${esc(e.periodicidade || '—')}</b></span>
+    <span><span class="hint">Última:</span> <b>${fmtD(s.ult) || '—'}</b></span><span><span class="hint">Próxima:</span> <b class="${s.st === 'atr' ? 'late' : ''}">${fmtD(s.prox) || '—'}</b></span>
+    <span class="qvmais">Ver detalhes</span></summary>
+   <div style="padding:0 14px 12px">
+   <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
     <span><span class="hint">Técnica:</span> <b>${esc(e.tecnicoResp ? nomeUsr(e.tecnicoResp) : '—')}</b></span>
-    <span><span class="hint">Última:</span> <b>${fmtD(s.ult) || '—'}</b></span><span><span class="hint">Próxima:</span> <b>${fmtD(s.prox) || '—'}</b></span>
     <span><span class="hint">Realizadas em ${ano}:</span> <b>${noAno}</b></span><span class="tag ${tags[s.st]}">${esc(s.txt)}</span>
-    <div style="flex:1"></div><button class="sm" id="bHistV">📄 Histórico completo</button>${isAdm() ? '<button class="sm" id="bCfgV">⚙ Periodicidade</button>' : ''}
+    <div style="flex:1"></div><button class="sm" id="bHistV">📄 Histórico completo</button>
    </div>
    ${prox.length || feitas.length ? `<div style="overflow:auto"><table class="list"><thead><tr><th>Data</th><th>Turno</th><th>Técnica</th><th>Atividades</th><th>Situação</th></tr></thead><tbody>
     ${prox.map(x => lin('Prevista', x)).join('')}${feitas.map(([st, x]) => lin(st, x)).join('')}</tbody></table></div>` : '<p class="hint">Sem visitas registradas.</p>'}
-  </div></div>`;
+  </div></details>`;
 }
 /* Relatório de visitas (histórico) das empresas filtradas, num período */
 function relatorioVisitas(emps, filtros) {
