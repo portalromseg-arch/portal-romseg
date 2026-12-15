@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.5.2';
+const VERSAO_APP = '0.5.3';
 const VERSAO_SERVIDOR = 4;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -851,7 +851,8 @@ function cfgRio() {
 
 /* ===================== INSPEÇÕES (CHECK LISTS) ===================== */
 /* Cada modelo de check list fica aqui. Para criar outro, copie o bloco "posto" com um novo nome.
-   O número de cada item é fixo: as respostas ficam guardadas por número. */
+   O primeiro número de cada item é o código interno (as respostas ficam guardadas por ele e não muda).
+   Na tela e no relatório os itens são numerados em sequência, na ordem em que aparecem aqui. */
 const CHECKLISTS = {
   posto: {
     nome: 'Posto de combustíveis', titulo: 'Check list de acompanhamento de SST em postos de combustíveis',
@@ -861,10 +862,10 @@ const CHECKLISTS = {
         [2, 'Certificados e listas de treinamentos (NR 20, Benzeno, NR 6, Procedimentos Operacionais, NR 35 e Brigada de Incêndio com CCR 005/19 e Anexo J).'],
         [3, 'Mapa de risco.'],
         [4, 'Certificado ROMSEG de implantação da NR 20.'],
-        [5, 'Comprovar a disponibilização aos colaboradores das FDS dos produtos comercializados pela empresa.']]],
+        [5, 'Comprovar a disponibilização aos colaboradores das FDS dos produtos comercializados pela empresa.'],
+        [7, 'Identificação do colaborador apto para trabalho em altura (NR 35).']]],
       ['Uniformes e EPI', [
         [6, 'Uniformes com faixas refletivas.'],
-        [7, 'Identificação do colaborador apto para trabalho em altura (NR 35).'],
         [8, 'EPI ilha – luvas, botas e creme de proteção.'],
         [9, 'EPI coleta/descarregamento – luvas, botas, máscara, capacete, cinto de segurança e avental.']]],
       ['Conforto e higiene', [
@@ -891,6 +892,8 @@ const CHECKLISTS = {
 };
 const RESP_CL = { C: ['Conforme', 's-ok'], NC: ['Não conforme', 's-nc'], NA: ['N/A', 's-na'] };
 const itensCL = m => m.temas.flatMap(t => t[1]);
+/* número exibido (sequência 1, 2, 3…) a partir do código interno */
+const numCL = (m, n) => itensCL(m).findIndex(x => x[0] === +n) + 1;
 const modeloCL = d => CHECKLISTS[d.modelo] || CHECKLISTS.posto;
 /* Conformidade = conformes ÷ (conformes + não conformes). "Não se aplica" não entra na conta. */
 function calcInsp(d) {
@@ -980,10 +983,10 @@ function blocoValidades() {
 function cardQ(n, txt) {
   const x = INS.resp[n] || {}, r = x.r, a = x.anexo, nc = r === 'NC';
   return `<div class="qcard ${nc ? 'nc' : r ? 'ok' : ''}" data-q="${n}">
-   <div class="qt"><b>${n}.</b> ${esc(txt)}</div>
+   <div class="qt"><b>${numCL(modeloCL(INS), n)}.</b> ${esc(txt)}</div>
    <div class="qb">${Object.keys(RESP_CL).map(k => `<button type="button" class="${r === k ? 'on ' + k : ''}" data-r="${k}">${k === 'NA' ? 'N/A' : RESP_CL[k][0]}</button>`).join('')}</div>
    ${nc ? `<label class="qlbl">Descrição da não conformidade *</label><textarea data-nc="${n}" rows="2" placeholder="O que foi encontrado?">${esc(x.nc)}</textarea>` : ''}
-   ${a ? `<div class="qan">${a.mime === 'application/pdf' ? '<span class="qpdf">PDF</span>' : a.src ? `<img src="${a.src}" alt="Anexo do item ${n}">` : '<span class="qpdf">foto</span>'}
+   ${a ? `<div class="qan">${a.mime === 'application/pdf' ? '<span class="qpdf">PDF</span>' : a.src ? `<img src="${a.src}" alt="Anexo do item ${numCL(modeloCL(INS), n)}">` : '<span class="qpdf">foto</span>'}
       <div><div>${esc(a.nome || (a.mime === 'application/pdf' ? 'arquivo.pdf' : 'foto.jpg'))}</div><button type="button" class="lnk dan" data-rm="${n}">Remover</button></div></div>`
     : `<label class="qadd">📎 Anexar foto ou arquivo<input type="file" accept="image/*,application/pdf" data-up="${n}" hidden></label>`}
   </div>`;
@@ -1059,7 +1062,7 @@ async function salvaInsp(finalizar) {
       if (!x.r && !x.anexo) continue;
       resp[n] = { r: x.r || '' };
       if (x.r === 'NC' && x.nc) resp[n].nc = x.nc;
-      if (x.anexo && x.anexo.chave) resp[n].anexo = { chave: x.anexo.chave, mime: x.anexo.mime, nome: x.anexo.nome };
+      if (x.anexo && x.anexo.chave) resp[n].anexo = { chave: x.anexo.chave, mime: x.anexo.mime, nome: x.anexo.nome, item: numCL(modeloCL(d), n) };
     }
     const dados = { modelo: d.modelo, data: d.data, auditor: d.auditor, acompanhante: d.acompanhante, comentarios: d.comentarios, status: finalizar ? 'Finalizada' : (d.status || 'Em andamento'), resp };
     dados.docs = d.status === 'Finalizada' && !finalizar && Array.isArray(d.docs) ? d.docs : docsAtuais();   // datas dos documentos no dia da inspeção
@@ -1103,7 +1106,7 @@ function resultadoInsp() {
     <div class="ibox"><div class="ilbl">Conformidade por tema</div>${barras(c)}</div>
    </div>
    <div class="ibox"><div class="ilbl" style="color:#a31515">Não conformidades · ${ncs.length}</div>
-    ${ncs.length ? ncs.map(([n, t]) => `<div class="incl"><span>${n}</span><div><b>${esc(t)}</b><div class="hint">${esc((d.resp[n] || {}).nc) || '<i>sem descrição</i>'}</div></div></div>`).join('') : '<p class="hint">Nenhuma não conformidade.</p>'}
+    ${ncs.length ? ncs.map(([n, t]) => `<div class="incl"><span>${numCL(m, n)}</span><div><b>${esc(t)}</b><div class="hint">${esc((d.resp[n] || {}).nc) || '<i>sem descrição</i>'}</div></div></div>`).join('') : '<p class="hint">Nenhuma não conformidade.</p>'}
    </div>
    <div class="formbar"><button id="rBack">Voltar às perguntas</button><div style="flex:1"></div><button id="rPrint">🖨 Imprimir</button>${pode ? '<button class="pri" id="rFim">Finalizar e gerar PDF</button>' : '<button class="pri" id="rPdf">📄 PDF</button>'}</div>`;
   $('#rBack').onclick = $('#rBack0').onclick = renderInsp;
@@ -1113,7 +1116,7 @@ function resultadoInsp() {
   if ($('#rFim')) $('#rFim').onclick = async () => {
     if (c.sr) return toast(`Faltam ${c.sr} pergunta(s) sem resposta.`, 4000);
     const sem = ncs.filter(([n]) => !String((d.resp[n] || {}).nc || '').trim());
-    if (sem.length) return toast('Descreva a não conformidade do(s) item(ns) ' + sem.map(x => x[0]).join(', ') + '.', 5000);
+    if (sem.length) return toast('Descreva a não conformidade do(s) item(ns) ' + sem.map(x => numCL(m, x[0])).join(', ') + '.', 5000);
     if (!(await salvaInsp(true))) return;
     toast('Inspeção finalizada ✔'); await pdfInsp(INS); resultadoInsp();
   };
@@ -1129,7 +1132,7 @@ function montaInsp(d) {
   const itens = m.temas.map(t => `<div class="itema">${esc(t[0])}</div>` + t[1].map(([n, txt]) => {
     const x = d.resp[n] || {};
     if (x.r !== 'NC' && x.anexo && (x.anexo.src || x.anexo.mime === 'application/pdf')) outras.push([n, txt, x.anexo]);
-    return `<div class="iq"><div class="il"><span class="in">${String(n).padStart(2, '0')}</span><span class="it">${esc(txt)}</span>${chip(x.r)}</div>
+    return `<div class="iq"><div class="il"><span class="in">${String(numCL(m, n)).padStart(2, '0')}</span><span class="it">${esc(txt)}</span>${chip(x.r)}</div>
      ${x.r === 'NC' ? `<div class="inc">${x.anexo && x.anexo.src && x.anexo.mime !== 'application/pdf' ? `<img src="${x.anexo.src}">` : ''}<div><div class="incl2">Descrição da não conformidade</div><div>${esc(x.nc).replace(/\n/g, '<br>') || '—'}</div>${x.anexo && x.anexo.mime === 'application/pdf' ? anexo(x.anexo) : ''}</div></div>` : ''}</div>`;
   }).join('')).join('');
   return `<div class="insp"><style>
@@ -1169,7 +1172,7 @@ function montaInsp(d) {
   ${(() => { const ds = docsInsp(d); return ds.length ? `<h2>Validade dos documentos</h2><table class="ivt"><tr><th>Documento</th><th>Emissão</th><th>Vencimento</th><th>Situação</th></tr>${ds.map(x => `<tr><td><b>${esc(x.nome)}</b></td><td>${fmtD(x.emissao) || '—'}</td><td>${x.venc ? fmtD(x.venc) : 'Indeterminada'}</td><td><span class="ich ${x.st === 'vencido' ? 'NC' : x.st === 'avencer' ? 'AV' : x.st === 'indet' ? '' : 'C'}">${txtDoc(x)}</span></td></tr>`).join('')}</table>` : ''; })()}
   <h2>Check list</h2>${itens}
   ${d.comentarios ? `<div class="icom"><div class="ilbl">Comentários finais</div>${esc(d.comentarios).replace(/\n/g, '<br>')}</div>` : ''}
-  ${outras.length ? `<h2 style="margin-top:14px">Outros registros</h2><div class="ifot">${outras.map(([n, t, a]) => `<div>${a.mime === 'application/pdf' ? `<div class="iarq" style="height:95px;display:flex;align-items:center;justify-content:center;background:#f3f6f5;border-radius:6px">📄 ${esc(a.nome)}</div>` : `<img src="${a.src}">`}<b style="color:#20352e">Item ${String(n).padStart(2, '0')}</b> · ${esc(t.length > 50 ? t.slice(0, 48) + '…' : t)}</div>`).join('')}</div>` : ''}
+  ${outras.length ? `<h2 style="margin-top:14px">Outros registros</h2><div class="ifot">${outras.map(([n, t, a]) => `<div>${a.mime === 'application/pdf' ? `<div class="iarq" style="height:95px;display:flex;align-items:center;justify-content:center;background:#f3f6f5;border-radius:6px">📄 ${esc(a.nome)}</div>` : `<img src="${a.src}">`}<b style="color:#20352e">Item ${String(numCL(m, n)).padStart(2, '0')}</b> · ${esc(t.length > 50 ? t.slice(0, 48) + '…' : t)}</div>`).join('')}</div>` : ''}
   <div class="iass"><div><b style="color:#20352e">${esc(d.auditor)}</b><br>Inspecionado por</div><div><b style="color:#20352e">${esc(d.acompanhante) || '&nbsp;'}</b><br>Acompanhado por</div></div>
   <div class="irod">Portal ROMSEG · Gestão Integrada de SST</div></div>`;
 }

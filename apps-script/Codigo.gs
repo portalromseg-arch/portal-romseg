@@ -418,7 +418,7 @@ function organizarMidiasRio_(r, d, empresas, mapa) {
    e renomeia: "Inspeção 2026-12-15 - Item 02.jpg" */
 function organizarMidiasInsp_(r, d, empresas, mapa) {
   const itens = [];
-  Object.keys((d && d.resp) || {}).forEach(n => { const a = d.resp[n].anexo; if (a && a.chave) itens.push([a.chave, 'Item ' + String(n).padStart(2, '0')]); });
+  Object.keys((d && d.resp) || {}).forEach(n => { const a = d.resp[n].anexo; if (a && a.chave) itens.push([a.chave, 'Item ' + String(a.item || n).padStart(2, '0')]); });
   if (!itens.length) return;
   empresas = empresas || rows_('Empresas');
   if (!mapa) { mapa = {}; rows_('Midias').forEach(x => mapa[x.chave] = x); }
