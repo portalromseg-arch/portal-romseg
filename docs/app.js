@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.5.3';
+const VERSAO_APP = '0.5.4';
 const VERSAO_SERVIDOR = 4;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -331,7 +331,7 @@ async function escolher(id, semAbrir) {
 const MODS = [
   { id: 'rio', ic: '⚠', nome: 'Investigação de acidentes (RIO)', desc: 'Acidentes, incidentes e desvios críticos', ok: true },
   { id: 'cipa', ic: '👥', nome: 'Processo da CIPA', desc: 'Eleição, gestão, reuniões e atas' },
-  { id: 'inspecao', ic: '📋', nome: 'Inspeções (check lists)', desc: 'Check list de posto de combustíveis, com gráfico e PDF', ok: true },
+  { id: 'inspecao', ic: '📋', nome: 'Inspeções (check lists)', desc: 'Posto de combustíveis e GRO, com gráfico e PDF', ok: true },
   { id: 'auditoria', ic: '🔎', nome: 'Auditorias', desc: 'Requisitos, evidências e não conformidades' },
   { id: 'validade', ic: '📅', nome: 'Controle de validades', desc: 'PGR, PCMSO, laudos, AVCB, brigada', ok: true },
   { id: 'plano', ic: '📌', nome: 'Plano de ação integrado', desc: 'Todas as ações da empresa', ok: true },
@@ -887,6 +887,51 @@ const CHECKLISTS = {
         [19, 'Placas de sinalização Desarme automático.']]],
       ['Combate a incêndio', [
         [24, 'Controle de inspeção de extintores.']]]
+    ]
+  },
+  gro: {
+    nome: 'GRO – Gerenciamento de Riscos Ocupacionais', titulo: 'Relatório de auditoria – GRO',
+    temas: [
+      ['Programas de segurança', [
+        [1, 'O plano de ação do PGR está sendo executado?'],
+        [2, 'O PCMSO e ASO estão atualizados?'],
+        [3, 'O AVCB/CLCB está atualizado?'],
+        [4, 'Foi elaborado o relatório analítico do PCMSO?'],
+        [5, 'A forma de acompanhamento do PGR está sendo atualizada?'],
+        [6, 'Foi emitida a CAT e RAT?'],
+        [7, 'Existe alguma função/cargo ou risco novo que não foi mapeado no PGR?'],
+        [8, 'Os assentos e mobiliários estão adequados conforme a NR-17 – Ergonomia?']]],
+      ['Inspeções de segurança', [
+        [9, 'Há extintores e hidrantes de incêndio no local de trabalho?'],
+        [10, 'Os extintores de incêndio e hidrantes estão devidamente carregados, com lacres e dentro do prazo de validade?'],
+        [11, 'Foi realizada a inspeção de segurança nos veículos da empresa?']]],
+      ['Capacitação / qualificação', [
+        [12, 'A equipe foi treinada em Prevenção e Combate a Incêndio?'],
+        [13, 'A equipe conhece como proceder em caso de incidentes e acidentes?'],
+        [14, 'A equipe foi treinada no plano de emergência?'],
+        [15, 'A equipe participou do treinamento admissional?'],
+        [16, 'Documentação referente ao processo eleitoral da CIPA: treinamento, lista de inscrição, lista de votação, cédulas de votação, ata de eleição e de posse, calendário anual das reuniões e ata de reunião.'],
+        [17, 'Existem colaboradores sem capacitação/qualificação?']]],
+      ['Ordem, limpeza e arrumação', [
+        [18, 'Local de trabalho limpo e organizado?'],
+        [19, 'Possui coletores de resíduos?'],
+        [20, 'Baldes de resíduos do banheiro têm tampa e pedal de acionamento?'],
+        [21, 'O banheiro tem papel toalha e sabonete líquido?'],
+        [22, 'Fiação elétrica exposta?'],
+        [23, 'Existe o controle de higienização dos banheiros e bebedouros?'],
+        [24, 'Existe o controle de troca do filtro do bebedouro?'],
+        [25, 'Ferramentas e equipamentos estão em perfeito estado de uso?']]],
+      ['EPIs', [
+        [26, 'EPIs adequados à função?'],
+        [27, 'Estão sendo utilizados corretamente?'],
+        [28, 'Existe local adequado para a guarda dos EPIs?'],
+        [29, 'Os registros de entrega dos EPIs estão adequados?']]],
+      ['Itens adicionais', [
+        [30, 'A área está sinalizada em Segurança do Trabalho?'],
+        [31, 'Possui escada sem guarda-corpo e corrimão?'],
+        [32, 'Piso danificado com risco de acidentes?'],
+        [33, 'Identificou algum risco de acidente visível?'],
+        [34, 'Possui kit de primeiros socorros e está adequado?']]]
     ]
   }
 };
