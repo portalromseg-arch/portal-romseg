@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.4.13';
+const VERSAO_APP = '0.4.14';
 const VERSAO_SERVIDOR = 3;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -1691,7 +1691,6 @@ function administracao() {
    <button class="tile adm" data-a="docs"><div class="ic">📅</div><div><b>Documentos e prazos</b><span>Lista do controle de validades</span></div></button>
    <button class="tile adm" data-a="cfg"><div class="ic">⚙</div><div><b>Configurações do RIO</b><span>Documento de referência e revisão</span></div></button>
    <button class="tile adm" data-a="imp"><div class="ic">🏢</div><div><b>Importar empresas</b><span>Planilha de cadastro (.xlsx)</span></div></button>
-   <button class="tile adm" data-a="vis"><div class="ic">📥</div><div><b>Importar planilha de visitas</b><span>Previsão do mês e periodicidades (aba GERAL)</span></div></button>
    <button class="tile adm" data-a="ctl"><div class="ic">📊</div><div><b>Controle de visitas</b><span>Periodicidade e situação por empresa</span></div></button></div>`;
   ligaVolta(mural);
   const A = { usr: abrirUsuarios, docs: docsConfig, cfg: cfgRio, imp: telaImportar, vis: telaImportarVisitas, ctl: controleVisitas };
