@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.5.7';
+const VERSAO_APP = '0.5.8';
 const VERSAO_SERVIDOR = 4;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -932,12 +932,11 @@ const CHECKLISTS = {
     ]
   },
   geral: {
-    nome: 'Auditoria geral – Diagnóstico de SST', titulo: 'Relatório de diagnóstico de Segurança e Saúde do Trabalho (SST)',
+    nome: 'Auditoria geral – Diagnóstico de SST', parcial: true, titulo: 'Relatório de diagnóstico de Segurança e Saúde do Trabalho (SST)',
     temas: [
       ["NR-1 — Disposições gerais e gerenciamento de riscos", [
         [1, "Comprovação de entrega de ordens de serviço", "NR 1 – 1.7 b)"],
         [2, "Treinamento admissional", "NR 1 – 1.7"],
-        [3, "Programa de Gerenciamento de Riscos (PGR)", "NR 1 – 1.5"],
         [4, "Evidências da execução das ações do plano de ação", "NR 1 – 1.5.5.2"],
         [5, "Inclusão de regras de conduta a respeito do assédio sexual e de outras formas de violência nas normas internas da empresa, com ampla divulgação do seu conteúdo aos empregados e às empregadas", "1.4.1.1"],
         [6, "Fixação de procedimentos para recebimento e acompanhamento de denúncias, para apuração dos fatos e, quando for o caso, para aplicação de sanções administrativas aos responsáveis diretos e indiretos pelos atos de assédio sexual e de violência, garantido o anonimato da pessoa denunciante, sem prejuízo dos procedimentos jurídicos cabíveis", "1.4.1.1"],
@@ -966,7 +965,6 @@ const CHECKLISTS = {
         [26, "Fichas de EPI com assinatura do colaborador e Certificado de Aprovação (CA)", "NR 6 – 6.6.1 h)"],
         [27, "Controle dos prazos de validade dos EPIs", "NR 6 – 6.9.1"]]],
       ["NR-7 — PCMSO", [
-        [28, "PCMSO elaborado (por CNPJ) e registrado no conselho (CRM)", "NR 7 – 7.1.1"],
         [29, "ASO arquivado no local de trabalho e assinado (médico e colaborador)", "NR 7 – 7.4.6.1 / 7.4.6.2"],
         [30, "Relatório analítico do PCMSO apresentado e discutido na CIPA", "NR 7 – 7.5.4"],
         [31, "Emissão de CAT e relatório de investigação de acidente", "NR 7 – 7.4.4.1"],
@@ -976,7 +974,6 @@ const CHECKLISTS = {
         [35, "Evidências das ações do PCMSO", ""],
         [36, "PCMSO em consonância com o PGR da unidade", ""]]],
       ["NR-9 — Avaliação e controle das exposições", [
-        [37, "Documento base atualizado e assinado por profissional habilitado", "NR 9 – 9.2.1"],
         [38, "Avaliação das exposições ocupacionais aos agentes físicos, químicos e biológicos", "NR 9 – 9.3.1 a)"],
         [39, "Certificados de calibração dos instrumentos de medição (ex.: dosimetria de ruído)", "NR 9 – 9.3.4"]]],
       ["NR-10 — Instalações e serviços em eletricidade", [
@@ -1019,25 +1016,20 @@ const CHECKLISTS = {
         [73, "Teste hidrostático por profissional legalmente habilitado", "NR 13 – 13.9.4"],
         [74, "Relatórios de inspeção de segurança", "NR 13 – 13.6.4 e); 13.10.8"]]],
       ["NR-15 — Atividades e operações insalubres", [
-        [75, "Laudo técnico de comprovação de insalubridade", "NR 15 – 15.4.1"],
         [76, "Documentação do profissional habilitado responsável pela elaboração do laudo de insalubridade", "NR 15 – 15.4.1"]]],
       ["NR-16 — Atividades e operações perigosas", [
-        [77, "Laudo técnico de comprovação de periculosidade", "NR 16 – 16.3"],
         [78, "Documentação do profissional habilitado responsável pela elaboração do laudo de periculosidade", "NR 16 – 16.3"]]],
       ["NR-17 — Ergonomia", [
-        [79, "Análise Ergonômica do Trabalho (AET) realizada nas situações previstas na norma", "NR 17 – 17.3.2"],
         [80, "Planos de ação, nos termos do PGR, para as medidas de prevenção e adequações decorrentes da avaliação ergonômica preliminar e para as recomendações da AET", "NR 17 – 17.3.6"],
         [81, "Realização do treinamento ergonômico", "NR 17"]]],
       ["NR-23 — Proteção contra incêndios", [
         [82, "Plano de atendimento de emergência", "IT-17"],
-        [83, "Auto de Vistoria do Corpo de Bombeiros (AVCB)", "IT-01"],
         [84, "Inspeção periódica dos sistemas de combate a incêndio", "NR 23 – 23.1"],
         [85, "Trabalhadores informados sobre a utilização dos equipamentos de combate a incêndio, os procedimentos de resposta às emergências e de evacuação com segurança e os dispositivos de alarme existentes", "NR 23 – 23.3.2"],
         [86, "Realização e análise crítica de simulados", "IT-17"],
         [87, "Treinamento de prevenção e combate a incêndio", "NR 23"],
         [88, "Medidas de prevenção contra incêndios em conformidade com a legislação estadual e, quando aplicável, com as normas técnicas oficiais", "NR 23 – 23.3.1"]]],
       ["Documentos legais complementares", [
-        [89, "LTCAT – Laudo Técnico das Condições Ambientais do Trabalho", "Lei 8.213"],
         [90, "eSocial (SST)", "Lei 8.213"],
         [91, "Programa de Proteção Auditiva (PPA)", "IN MTE 01/2004 e NHO-01"]]],
       ["NR-24 — Condições sanitárias e de conforto", [
@@ -1073,15 +1065,17 @@ const CHECKLISTS = {
     ]
   }
 };
-const RESP_CL = { C: ['Conforme', 's-ok'], NC: ['Não conforme', 's-nc'], NA: ['N/A', 's-na'] };
+const RESP_CL = { C: ['Conforme', 's-ok'], P: ['Parcial', 's-ab'], NC: ['Não conforme', 's-nc'], NA: ['N/A', 's-na'] };
+const opcoesCL = m => Object.keys(RESP_CL).filter(k => k !== 'P' || m.parcial);
+const pedeMotivo = r => r === 'NC' || r === 'P';   // não conforme e parcial exigem descrição
 const itensCL = m => m.temas.flatMap(t => t[1]);
 /* número exibido (sequência 1, 2, 3…) a partir do código interno */
 const numCL = (m, n) => itensCL(m).findIndex(x => x[0] === +n) + 1;
 const modeloCL = d => CHECKLISTS[d.modelo] || CHECKLISTS.posto;
-/* Conformidade = conformes ÷ (conformes + não conformes). "Não se aplica" não entra na conta. */
+/* Conformidade = (conformes + metade dos parciais) ÷ (conformes + parciais + não conformes). "Não se aplica" não entra na conta. */
 function calcInsp(d) {
   const res = d.resp || {};
-  const conta = its => { const o = { c: 0, nc: 0, na: 0, sr: 0 }; its.forEach(([n]) => { const r = (res[n] || {}).r; r === 'C' ? o.c++ : r === 'NC' ? o.nc++ : r === 'NA' ? o.na++ : o.sr++; }); o.pct = o.c + o.nc ? o.c / (o.c + o.nc) * 100 : null; return o; };
+  const conta = its => { const o = { c: 0, p: 0, nc: 0, na: 0, sr: 0 }; its.forEach(([n]) => { const r = (res[n] || {}).r; r === 'C' ? o.c++ : r === 'P' ? o.p++ : r === 'NC' ? o.nc++ : r === 'NA' ? o.na++ : o.sr++; }); o.pct = o.c + o.p + o.nc ? (o.c + o.p / 2) / (o.c + o.p + o.nc) * 100 : null; return o; };
   const m = modeloCL(d);
   return Object.assign(conta(itensCL(m)), { temas: m.temas.map(t => Object.assign({ nome: t[0] }, conta(t[1]))) });
 }
@@ -1106,7 +1100,7 @@ function inspLista() {
    ${regs.length ? `<div style="overflow:auto"><table class="list"><thead><tr><th>Data</th><th>Check list</th><th class="hide-m">Inspecionado por</th><th>Conformidade</th><th>Situação</th><th>PDF</th></tr></thead><tbody>
     ${regs.map(r => { const d = r.dados, c = calcInsp(d);
       return `<tr class="cl" data-id="${esc(r.id)}"><td style="white-space:nowrap">${fmtD(d.data)}${r._pendente ? ' <span class="tag s-na" title="Ainda não enviada ao servidor">⏳</span>' : ''}</td><td>${esc(modeloCL(d).nome)}</td>
-      <td class="hide-m">${esc(d.auditor) || '—'}</td><td><b style="color:${corPct(c.pct)}">${pctTxt(c.pct)}</b>${c.nc ? ` <span class="hint">· ${c.nc} NC</span>` : ''}</td>
+      <td class="hide-m">${esc(d.auditor) || '—'}</td><td><b style="color:${corPct(c.pct)}">${pctTxt(c.pct)}</b>${c.nc ? ` <span class="hint">· ${c.nc} NC</span>` : ''}${c.p ? ` <span class="hint">· ${c.p} parcial</span>` : ''}</td>
       <td><span class="tag ${d.status === 'Finalizada' ? 's-ok' : 's-ab'}">${d.status === 'Finalizada' ? 'Finalizada' : 'Em andamento'}</span></td>
       <td><button class="sm" data-pdf="${esc(r.id)}" title="Baixar PDF">📄</button></td></tr>`; }).join('')}
    </tbody></table></div>` : '<div class="empty">Nenhuma inspeção registrada para esta empresa.</div>'}`;
@@ -1164,21 +1158,21 @@ function blocoValidades() {
   </div>`;
 }
 function cardQ(n, txt, ref) {
-  const x = INS.resp[n] || {}, r = x.r, a = x.anexo, nc = r === 'NC';
-  return `<div class="qcard ${nc ? 'nc' : r ? 'ok' : ''}" data-q="${n}">
+  const x = INS.resp[n] || {}, r = x.r, a = x.anexo, nc = r === 'NC', pa = r === 'P', ops = opcoesCL(modeloCL(INS));
+  return `<div class="qcard ${nc ? 'nc' : pa ? 'pa' : r ? 'ok' : ''}" data-q="${n}">
    <div class="qt"><b>${numCL(modeloCL(INS), n)}.</b> ${esc(txt)}${ref ? `<span class="qref">${esc(ref)}</span>` : ''}</div>
-   <div class="qb">${Object.keys(RESP_CL).map(k => `<button type="button" class="${r === k ? 'on ' + k : ''}" data-r="${k}">${k === 'NA' ? 'N/A' : RESP_CL[k][0]}</button>`).join('')}</div>
-   ${nc ? `<label class="qlbl">Descrição da não conformidade *</label><textarea data-nc="${n}" rows="2" placeholder="O que foi encontrado?">${esc(x.nc)}</textarea>` : ''}
+   <div class="qb ${ops.length > 3 ? 'qb4' : ''}">${ops.map(k => `<button type="button" class="${r === k ? 'on ' + k : ''}" data-r="${k}">${k === 'NA' ? 'N/A' : RESP_CL[k][0]}</button>`).join('')}</div>
+   ${nc || pa ? `<label class="qlbl ${pa ? 'pa' : ''}">${pa ? 'Motivo do parcial *' : 'Descrição da não conformidade *'}</label><textarea data-nc="${n}" rows="2" placeholder="${pa ? 'O que falta para ficar conforme?' : 'O que foi encontrado?'}">${esc(x.nc)}</textarea>` : ''}
    ${a ? `<div class="qan">${a.mime === 'application/pdf' ? '<span class="qpdf">PDF</span>' : a.src ? `<img src="${a.src}" alt="Anexo do item ${numCL(modeloCL(INS), n)}">` : '<span class="qpdf">foto</span>'}
       <div><div>${esc(a.nome || (a.mime === 'application/pdf' ? 'arquivo.pdf' : 'foto.jpg'))}</div><button type="button" class="lnk dan" data-rm="${n}">Remover</button></div></div>`
     : `<label class="qadd">📎 Anexar foto ou arquivo<input type="file" accept="image/*,application/pdf" data-up="${n}" hidden></label>`}
   </div>`;
 }
 function progInsp() {
-  const c = calcInsp(INS), tot = c.c + c.nc + c.na + c.sr, resp = tot - c.sr;
+  const c = calcInsp(INS), tot = c.c + c.p + c.nc + c.na + c.sr, resp = tot - c.sr;
   return `<div class="qprog"><div style="display:flex;justify-content:space-between"><span>Progresso</span><b>${resp} de ${tot} respondidas</b></div>
    <div class="qbar"><i style="width:${tot ? resp / tot * 100 : 0}%"></i></div>
-   <div class="qchips"><span class="tag s-ok">${c.c} conformes</span><span class="tag s-nc">${c.nc} não conformes</span><span class="tag s-na">${c.na} N/A</span></div></div>`;
+   <div class="qchips"><span class="tag s-ok">${c.c} conformes</span>${c.p || opcoesCL(modeloCL(INS)).includes('P') ? `<span class="tag s-ab">${c.p} parciais</span>` : ''}<span class="tag s-nc">${c.nc} não conformes</span><span class="tag s-na">${c.na} N/A</span></div></div>`;
 }
 function renderInsp() {
   const d = INS, m = modeloCL(d), reg = d._reg || {}, pode = podeInsp();
@@ -1209,7 +1203,7 @@ function renderInsp() {
     }
     const b = e.target.closest('[data-r],[data-rm]'); if (!b || !pode) return;
     const n = +b.closest('[data-q]').dataset.q, x = INS.resp[n] = INS.resp[n] || {};
-    if (b.dataset.r) { x.r = x.r === b.dataset.r ? '' : b.dataset.r; if (x.r === 'NC') setTimeout(() => { const t = v.querySelector(`[data-nc="${n}"]`); if (t) t.focus(); }, 30); }
+    if (b.dataset.r) { x.r = x.r === b.dataset.r ? '' : b.dataset.r; if (pedeMotivo(x.r)) setTimeout(() => { const t = v.querySelector(`[data-nc="${n}"]`); if (t) t.focus(); }, 30); }
     else delete x.anexo;
     SUJO = true; troca(n);
   };
@@ -1251,7 +1245,7 @@ async function salvaInsp(finalizar) {
       if (x.anexo && !x.anexo.chave && x.anexo.src) x.anexo.chave = await guardarMidia(x.anexo.src.split(',')[1], x.anexo.mime, d.id);
       if (!x.r && !x.anexo) continue;
       resp[n] = { r: x.r || '' };
-      if (x.r === 'NC' && x.nc) resp[n].nc = x.nc;
+      if (pedeMotivo(x.r) && x.nc) resp[n].nc = x.nc;
       if (x.anexo && x.anexo.chave) resp[n].anexo = { chave: x.anexo.chave, mime: x.anexo.mime, nome: x.anexo.nome, item: numCL(modeloCL(d), n) };
     }
     const dados = { modelo: d.modelo, data: d.data, auditor: d.auditor, acompanhante: d.acompanhante, comentarios: d.comentarios, status: finalizar ? 'Finalizada' : (d.status || 'Em andamento'), resp };
@@ -1270,11 +1264,10 @@ function donutImg(c, px) {
   const cv = document.createElement('canvas'), s = px * 2; cv.width = cv.height = s;
   const g = cv.getContext('2d'), r = s * .4, lw = s * .11, cx = s / 2;
   g.lineWidth = lw; g.lineCap = 'butt';
-  const tot = c.c + c.nc;
-  g.strokeStyle = tot ? '#f6caca' : '#e3e9e6'; g.beginPath(); g.arc(cx, cx, r, 0, Math.PI * 2); g.stroke();
-  if (c.c) { g.strokeStyle = '#007f68'; g.beginPath(); g.arc(cx, cx, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * c.c / tot); g.stroke(); }
-  if (c.nc && c.c) { g.strokeStyle = '#c62828'; g.beginPath(); g.arc(cx, cx, r, -Math.PI / 2 + Math.PI * 2 * c.c / tot, Math.PI * 1.5); g.stroke(); }
-  else if (c.nc) { g.strokeStyle = '#c62828'; g.beginPath(); g.arc(cx, cx, r, 0, Math.PI * 2); g.stroke(); }
+  const tot = c.c + c.p + c.nc;
+  g.strokeStyle = '#e3e9e6'; g.beginPath(); g.arc(cx, cx, r, 0, Math.PI * 2); g.stroke();
+  let ini = -Math.PI / 2;
+  [[c.c, '#007f68'], [c.p, '#e0a100'], [c.nc, '#c62828']].forEach(([v, cor]) => { if (!v) return; const fim = ini + Math.PI * 2 * v / tot; g.strokeStyle = cor; g.beginPath(); g.arc(cx, cx, r, ini, fim); g.stroke(); ini = fim; });
   g.fillStyle = '#20352e'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.font = `800 ${s * .17}px Arial, sans-serif`; g.fillText(pctTxt(c.pct), cx, cx - s * .03);
   g.fillStyle = '#5d6b66'; g.font = `${s * .065}px Arial, sans-serif`; g.fillText('conformidade', cx, cx + s * .1);
@@ -1284,20 +1277,21 @@ const barras = c => c.temas.map(t => `<div class="ibar"><div><span>${esc(t.nome)
 
 function resultadoInsp() {
   const d = INS, m = modeloCL(d), c = calcInsp(d), pode = podeInsp();
-  const ncs = itensCL(m).filter(([n]) => (d.resp[n] || {}).r === 'NC');
+  const ncs = itensCL(m).filter(([n]) => (d.resp[n] || {}).r === 'NC'), pas = itensCL(m).filter(([n]) => (d.resp[n] || {}).r === 'P');
   $('#view').innerHTML = `<div class="ttl"><button id="rBack0">← Perguntas</button><h2>Resultado da inspeção</h2></div>
    <p class="hint" style="margin-top:-6px">${esc(nomeEmp(empresa(S.empresaId)))} · ${fmtD(d.data)} · ${esc(m.nome)}</p>
    ${blocoValidades()}
    ${c.sr ? `<div class="al a" style="cursor:default;width:100%">⏳ <span><b>${c.sr} pergunta(s) sem resposta.</b> Responda todas para finalizar.</span></div>` : ''}
    <div class="ires">
     <div class="ibox idon"><img src="${donutImg(c, 150)}" width="150" height="150" alt="${pctTxt(c.pct)} de conformidade">
-     <div><div><i style="background:#007f68"></i><b>${c.c}</b> conformes</div><div><i style="background:#c62828"></i><b>${c.nc}</b> não conformes</div><div><i style="background:#b0bec5"></i><b>${c.na}</b> não se aplica</div>
+     <div><div><i style="background:#007f68"></i><b>${c.c}</b> conformes</div><div><i style="background:#c62828"></i><b>${c.nc}</b> não conformes</div>${c.p || m.parcial ? `<div><i style="background:#e0a100"></i><b>${c.p}</b> parciais</div>` : ''}<div><i style="background:#b0bec5"></i><b>${c.na}</b> não se aplica</div>
      ${c.pct != null ? `<span class="tag" style="background:${corPct(c.pct)}1f;color:${corPct(c.pct)};margin-top:6px">${nivelPct(c.pct)}</span>` : ''}</div></div>
     <div class="ibox"><div class="ilbl">Conformidade por tema</div>${barras(c)}</div>
    </div>
    <div class="ibox"><div class="ilbl" style="color:#a31515">Não conformidades · ${ncs.length}</div>
     ${ncs.length ? ncs.map(([n, t]) => `<div class="incl"><span>${numCL(m, n)}</span><div><b>${esc(t)}</b><div class="hint">${esc((d.resp[n] || {}).nc) || '<i>sem descrição</i>'}</div></div></div>`).join('') : '<p class="hint">Nenhuma não conformidade.</p>'}
    </div>
+   ${pas.length ? `<div class="ibox"><div class="ilbl" style="color:#8a5a00">Parciais · ${pas.length}</div>${pas.map(([n, t]) => `<div class="incl pa"><span>${numCL(m, n)}</span><div><b>${esc(t)}</b><div class="hint">${esc((d.resp[n] || {}).nc) || '<i>sem motivo</i>'}</div></div></div>`).join('')}</div>` : ''}
    <div class="formbar"><button id="rBack">Voltar às perguntas</button><div style="flex:1"></div><button id="rPrint">🖨 Imprimir</button>${pode ? '<button class="pri" id="rFim">Finalizar e gerar PDF</button>' : '<button class="pri" id="rPdf">📄 PDF</button>'}</div>`;
   $('#rBack').onclick = $('#rBack0').onclick = renderInsp;
   $('#rPrint').onclick = () => imprimir(montaInsp(INS));
@@ -1305,8 +1299,8 @@ function resultadoInsp() {
   if ($('#rPdf')) $('#rPdf').onclick = () => pdfInsp(INS);
   if ($('#rFim')) $('#rFim').onclick = async () => {
     if (c.sr) return toast(`Faltam ${c.sr} pergunta(s) sem resposta.`, 4000);
-    const sem = ncs.filter(([n]) => !String((d.resp[n] || {}).nc || '').trim());
-    if (sem.length) return toast('Descreva a não conformidade do(s) item(ns) ' + sem.map(x => numCL(m, x[0])).join(', ') + '.', 5000);
+    const sem = ncs.concat(pas).filter(([n]) => !String((d.resp[n] || {}).nc || '').trim());
+    if (sem.length) return toast('Descreva a não conformidade ou o motivo do parcial do(s) item(ns) ' + sem.map(x => numCL(m, x[0])).sort((a, b) => a - b).join(', ') + '.', 5000);
     if (!(await salvaInsp(true))) return;
     toast('Inspeção finalizada ✔'); await pdfInsp(INS); resultadoInsp();
   };
@@ -1321,9 +1315,9 @@ function montaInsp(d) {
   const outras = [];
   const itens = m.temas.map(t => `<div class="itema">${esc(t[0])}</div>` + t[1].map(([n, txt, ref]) => {
     const x = d.resp[n] || {};
-    if (x.r !== 'NC' && x.anexo && (x.anexo.src || x.anexo.mime === 'application/pdf')) outras.push([n, txt, x.anexo]);
+    if (!pedeMotivo(x.r) && x.anexo && (x.anexo.src || x.anexo.mime === 'application/pdf')) outras.push([n, txt, x.anexo]);
     return `<div class="iq"><div class="il"><span class="in">${String(numCL(m, n)).padStart(2, '0')}</span><span class="it">${esc(txt)}${ref ? `<span class="iref">${esc(ref)}</span>` : ''}</span>${chip(x.r)}</div>
-     ${x.r === 'NC' ? `<div class="inc">${x.anexo && x.anexo.src && x.anexo.mime !== 'application/pdf' ? `<img src="${x.anexo.src}">` : ''}<div><div class="incl2">Descrição da não conformidade</div><div>${esc(x.nc).replace(/\n/g, '<br>') || '—'}</div>${x.anexo && x.anexo.mime === 'application/pdf' ? anexo(x.anexo) : ''}</div></div>` : ''}</div>`;
+     ${pedeMotivo(x.r) ? `<div class="inc ${x.r === 'P' ? 'pa' : ''}">${x.anexo && x.anexo.src && x.anexo.mime !== 'application/pdf' ? `<img src="${x.anexo.src}">` : ''}<div><div class="incl2">${x.r === 'P' ? 'Motivo do parcial' : 'Descrição da não conformidade'}</div><div>${esc(x.nc).replace(/\n/g, '<br>') || '—'}</div>${x.anexo && x.anexo.mime === 'application/pdf' ? anexo(x.anexo) : ''}</div></div>` : ''}</div>`;
   }).join('')).join('');
   return `<div class="insp"><style>
   .insp{font-family:Arial,Helvetica,sans-serif;color:#20352e;background:#fff;font-size:9.5pt;line-height:1.4}
@@ -1343,7 +1337,7 @@ function montaInsp(d) {
   .insp .iq{border-top:1px solid #e6ecea;page-break-inside:avoid}
   .insp .il{display:flex;align-items:center;gap:8px;padding:4px 0}.insp .in{width:18px;color:#78909c;font-weight:bold;font-size:8.5pt}.insp .it{flex:1}.insp .iref{display:block;font-size:7.5pt;color:#78909c}
   .insp .ich{font-size:7.5pt;font-weight:bold;border-radius:8px;padding:1px 7px;white-space:nowrap;background:#eceff1;color:#455a64}
-  .insp .ich.C{background:#dcf3e5;color:#0f6b36}.insp .ich.NC{background:#fde2e2;color:#a31515}.insp .ich.AV{background:#fff1d6;color:#8a5a00}
+  .insp .ich.C{background:#dcf3e5;color:#0f6b36}.insp .ich.P{background:#fff1d6;color:#8a5a00}.insp .inc.pa{border-color:#f0d08c;border-left-color:#e0a100;background:#fffcf3}.insp .inc.pa .incl2{color:#8a5a00}.insp .ich.NC{background:#fde2e2;color:#a31515}.insp .ich.AV{background:#fff1d6;color:#8a5a00}
   .insp .ivt{width:100%;border-collapse:collapse;margin:4px 0 10px;font-size:8.5pt;page-break-inside:avoid}.insp .ivt th{text-align:left;font-size:7pt;letter-spacing:.06em;text-transform:uppercase;color:#5d6b66;padding:4px 6px;border-bottom:1px solid #cfdad4}.insp .ivt td{padding:4px 6px;border-bottom:1px solid #eef2f1}
   .insp .inc{display:flex;gap:10px;margin:0 0 6px 26px;border:1px solid #f3cdcd;border-left:3px solid #c62828;background:#fffafa;border-radius:0 8px 8px 0;padding:7px 9px;font-size:8.5pt}
   .insp .inc img{width:120px;height:90px;object-fit:cover;border-radius:5px;flex:none}
@@ -1357,7 +1351,7 @@ function montaInsp(d) {
   <div class="ih"><img src="img/logo.png"><div style="flex:1"><div class="ik">Romseg · Segurança e Saúde do Trabalho</div><h1>${esc(m.titulo)}</h1></div></div>
   <div class="igrid"><div style="flex:2"><small>Empresa</small><b>${esc(e.razao || nomeEmp(e))}</b>${e.cnpj ? `<div style="font-size:8pt;color:#5d6b66">CNPJ ${esc(e.cnpj)}</div>` : ''}</div>
    <div><small>Data da inspeção</small><b>${fmtD(d.data)}</b></div><div><small>Inspecionado por</small><b>${esc(d.auditor) || '—'}</b></div><div><small>Acompanhado por</small><b>${esc(d.acompanhante) || '—'}</b></div></div>
-  <div class="ichart"><div class="idn"><div class="ilbl">Índice de conformidade</div><img src="${donutImg(c, 130)}"><p><b style="color:#007f68">${c.c}</b> C · <b style="color:#c62828">${c.nc}</b> NC · <b>${c.na}</b> N/A</p></div>
+  <div class="ichart"><div class="idn"><div class="ilbl">Índice de conformidade</div><img src="${donutImg(c, 130)}"><p><b style="color:#007f68">${c.c}</b> C · <b style="color:#c62828">${c.nc}</b> NC${c.p || m.parcial ? ` · <b style="color:#b07d00">${c.p}</b> P` : ''} · <b>${c.na}</b> N/A</p></div>
    <div style="flex:1"><div class="ilbl">Conformidade por tema</div>${barras(c)}</div></div>
   ${(() => { const ds = docsInsp(d); return ds.length ? `<h2>Validade dos documentos</h2><table class="ivt"><tr><th>Documento</th><th>Emissão</th><th>Vencimento</th><th>Situação</th></tr>${ds.map(x => `<tr><td><b>${esc(x.nome)}</b></td><td>${fmtD(x.emissao) || '—'}</td><td>${x.venc ? fmtD(x.venc) : 'Indeterminada'}</td><td><span class="ich ${x.st === 'vencido' ? 'NC' : x.st === 'avencer' ? 'AV' : x.st === 'indet' ? '' : 'C'}">${txtDoc(x)}</span></td></tr>`).join('')}</table>` : ''; })()}
   <h2>Check list</h2>${itens}

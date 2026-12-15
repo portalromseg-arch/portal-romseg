@@ -221,3 +221,9 @@ button.lnk{border:0;background:none;padding:2px 0;font-size:12px;font-weight:bol
 .qref{display:block;font-size:11.5px;color:var(--mut);margin-top:3px}
 .qtema{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .qtema button{text-transform:none;letter-spacing:0;font-weight:normal}
+.qcard.pa{border-color:#f0d08c;border-left:4px solid #e0a100}
+.qb.qb4{grid-template-columns:1fr 1fr 1fr 56px}
+@media(max-width:520px){.qb.qb4{grid-template-columns:1fr 1fr}}
+.qb button.on.P{background:#fff4de;border:2px solid #e0a100;color:#7a4b00;font-weight:bold}
+.qlbl.pa{color:#8a5a00}
+.incl.pa>span{background:#fff1d6;color:#8a5a00}
