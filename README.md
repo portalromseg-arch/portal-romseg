@@ -44,6 +44,7 @@ Endereço: https://portalromseg-arch.github.io/portal-romseg/
 | Administrador | ✔ | tudo | ✔ | ✔ |
 | Técnico | ✔ | o que lançou | – | – |
 | Secretária | ✔ | o que lançou | – | – (a definir) |
+| Cliente | só dados mensais | só dados mensais da própria empresa | – | – |
 
 As regras ficam em `PERM`, no início do `Codigo.gs`.
 
@@ -87,7 +88,9 @@ As regras ficam em `PERM`, no início do `Codigo.gs`.
 - [x] Plano de ação integrado
 - [x] Investigação de acidentes (RIO) – offline, com fotos, corpo humano, assinaturas, relatório e PDF
 - [x] Processo da CIPA
-- [ ] Auditorias
+- [x] Auditoria / patrulha – ocorrências com até 1 foto (opcional), relatório em PDF e ações no plano integrado
+- [x] Dados mensais para indicadores, lançados pelo cliente
+- [ ] Indicadores (relatório)
 - [x] Controle de validades – prazos por documento (Administração › Documentos e prazos), alerta 60 dias antes
 - [x] Mural de avisos e cronograma semanal das técnicas
 - [ ] Treinamentos
@@ -130,3 +133,16 @@ O mural mostra prazos do processo eleitoral, reuniões sem ata e mandatos termin
 
 - Cores, fontes (Kanit e Public Sans, na pasta `docs/fontes`) e ícones ficam em `docs/estilo.css`. Ícone: `<em class="i i-nome"></em>`.
 - Cor de cada técnica no cronograma: `ORDEM_TEC` e `CORES_EXTRA`, em `app.js`. Antecedência do alerta de validades: `DIAS_AVISO`.
+
+## Acesso do cliente (perfil Cliente)
+
+- Em **Usuários e perfis**, escolha o perfil *Cliente* e a(s) empresa(s) que a pessoa acessa.
+- O cliente só recebe do servidor os dados da empresa dele e do módulo `indicador`; a regra está no `Codigo.gs` (`sincronizar`, `salvarRegistro_`, `midias`).
+- Um registro por empresa e mês (`ind-<empresa>-<AAAA-MM>`): acidentes com e sem afastamento, incidentes, desvios (setor, categoria, EPI, quantidade), conformes e não conformes, horas de treinamento, custo dos EPIs e horas trabalhadas.
+
+## Assinatura
+
+- Cada pessoa da equipe cadastra a própria em **seu nome › Minha assinatura**. A imagem fica no Drive (`Assinaturas dos usuários`), nunca neste repositório, e o servidor só a entrega ao dono.
+- Sai nos documentos em que o nome de quem assina é igual ao nome do usuário que está gerando.
+
+Requer o Código.gs versão 5.

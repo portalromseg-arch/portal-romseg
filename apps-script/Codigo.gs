@@ -12,12 +12,12 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 4;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 5;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 90;              // sessão longa: permite abrir o app offline
 
 const ABAS = {
-  Usuarios: ['id', 'nome', 'login', 'perfil', 'ativo', 'salt', 'hash', 'atualizado', 'atualizadoPor', 'email'],
+  Usuarios: ['id', 'nome', 'login', 'perfil', 'ativo', 'salt', 'hash', 'atualizado', 'atualizadoPor', 'email', 'empresas', 'assinatura'],
   Sessoes: ['token', 'usuario', 'criado', 'expira'],
   Empresas: ['id', 'codigo', 'razao', 'fantasia', 'cnpj', 'cpf', 'cnae', 'atividade', 'grau', 'fone', 'celular', 'email',
     'cep', 'logradouro', 'numero', 'bairro', 'cidade', 'uf', 'matriz', 'situacao', 'ativo', 'atualizado', 'atualizadoPor',
@@ -36,16 +36,18 @@ const DOCS_PADRAO = [
 ].map(d => ({ nome: d[0], meses: d[1] }));
 const CONFIG_PADRAO = { rio_doc: '', rio_rev: '0', validade_docs: JSON.stringify(DOCS_PADRAO) };
 
-const PERFIS = ['Administrador', 'Técnico', 'Secretária'];
+const PERFIS = ['Administrador', 'Técnico', 'Secretária', 'Cliente'];
 /* O que cada perfil pode fazer. Vamos ajustando aos poucos.
    editar: true = qualquer registro | 'proprios' = só os que ele criou
+   Cliente: pessoa da empresa atendida. Só enxerga a(s) empresa(s) dela e só lança os dados mensais de indicadores.
    agenda (cronograma): true = monta e altera tudo | 'atribuidas' = só as visitas dela */
 const PERM = {
   'Administrador': { lancar: true, editar: true, excluir: true, admin: true, agenda: true },
   'Técnico': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: 'atribuidas' },
-  'Secretária': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: true }
+  'Secretária': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: true },
+  'Cliente': { lancar: false, editar: false, excluir: false, admin: false, agenda: false, cliente: true }
 };
-const MODULOS = ['rio', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao'];
+const MODULOS = ['rio', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao', 'indicador'];
 
 /* ===================== INSTALAÇÃO ===================== */
 function instalar() {
@@ -150,12 +152,17 @@ const API = {
   salvarUsuario: salvarUsuario,
   importarEmpresas: importarEmpresas,
   midias: midias,
-  salvarConfig: salvarConfig
+  salvarConfig: salvarConfig,
+  salvarAssinatura: salvarAssinatura
 };
 
 /* ===================== ACESSO ===================== */
 function normUser_(s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim(); }
-function pubUser_(u) { return { id: u.id, nome: u.nome, login: u.login, email: u.email || '', perfil: u.perfil, ativo: u.ativo, perm: PERM[u.perfil] || {} }; }
+const ehCliente_ = u => u.perfil === 'Cliente';
+const empresasDe_ = u => String(u.empresas || '').split(',').filter(Boolean);
+/* dados do próprio usuário (a assinatura só vai para o dono dela) */
+function meuUser_(u) { return Object.assign(pubUser_(u), { assinatura: u.assinatura || '' }); }
+function pubUser_(u) { return { id: u.id, nome: u.nome, login: u.login, email: u.email || '', perfil: u.perfil, ativo: u.ativo, empresas: empresasDe_(u), perm: PERM[u.perfil] || {} }; }
 
 function login(loginTxt, senha) {
   loginTxt = normUser_(loginTxt);   // entra pelo nome de usuário (ou pelo e-mail, se cadastrado)
@@ -176,7 +183,7 @@ function login(loginTxt, senha) {
     append_('Sessoes', { token: token, usuario: u.id, criado: agora, expira: exp });
   });
   log_(u, 'login', '');
-  return { token: token, usuario: pubUser_(u), expira: exp };
+  return { token: token, usuario: meuUser_(u), expira: exp };
 }
 
 function auth_(token, soAdmin) {
@@ -256,6 +263,12 @@ function salvarUsuario(token, d) {
   d = d || {};
   const v = validaUsuario_(d), nome = v.nome, lg = v.lg, em = v.em;
   if (PERFIS.indexOf(d.perfil) < 0) throw Error('Perfil inválido.');
+  let emps = [];
+  if (d.perfil === 'Cliente') {
+    const existem = rows_('Empresas').map(e => e.id);
+    emps = (Array.isArray(d.empresas) ? d.empresas : []).map(String).filter((x, i, a) => existem.indexOf(x) >= 0 && a.indexOf(x) === i).slice(0, 50);
+    if (!emps.length) throw Error('Escolha a empresa do cliente.');
+  }
   return lock_(() => {
     const todos = rows_('Usuarios');
     duplicado_(todos, d.id, lg, em);
@@ -263,7 +276,7 @@ function salvarUsuario(token, d) {
     if (u && u.id === adm.id && (d.ativo !== 'Sim' || d.perfil !== 'Administrador')) throw Error('Você não pode desativar o seu próprio acesso.');
     const novo = !u;
     if (novo) u = { id: Utilities.getUuid() };
-    u.nome = nome; u.login = lg; u.email = em; u.perfil = d.perfil; u.ativo = d.ativo === 'Não' ? 'Não' : d.ativo === 'Pendente' ? 'Pendente' : 'Sim';
+    u.nome = nome; u.login = lg; u.email = em; u.perfil = d.perfil; u.empresas = emps.join(','); u.ativo = d.ativo === 'Não' ? 'Não' : d.ativo === 'Pendente' ? 'Pendente' : 'Sim';
     if (d.senha) {
       if (String(d.senha).length < 6) throw Error('A senha precisa ter pelo menos 6 caracteres.');
       u.salt = Utilities.getUuid(); u.hash = hash_(d.senha, u.salt);
@@ -272,6 +285,27 @@ function salvarUsuario(token, d) {
     if (novo) append_('Usuarios', u); else write_('Usuarios', u._row, u);
     log_(adm, novo ? 'novo usuário' : 'editou usuário', lg);
     return pubUser_(u);
+  });
+}
+
+/* Assinatura do próprio usuário (PNG). Fica no Drive e só é entregue ao dono. */
+function salvarAssinatura(token, b64) {
+  const u = auth_(token);
+  if (ehCliente_(u)) throw Error('Sem permissão.');
+  b64 = String(b64 || '');
+  if (b64 && (b64.length > 300000 || !/^iVBOR[A-Za-z0-9+/]+={0,2}$/.test(b64))) throw Error('Imagem da assinatura inválida ou muito grande.');
+  return lock_(() => {
+    const x = rows_('Usuarios').find(y => y.id === u.id);
+    let chave = '';
+    if (b64) {
+      chave = 'ass-' + Utilities.getUuid();
+      const arq = subPasta_(pastaRaiz_(), 'Assinaturas dos usuários').createFile(Utilities.newBlob(Utilities.base64Decode(b64), 'image/png', 'Assinatura - ' + limpaNome_(x.nome) + '.png'));
+      append_('Midias', { chave: chave, arquivo: arq.getId(), registro: 'assinatura:' + u.id, mime: 'image/png', criado: agora_(), criadoPor: u.login });
+    }
+    x.assinatura = chave; x.atualizado = agora_(); x.atualizadoPor = u.login;
+    write_('Usuarios', x._row, x);
+    log_(u, b64 ? 'cadastrou assinatura' : 'removeu assinatura', '');
+    return meuUser_(x);
   });
 }
 
@@ -324,12 +358,15 @@ function regPub_(r) {
 
 function salvarRegistro_(u, o, todos) {
   const perm = PERM[u.perfil];
+  if (ehCliente_(u) && o.modulo !== 'indicador') throw Error('Sem permissão.');
   if (!/^[\w-]{8,80}$/.test(String(o.id || ''))) throw Error('Identificador inválido.');
   if (MODULOS.indexOf(o.modulo) < 0) throw Error('Módulo inválido.');
   if (!o.empresa) throw Error('Registro sem empresa.');
   if (o.empresa === '*' && o.modulo !== 'agenda') throw Error('Registro sem empresa.');
   const ex = todos.find(x => x.id === o.id);
+  if (ex && (ex.modulo !== o.modulo || (o.modulo !== 'agenda' && ex.empresa !== String(o.empresa)))) throw Error('Identificador já usado em outro registro.');
   if (o.modulo === 'agenda') return salvarAgenda_(u, o, ex, todos);
+  if (o.modulo === 'indicador') return salvarIndicador_(u, o, ex, todos);
   if (o.modulo === 'rio') {
     const d = o.dados || {};
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data || '')) throw Error('RIO sem data da ocorrência.');
@@ -350,6 +387,23 @@ function salvarRegistro_(u, o, todos) {
   if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
   if (o.modulo === 'rio') { try { organizarMidiasRio_(r, o.dados); } catch (e) { } }   // organização do Drive nunca impede salvar
   if (o.modulo === 'inspecao') { try { organizarMidiasInsp_(r, o.dados); } catch (e) { } }
+  if (o.modulo === 'auditoria') { try { organizarMidiasInsp_(r, o.dados); } catch (e) { } }
+  return { obj: regPub_(r) };
+}
+
+/* Dados mensais para os indicadores: um registro por empresa e por mês.
+   O cliente lança só os da empresa dele; a equipe da Romseg também pode lançar e corrigir. */
+function salvarIndicador_(u, o, ex, todos) {
+  const d = o.dados || {}, emp = String(o.empresa);
+  if (ehCliente_(u) ? empresasDe_(u).indexOf(emp) < 0 : !PERM[u.perfil].lancar) throw Error('Sem permissão para esta empresa.');
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(d.mes || '')) throw Error('Mês inválido.');
+  if (String(o.id) !== 'ind-' + emp + '-' + d.mes) throw Error('Identificador inválido.');
+  if (ex && (o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
+  const json = JSON.stringify(d);
+  if (json.length > 45000) throw Error('Registro grande demais. Reduza os textos.');
+  const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, criadoPorId: u.id, excluido: '' };
+  r.empresa = emp; r.modulo = 'indicador'; r.data = d.mes + '-01'; r.json = json; r.excluido = ''; r.atualizado = agora_(); r.atualizadoPor = u.login;
+  if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
   return { obj: regPub_(r) };
 }
 
@@ -414,16 +468,18 @@ function organizarMidiasRio_(r, d, empresas, mapa) {
     } catch (err) { }
   });
 }
-/* Anexos de uma inspeção: Fotos e assinaturas / EMPRESA (cód.) / Inspeção 2026-12-15 (id)
+/* Também atende as auditorias: "Auditoria 2026-12-15 - Ocorrência 02.jpg"
+   Anexos de uma inspeção: Fotos e assinaturas / EMPRESA (cód.) / Inspeção 2026-12-15 (id)
    e renomeia: "Inspeção 2026-12-15 - Item 02.jpg" */
 function organizarMidiasInsp_(r, d, empresas, mapa) {
   const itens = [];
   Object.keys((d && d.resp) || {}).forEach(n => { const a = d.resp[n].anexo; if (a && a.chave) itens.push([a.chave, 'Item ' + String(a.item || n).padStart(2, '0')]); });
+  if (r.modulo === 'auditoria') ((d && d.itens) || []).forEach((x, i) => { if (x.foto) itens.push([x.foto, 'Ocorrência ' + String(i + 1).padStart(2, '0')]); });
   if (!itens.length) return;
   empresas = empresas || rows_('Empresas');
   if (!mapa) { mapa = {}; rows_('Midias').forEach(x => mapa[x.chave] = x); }
   const e = empresas.find(x => x.id === r.empresa) || {};
-  const ident = 'Inspeção ' + String(d.data || '').slice(0, 10);
+  const ident = (r.modulo === 'auditoria' ? 'Auditoria ' : 'Inspeção ') + String(d.data || '').slice(0, 10);
   const pasta = subPasta_(subPasta_(pastaMidias_(), limpaNome_((e.fantasia || e.razao || 'Sem empresa') + (e.codigo ? ' (cód. ' + e.codigo + ')' : ''))), ident + ' (' + String(r.id).slice(-4) + ')');
   itens.forEach(([k, rot]) => {
     const m = mapa[k]; if (!m) return;
@@ -446,7 +502,7 @@ function organizarDrive() {
   let n = 0;
   rows_('Registros').forEach(r => {
     if (r.excluido === 'Sim') return;
-    if (r.modulo === 'inspecao') { try { organizarMidiasInsp_(r, JSON.parse(r.json || '{}'), empresas, mapa); n++; } catch (e) { } return; }
+    if (r.modulo === 'inspecao' || r.modulo === 'auditoria') { try { organizarMidiasInsp_(r, JSON.parse(r.json || '{}'), empresas, mapa); n++; } catch (e) { } return; }
     if (r.modulo !== 'rio') return;
     try { organizarMidiasRio_(r, JSON.parse(r.json || '{}'), empresas, mapa); n++; } catch (e) { }
   });
@@ -454,6 +510,7 @@ function organizarDrive() {
 }
 const EXT_ = { 'image/png': '.png', 'image/jpeg': '.jpg', 'application/pdf': '.pdf' };
 function salvarMidia_(u, op) {
+  if (ehCliente_(u)) throw Error('Sem permissão.');
   const chave = String(op.chave || ''), b64 = String(op.b64 || ''), mime = String(op.mime || '');
   if (!/^[\w-]{8,80}$/.test(chave)) throw Error('Foto com identificador inválido.');
   if (['image/jpeg', 'image/png', 'application/pdf'].indexOf(mime) < 0) throw Error('Tipo de arquivo não aceito.');
@@ -465,12 +522,13 @@ function salvarMidia_(u, op) {
   return {};
 }
 function midias(token, chaves) {
-  auth_(token);
-  if (!Array.isArray(chaves)) return {};
+  const u = auth_(token);
+  if (ehCliente_(u) || !Array.isArray(chaves)) return {};
   const mapa = {}; rows_('Midias').forEach(x => mapa[x.chave] = x);
   const out = {};
   chaves.slice(0, 20).forEach(k => {
     const m = mapa[k]; if (!m) return;
+    if (/^assinatura:/.test(m.registro) && m.registro !== 'assinatura:' + u.id) return;   // assinatura: só para o dono
     try { out[k] = { mime: m.mime, b64: Utilities.base64Encode(DriveApp.getFileById(m.arquivo).getBlob().getBytes()) }; } catch (e) { }
   });
   return out;
@@ -509,6 +567,7 @@ function salvarAgenda_(u, o, ex, todos) {
 }
 
 function excluirRegistro_(u, id, todos) {
+  if (ehCliente_(u)) throw Error('Sem permissão para excluir.');
   const ex = todos.find(x => x.id === id);
   if (!ex) return { obj: null };
   if (!(PERM[u.perfil].excluir || (ex.modulo === 'agenda' && PERM[u.perfil].agenda === true))) throw Error('Sem permissão para excluir.');
@@ -527,7 +586,7 @@ function sincronizar(token, req) {
   req = req || {};
   return lock_(() => {
     const ops = Array.isArray(req.ops) ? req.ops.slice(0, 200) : [];
-    if (ops.some(o => o.tipo === 'midia')) pastaMidias_();
+    if (!ehCliente_(u) && ops.some(o => o.tipo === 'midia')) pastaMidias_();
     const todos = rows_('Registros');
     const resultados = ops.map(op => {
       try {
@@ -544,10 +603,15 @@ function sincronizar(token, req) {
     });
     const agora = agora_(), desde = String(req.desde || '');
     const novos = x => !desde || x.atualizado > desde;
+    if (ehCliente_(u)) {   // o cliente recebe só a empresa dele e só os dados mensais
+      const minhas = empresasDe_(u), dele = x => minhas.indexOf(x.empresa) >= 0 && x.modulo === 'indicador';
+      return { agora: agora, versao: VERSAO_API, usuario: meuUser_(u), cfg: {}, resultados: resultados, usuarios: [], registros: todos.filter(dele).map(regPub_),
+        empresas: rows_('Empresas').filter(e => minhas.indexOf(e.id) >= 0).map(e => ({ id: e.id, razao: e.razao, fantasia: e.fantasia, cnpj: e.cnpj, cidade: e.cidade, uf: e.uf, ativo: e.ativo, atualizado: e.atualizado })) };
+    }
     return {
       agora: agora,
       versao: VERSAO_API,
-      usuario: pubUser_(u),
+      usuario: meuUser_(u),
       cfg: cfg_(),
       resultados: resultados,
       empresas: rows_('Empresas').filter(novos).map(e => limpa_(e)),
