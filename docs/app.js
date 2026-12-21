@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.6.1';
+const VERSAO_APP = '0.7.0';
 const VERSAO_SERVIDOR = 4;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -245,11 +245,39 @@ async function sincronizar(manual) {
   }
 }
 function status() {
-  const b = $('#bSync'); if (!b) return;
   const n = S.fila.length, erros = S.fila.filter(f => f.erro).length;
-  b.className = 'sync ' + (S.sync.rodando ? 'run' : !navigator.onLine ? 'off' : n ? 'pend' : 'on');
-  $('#syncTxt').textContent = S.sync.rodando ? 'Sincronizando…' : !navigator.onLine ? (n ? `Offline · ${n} a enviar` : 'Offline')
+  const cls = 'sync ' + (S.sync.rodando ? 'run' : !navigator.onLine ? 'off' : n ? 'pend' : 'on');
+  const txt = S.sync.rodando ? 'Sincronizando…' : !navigator.onLine ? (n ? `Offline · ${n} a enviar` : 'Offline')
     : erros ? `${erros} com erro` : n ? `${n} a enviar` : 'Sincronizado';
+  $$('[data-sync]').forEach(b => { b.className = cls; });
+  $$('.syncTxt').forEach(t => { t.textContent = txt; });
+}
+/* Menu fixo: lateral no computador, embaixo no celular. "qual" marca a área em que a pessoa está. */
+let AREA = 'mural';
+function menu(qual) {
+  if (qual) AREA = qual;
+  document.body.classList.remove('entrada');
+  const itens = [['mural', 'Mural', 1, ''], ['empresa', 'Empresas', 1, ''], ['cal', 'Cronograma', 1, ''],
+    ['graf', 'Controle de visitas', perm().agenda === true, 'so-d'], ['ajuste', 'Administração', isAdm(), 'so-d'], ['mais', 'Mais', 1, 'so-m']].filter(x => x[2]);
+  const mob = AREA === 'graf' || AREA === 'ajuste' ? 'mais' : AREA, pend = isAdm() ? pendUsr() : 0;
+  $('#menuI').innerHTML = itens.map(([k, l, , c]) => `<button class="${c} ${k === AREA || (k === 'mais' && k === mob) ? 'on' : ''}" ${k === AREA ? 'aria-current="page"' : ''} data-ir="${k}"><em class="i i-${k}"></em><span>${l}</span>${pend && (k === 'ajuste' || k === 'mais') ? `<span class="n">${pend}</span>` : ''}</button>`).join('');
+  $('#bQuem').innerHTML = `<b>${esc((S.user || {}).nome)}</b><span>${esc((S.user || {}).perfil)}</span>`;
+  const ir = { mural, empresa: telaEmpresas, cal: () => { CW = segunda(hoje()); cronograma(); }, graf: controleVisitas, ajuste: administracao, mais: telaMais };
+  $$('[data-ir]').forEach(b => b.onclick = () => sairTela(ir[b.dataset.ir]));
+}
+function semMenu() { document.body.classList.add('entrada'); }
+const MARCA = '<div class="marca"><img src="img/simbolo.png" alt=""><img src="img/nome.png" alt="Romseg"></div>';
+const SETA = '<em class="i i-vai seta"></em>';
+/* Conta da pessoa e, no celular, o que não cabe no menu de baixo */
+function telaMais() {
+  VIEW = telaMais; menu('mais'); $('#empTopo').textContent = 'Mais opções';
+  const it = (k, ic, t, d) => `<button class="tile" data-k="${k}"><div class="ic"><em class="i i-${ic}"></em></div><div><b>${t}</b><span>${d}</span></div>${SETA}</button>`;
+  $('#view').innerHTML = `<div class="cab"><div><small>${esc(S.user.perfil)}</small><h1>${esc(S.user.nome)}</h1></div></div><div class="tiles">
+   ${perm().agenda === true ? it('ctl', 'graf', 'Controle de visitas', 'Periodicidade e situação por empresa') : ''}${isAdm() ? it('adm', 'ajuste', 'Administração', 'Usuários, documentos e configurações') : ''}
+   ${it('sync', 'sync', 'Sincronização', 'O que falta enviar e conflitos')}${it('senha', 'chave', 'Trocar senha', 'Altere a sua senha de acesso')}${it('sair', 'sair', 'Sair', 'Encerrar o acesso neste aparelho')}</div>`;
+  const M = { ctl: controleVisitas, adm: administracao, sync: telaSync, senha: trocarSenha, sair };
+  $$('[data-k]').forEach(b => b.onclick = () => M[b.dataset.k]());
+  window.scrollTo(0, 0);
 }
 async function sessaoExpirada() {
   S.token = ''; await kv.set('token', '');
@@ -259,8 +287,8 @@ async function sessaoExpirada() {
 
 /* ===================== TELAS: CONFIGURAÇÃO E LOGIN ===================== */
 function telaServidor() {
-  VIEW = null;
-  $('#view').innerHTML = `<div class="box"><h2>Configurar servidor</h2>
+  VIEW = null; semMenu();
+  $('#view').innerHTML = `<div class="box">${MARCA}<h2>Configurar servidor</h2>
    <p class="hint">Cole o endereço do App da Web do Apps Script (termina em <b>/exec</b>). Isso é feito uma vez só em cada aparelho.</p>
    <div class="f"><label>Endereço do servidor</label><input id="sUrl" value="${esc(S.api)}" placeholder="https://script.google.com/macros/s/…/exec"></div>
    <button class="pri" id="sOk" style="width:100%">Testar e salvar</button></div>`;
@@ -269,13 +297,13 @@ function telaServidor() {
     if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u)) return toast('Endereço inválido. Ele deve começar com https://script.google.com/macros/s/ e terminar em /exec');
     const ant = S.api; S.api = u;
     try { await call('Testando…', 'ping'); } catch (e) { S.api = ant; return; }
-    await kv.set('api', u); toast('Servidor configurado ✔'); telaLogin();
+    await kv.set('api', u); toast('Servidor configurado'); telaLogin();
   };
 }
 
 function telaLogin() {
-  VIEW = null; $('#empTopo').textContent = 'Gestão Integrada de SST';
-  $('#view').innerHTML = `<form class="box" id="fL"><h2>Entrar</h2>
+  VIEW = null; semMenu(); $('#empTopo').textContent = 'Gestão Integrada de SST';
+  $('#view').innerHTML = `<form class="box" id="fL">${MARCA}<div><h2>Entrar no portal</h2><p class="hint" style="font-size:15px;margin-top:4px">Gestão integrada de SST</p></div>
    ${navigator.onLine ? '' : '<div class="aviso">Você está sem internet. O primeiro acesso em cada aparelho precisa de conexão.</div>'}
    <div class="f"><label>Usuário</label><input name="login" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required value="${esc((S.user || {}).login || '')}" placeholder="Ex.: romel"></div>
    <div class="f"><label>Senha</label><input name="senha" type="password" autocomplete="current-password" required></div>
@@ -301,8 +329,8 @@ function telaLogin() {
 }
 
 function telaCadastro() {
-  VIEW = null;
-  $('#view').innerHTML = `<form class="box" id="fC"><h2>Pedir acesso</h2>
+  VIEW = null; semMenu();
+  $('#view').innerHTML = `<form class="box" id="fC">${MARCA}<h2>Pedir acesso</h2>
    <p class="hint">Preencha seus dados. O administrador vai aprovar e definir o seu perfil; depois disso você já consegue entrar.</p>
    ${navigator.onLine ? '' : '<div class="aviso">Você está sem internet. O cadastro precisa de conexão.</div>'}
    <div class="f"><label>Nome completo</label><input name="nome" required autocomplete="name"></div>
@@ -311,7 +339,7 @@ function telaCadastro() {
    <div class="f"><label>Senha (mínimo 6 caracteres)</label><input name="senha" type="password" required autocomplete="new-password"></div>
    <div class="f"><label>Repita a senha</label><input name="senha2" type="password" required autocomplete="new-password"></div>
    <button class="pri" style="width:100%">Enviar cadastro</button>
-   <p style="text-align:center;margin:14px 0 0"><a href="#" id="lVolta">← Voltar para o login</a></p></form>`;
+   <p style="text-align:center;margin:14px 0 0"><a href="#" id="lVolta"><em class="i i-volta"></em> Voltar para o login</a></p></form>`;
   $('#lVolta').onclick = e => { e.preventDefault(); telaLogin(); };
   $('#fC').onsubmit = async e => {
     e.preventDefault();
@@ -320,7 +348,7 @@ function telaCadastro() {
     if (d.senha.length < 6) return toast('A senha precisa ter pelo menos 6 caracteres.');
     delete d.senha2;
     let r; try { r = await call('Enviando…', 'cadastrar', d); } catch (x) { return; }
-    $('#view').innerHTML = `<div class="box"><h2>Cadastro enviado ✔</h2><p>Seu usuário é <b>${esc(r.login)}</b>.</p>
+    $('#view').innerHTML = `<div class="box">${MARCA}<h2>Cadastro enviado</h2><p>Seu usuário é <b>${esc(r.login)}</b>.</p>
      <p>Assim que o administrador aprovar, você poderá entrar com ele e a senha que criou.</p><button class="pri" id="bOk" style="width:100%">Ir para o login</button></div>`;
     S.user = Object.assign({}, S.user || {}, { login: r.login });
     $('#bOk').onclick = telaLogin;
@@ -337,29 +365,25 @@ async function sair() {
 /* ===================== ESCOLHA DA EMPRESA ===================== */
 let BUSCA = '';
 async function telaEmpresas() {
-  VIEW = telaEmpresas; SUJO = false;
+  VIEW = telaEmpresas; SUJO = false; menu('empresa');
   $('#empTopo').textContent = 'Escolha a empresa';
   const rec = ((await kv.get('recentes')) || []).map(empresa).filter(Boolean);
   const q = norm(BUSCA).trim(), qd = q.replace(/\D/g, '');
   const achados = q ? S.empresas.filter(e => norm([e.fantasia, e.razao, e.cidade, e.codigo].join(' ')).includes(q) || (qd.length >= 3 && String(e.cnpj || e.cpf || '').replace(/\D/g, '').includes(qd))) : [];
   const item = e => `<button class="emp" data-id="${esc(e.id)}"><b>${esc(nomeEmp(e))}</b><small>${esc(e.razao && e.razao !== e.fantasia ? e.razao + ' · ' : '')}${esc(e.cnpj || e.cpf || '')}${e.cidade ? ' · ' + esc(e.cidade) + '/' + esc(e.uf) : ''}</small></button>`;
   $('#view').innerHTML = `
-   <p class="hello">Olá, <b>${esc(S.user.nome)}</b>. Qual empresa você vai atender?</p>
+   <div class="cab"><div><small>${S.empresas.length} empresas cadastradas</small><h1>Qual empresa você vai atender?</h1></div></div>
    <div class="toolbar"><input id="q" placeholder="Buscar por nome, fantasia, CNPJ, cidade ou código…" value="${esc(BUSCA)}" autocomplete="off"></div>
    ${!S.empresas.length ? `<div class="empty">Nenhuma empresa no aparelho ainda.${isAdm() ? '<br><br><button class="pri" id="bImp">Importar planilha de empresas</button>' : '<br>Conecte-se à internet e aguarde a sincronização.'}</div>` :
      q ? (achados.length ? achados.slice(0, 60).map(item).join('') + (achados.length > 60 ? `<p class="hint">Mostrando 60 de ${achados.length}. Refine a busca.</p>` : '') : '<div class="empty">Nenhuma empresa encontrada.</div>')
-       : (rec.length ? `<div class="grp">Usadas recentemente</div>${rec.map(item).join('')}` : '') + `<p class="hint">${S.empresas.length} empresas cadastradas. Digite para buscar.</p>`}
-   <div class="toolbar" style="margin-top:20px"><button id="bVolta">← Mural</button><div class="sp"></div>${isAdm() ? `<button id="bUsr">👤 Usuários${pendUsr() ? ` <b style="color:var(--red)">(${pendUsr()} aguardando)</b>` : ''}</button>` : ''}<button id="bSair">Sair</button></div>`;
+       : (rec.length ? `<div class="grp">Usadas recentemente</div>${rec.map(item).join('')}` : '') + '<p class="hint">Digite para buscar em todas as empresas.</p>'}`;
   const qi = $('#q');
   qi.oninput = () => { BUSCA = qi.value; const p = qi.selectionStart; telaEmpresas().then(() => { $('#q').focus(); $('#q').setSelectionRange(p, p); }); };
   $$('.emp').forEach(b => b.onclick = () => escolher(b.dataset.id));
   if ($('#bImp')) $('#bImp').onclick = telaImportar;
-  $('#bVolta').onclick = mural;
-  $('#bSair').onclick = sair;
-  if ($('#bUsr')) $('#bUsr').onclick = abrirUsuarios;
 }
 async function escolher(id, semAbrir) {
-  S.empresaId = id; BUSCA = '';
+  S.empresaId = id; BUSCA = ''; menu('empresa');
   await kv.set('empresa', id);
   const rec = ((await kv.get('recentes')) || []).filter(x => x !== id); rec.unshift(id);
   await kv.set('recentes', rec.slice(0, 8));
@@ -368,19 +392,19 @@ async function escolher(id, semAbrir) {
 
 /* ===================== INÍCIO ===================== */
 const MODS = [
-  { id: 'rio', ic: '⚠', nome: 'Investigação de acidentes (RIO)', desc: 'Acidentes, incidentes e desvios críticos', ok: true },
-  { id: 'cipa', ic: '👥', nome: 'Processo da CIPA', desc: 'Eleição eletrônica, posse, reuniões e treinamento', ok: true },
-  { id: 'inspecao', ic: '📋', nome: 'Inspeções (check lists)', desc: 'Posto, GRO e auditoria geral por NR, com gráfico e PDF', ok: true },
-  { id: 'auditoria', ic: '🔎', nome: 'Auditorias', desc: 'Requisitos, evidências e não conformidades' },
-  { id: 'validade', ic: '📅', nome: 'Controle de validades', desc: 'PGR, PCMSO, laudos, AVCB, brigada', ok: true },
-  { id: 'plano', ic: '📌', nome: 'Plano de ação integrado', desc: 'Todas as ações da empresa', ok: true },
-  { id: 'treinamento', ic: '🎓', nome: 'Treinamentos', desc: 'Turmas, participantes e vencimentos' }
+  { id: 'rio', ic: 'rio', nome: 'Investigação de acidentes (RIO)', desc: 'Acidentes, incidentes e desvios críticos', ok: true },
+  { id: 'cipa', ic: 'cipa', nome: 'Processo da CIPA', desc: 'Eleição eletrônica, posse, reuniões e treinamento', ok: true },
+  { id: 'inspecao', ic: 'inspecao', nome: 'Inspeções (check lists)', desc: 'Posto, GRO e auditoria geral por NR, com gráfico e PDF', ok: true },
+  { id: 'auditoria', ic: 'auditoria', nome: 'Auditorias', desc: 'Requisitos, evidências e não conformidades' },
+  { id: 'validade', ic: 'cal', nome: 'Controle de validades', desc: 'PGR, PCMSO, laudos, AVCB, brigada', ok: true },
+  { id: 'plano', ic: 'plano', nome: 'Plano de ação integrado', desc: 'Todas as ações da empresa', ok: true },
+  { id: 'treinamento', ic: 'cap', nome: 'Treinamentos', desc: 'Turmas, participantes e vencimentos' }
 ];
 const atrasada = a => a.status !== 'Concluída' && a.prazo && a.prazo < hoje();
 
 function home() {
   if (!S.empresaId || !empresa(S.empresaId)) return telaEmpresas();
-  VIEW = home; SUJO = false;
+  VIEW = home; SUJO = false; menu('empresa');
   const e = empresa(S.empresaId);
   $('#empTopo').textContent = nomeEmp(e);
   const rios = regsEmp('rio'), riosAb = rios.filter(r => rioSt(r.dados) === 'ab').length;
@@ -388,22 +412,21 @@ function home() {
   const conflitos = S.fila.filter(f => f.erro).length;
   const val = validadesDe(S.empresaId), vv = val.filter(x => x.st === 'vencido'), va = val.filter(x => x.st === 'avencer');
   $('#view').innerHTML = `
-   <div class="ttl"><button id="bMural">← Mural</button><h2>${esc(nomeEmp(e))}</h2><button id="bTroca">⇄ Trocar</button></div>
-   <p class="hint" style="margin-top:-6px">${esc(e.razao || '')}${e.cnpj ? ' · CNPJ ' + esc(e.cnpj) : ''}${e.cnae ? ' · CNAE ' + esc(e.cnae) : ''}${e.grau ? ' · Grau de risco ' + esc(e.grau) : ''}</p>
-   ${vv.length ? `<button class="al v" data-m="validade">⛔ <span><b>Documento(s) vencido(s):</b> ${vv.map(x => esc(x.doc.nome.split(' - ')[0]) + ' (' + fmtD(x.d.vencimento) + ')').join(' · ')}</span><u>Ver</u></button>` : ''}
-   ${va.length ? `<button class="al a" data-m="validade">⏰ <span><b>A vencer em 30 dias:</b> ${va.map(x => esc(x.doc.nome.split(' - ')[0]) + ' (' + fmtD(x.d.vencimento) + ')').join(' · ')}</span><u>Ver</u></button>` : ''}
-   ${conflitos ? `<div class="erro">⚠ ${conflitos} alteração(ões) não puderam ser enviadas. <a href="#" id="lPend">Ver detalhes</a></div>` : ''}
+   <div class="cab"><div><small>Empresa em atendimento</small><h1>${esc(nomeEmp(e))}</h1></div><button id="bTroca">Trocar empresa</button></div>
+   <p class="hint" style="margin:-18px 0 22px">${esc(e.razao || '')}${e.cnpj ? ' · CNPJ ' + esc(e.cnpj) : ''}${e.cnae ? ' · CNAE ' + esc(e.cnae) : ''}${e.grau ? ' · Grau de risco ' + esc(e.grau) : ''}</p>
+   ${vv.length ? `<button class="al v" data-m="validade"><em class="i i-alerta"></em> <span><b>Documento(s) vencido(s):</b> ${vv.map(x => esc(x.doc.nome.split(' - ')[0]) + ' (' + fmtD(x.d.vencimento) + ')').join(' · ')}</span><u>Ver</u></button>` : ''}
+   ${va.length ? `<button class="al a" data-m="validade"><em class="i i-relogio"></em> <span><b>A vencer em ${DIAS_AVISO} dias:</b> ${va.map(x => esc(x.doc.nome.split(' - ')[0]) + ' (' + fmtD(x.d.vencimento) + ')').join(' · ')}</span><u>Ver</u></button>` : ''}
+   ${conflitos ? `<div class="erro"><em class="i i-alerta"></em> ${conflitos} alteração(ões) não puderam ser enviadas. <a href="#" id="lPend">Ver detalhes</a></div>` : ''}
    <div class="cards">
     <div class="card ${abertas.length ? 'alert' : ''}"><b>${abertas.length}</b><span>Ações abertas</span></div>
     <div class="card ${atr ? 'alert' : ''}"><b>${atr}</b><span>Ações atrasadas</span></div>
     <div class="card ${riosAb ? 'alert' : ''}"><b>${riosAb}</b><span>RIOs em aberto</span></div>
     <div class="card ${vv.length ? 'alert' : ''}"><b>${vv.length + va.length}</b><span>Validades em alerta</span></div>
    </div>
-   ${quadroVisitas(e)}
    <div class="grp">Módulos</div>
-   <div class="tiles">${MODS.map(m => `<button class="tile ${m.ok ? '' : 'off'}" data-m="${m.id}"><div class="ic">${m.ic}</div><div><b>${esc(m.nome)}</b><span>${m.ok ? esc(m.desc) : 'Em construção'}</span></div>${m.id === 'plano' && atr ? `<i class="badge">${atr}</i>` : ''}</button>`).join('')}</div>
-   `;
-  $('#bTroca').onclick = telaEmpresas; $('#bMural').onclick = mural;
+   <div class="tiles">${MODS.map(m => `<button class="tile ${m.ok ? '' : 'off'}" data-m="${m.id}"><div class="ic"><em class="i i-${m.ic}"></em></div><div><b>${esc(m.nome)}</b><span>${esc(m.desc)}</span></div>${m.id === 'plano' && atr ? `<i class="badge">${atr} atrasada(s)</i>` : m.id === 'validade' && vv.length ? `<i class="badge">${vv.length} vencido(s)</i>` : m.id === 'rio' && riosAb ? `<span class="tag s-ab">${riosAb} em aberto</span>` : ''}${m.ok ? SETA : '<span class="hint">Em construção</span>'}</button>`).join('')}</div>
+   ${quadroVisitas(e)}`;
+  $('#bTroca').onclick = telaEmpresas;
   if ($('#bHistV')) $('#bHistV').onclick = () => relatorioVisitas([e], nomeEmp(e));
   if ($('#bCfgV')) $('#bCfgV').onclick = () => contratoForm(e);
   $$('#qVis [data-v]').forEach(b => b.onclick = () => abrirVisita(S.registros.find(r => r.id === b.dataset.v)));
@@ -412,7 +435,7 @@ function home() {
   $$('[data-m]').forEach(b => b.onclick = () => M[b.dataset.m] ? M[b.dataset.m]() : toast('Este módulo ainda está em construção.'));
   window.scrollTo(0, 0);
 }
-function topo(t) { return `<div class="ttl"><button id="bVolta">← Voltar</button><h2>${esc(t)}</h2></div>`; }
+function topo(t) { return `<div class="ttl"><button id="bVolta"><em class="i i-volta"></em> Voltar</button><h2>${esc(t)}</h2></div>`; }
 async function sairTela(fn) { if (SUJO && !(await confirma('Há alterações não salvas. Sair mesmo assim?', 'Sair'))) return; SUJO = false; fn(); }
 function ligaVolta(fn) { const b = $('#bVolta'); if (b) b.onclick = () => sairTela(fn || home); }
 function tituloReg(r) { if (!r) return ''; const d = r.dados || {}; return r.modulo === 'agenda' ? 'Cronograma – ' + fmtD(d.data) + ' – ' + ondeVisita(d) : r.modulo === 'validade' ? 'Validade – ' + (d.doc || '') : r.modulo === 'cipa' ? (d.tipo === 'reuniao' ? 'CIPA – reunião ' + fmtD(d.data) : d.tipo === 'urna' ? 'CIPA – ' + (d.nome || 'urna') : 'CIPA – Gestão ' + (d.gestao || '')) : r.modulo === 'inspecao' ? 'Inspeção – ' + fmtD(d.data) + ' – ' + ((CHECKLISTS[d.modelo] || {}).nome || '') : r.modulo === 'rio' ? 'RIO ' + numStr(d) + ' – ' + (d.tipoOcorr || '') + (d.local ? ' – ' + d.local : '') : d.acao || d.titulo || d.descricao || r.modulo; }
@@ -451,7 +474,7 @@ function plano() {
     ${perm().lancar ? '<button class="pri" id="bNova">+ Nova ação</button>' : ''}
    </div>
    ${lista.length ? `<div style="overflow:auto"><table class="list"><thead><tr><th>Ação</th><th class="hide-m">Origem</th><th class="hide-m">Responsável</th><th>Prazo</th><th>Situação</th></tr></thead><tbody>
-    ${lista.map(x => { const a = x.a, r = x.r; return `<tr class="cl" data-id="${esc(r.id)}" data-i="${x.tipo === 'rio' ? x.i : ''}"><td>${esc(a.acao)}${r._pendente ? ' <span class="tag s-na" title="Ainda não enviada ao servidor">⏳</span>' : ''}</td><td class="hide-m">${esc(a.origem) || '—'}</td><td class="hide-m">${esc(a.responsavel) || '—'}</td>
+    ${lista.map(x => { const a = x.a, r = x.r; return `<tr class="cl" data-id="${esc(r.id)}" data-i="${x.tipo === 'rio' ? x.i : ''}"><td>${esc(a.acao)}${r._pendente ? ' <span class="tag s-na" title="Ainda não enviada ao servidor"><em class="i i-relogio"></em></span>' : ''}</td><td class="hide-m">${esc(a.origem) || '—'}</td><td class="hide-m">${esc(a.responsavel) || '—'}</td>
      <td class="${atrasada(a) ? 'late' : ''}" style="white-space:nowrap">${fmtD(a.prazo) || '—'}</td><td><span class="tag ${tag(a)}">${atrasada(a) ? 'Atrasada' : esc(a.status)}</span></td></tr>`; }).join('')}
    </tbody></table></div>` : `<div class="empty">${todas.length ? 'Nenhuma ação neste filtro.' : 'Nenhuma ação cadastrada para esta empresa.'}</div>`}`;
   ligaVolta();
@@ -475,7 +498,7 @@ function acaoRio(r, i) {
     $('#aF').onclick = () => fim(); $('#aR').onclick = () => { fim(); rioForm(r.id); };
     if ($('#aS')) $('#aS').onclick = async () => {
       const d = JSON.parse(JSON.stringify(r.dados)); d.plano[i].status = ST_PARA_RIO($('#aSt').value);
-      await salvarRegistro('rio', r.id, r.data, d); fim(); toast('Situação atualizada ✔'); plano();
+      await salvarRegistro('rio', r.id, r.data, d); fim(); toast('Situação atualizada'); plano();
     };
   });
 }
@@ -504,7 +527,7 @@ function planoForm(r) {
     const d = Object.fromEntries(new FormData(f));
     if (!d.acao.trim()) return toast('Descreva a ação.');
     await salvarRegistro('plano', r && r.id, hoje(), d);
-    SUJO = false; toast(navigator.onLine ? 'Ação salva ✔' : 'Ação salva no aparelho ✔ Será enviada quando houver internet.', 4000); plano();
+    SUJO = false; toast(navigator.onLine ? 'Ação salva' : 'Ação salva no aparelho. Será enviada quando houver internet.', 4000); plano();
   };
   if ($('#bDel')) $('#bDel').onclick = async () => { if (!(await confirma('Excluir esta ação?', 'Excluir'))) return; await excluirRegistro(r); SUJO = false; toast('Ação excluída'); plano(); };
   window.scrollTo(0, 0);
@@ -585,10 +608,10 @@ function rioLista() {
    </div>
    ${list.length ? `<div style="overflow:auto"><table class="list"><thead><tr><th>Nº</th><th>Data</th><th>Tipo</th><th class="hide-m">Envolvido</th><th class="hide-m">Local</th><th>Status</th><th>PDF</th></tr></thead><tbody>
     ${list.map(r => { const d = r.dados, p = rioPlano(d).filter(a => a.status !== 'Concluída'), l = p.filter(a => a.termino && a.termino < hoje()).length;
-      return `<tr class="cl" data-id="${esc(r.id)}"><td><b>${numStr(d)}</b>${r._pendente ? ' <span class="tag s-na" title="Ainda não enviado ao servidor">⏳</span>' : ''}</td><td style="white-space:nowrap">${fmtD(d.data)}</td>
+      return `<tr class="cl" data-id="${esc(r.id)}"><td><b>${numStr(d)}</b>${r._pendente ? ' <span class="tag s-na" title="Ainda não enviado ao servidor"><em class="i i-relogio"></em></span>' : ''}</td><td style="white-space:nowrap">${fmtD(d.data)}</td>
       <td><span class="tag t-${esc((d.tipoOcorr || '').split(' ')[0])}">${esc(d.tipoOcorr)}</span></td><td class="hide-m">${esc(d.nome) || '—'}</td><td class="hide-m">${esc(d.local) || '—'}</td>
       <td><span class="tag ${rioSt(d) === 'ok' ? 's-ok' : 's-ab'}">${rioSt(d) === 'ok' ? 'Concluído' : 'Em aberto'}</span>${l ? `<br><span class="late">${l} ação(ões) atrasada(s)</span>` : ''}</td>
-      <td><button class="sm" data-pdf="${esc(r.id)}" title="Baixar PDF">📄</button></td></tr>`; }).join('')}
+      <td><button class="sm" data-pdf="${esc(r.id)}" title="Baixar PDF"><em class="i i-doc"></em></button></td></tr>`; }).join('')}
    </tbody></table></div>` : `<div class="empty">${rios.length ? 'Nenhum RIO com esses filtros.' : 'Nenhum RIO registrado para esta empresa.'}</div>`}`;
   ligaVolta();
   $('#q').oninput = e => { RF.q = e.target.value; const p = e.target.selectionStart; rioLista(); $('#q').focus(); $('#q').setSelectionRange(p, p); };
@@ -633,7 +656,7 @@ function renderRio() {
   const r = CUR, reg = r._reg || {};
   const pode = !r.id || podeEditar({ criadoPor: reg.criadoPor, criadoPorId: reg.criadoPorId });
   $('#view').innerHTML = `
-  <div class="ttl"><button id="fBack0">← Voltar</button><h2>RIO nº ${numStr(r)}${r.num ? '' : ' <span class="hint">(o número é gerado ao sincronizar)</span>'}</h2>
+  <div class="ttl"><button id="fBack0"><em class="i i-volta"></em> Voltar</button><h2>RIO nº ${numStr(r)}${r.num ? '' : ' <span class="hint">(o número é gerado ao sincronizar)</span>'}</h2>
    ${reg.criadoPor ? `<div class="hint">Criado por ${esc(reg.criadoPor)}${reg.atualizadoPor ? ` · última alteração: ${esc(reg.atualizadoPor)}` : ''}${reg.pendente ? ' · <b>aguardando envio</b>' : ''}</div>` : ''}</div>
   <div class="sec"><h2>Identificação</h2><div class="in">
    ${fld('abertura', 'Data de abertura', 'c4', 'date')}${fld('empresa', 'Empresa', 'c8')}
@@ -661,8 +684,8 @@ function renderRio() {
   <div class="sec"><h2>Registros fotográficos</h2><div class="in"><div class="c12">
    <div class="photos" id="photos"></div>
    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
-    <label class="btn pri-o">📷 Tirar foto<input type="file" id="fCam" accept="image/*" capture="environment" hidden></label>
-    <label class="btn">🖼 Galeria<input type="file" id="fPh" accept="image/*" multiple hidden></label>
+    <label class="btn pri-o"><em class="i i-camera"></em> Tirar foto<input type="file" id="fCam" accept="image/*" capture="environment" hidden></label>
+    <label class="btn"><em class="i i-imagem"></em> Galeria<input type="file" id="fPh" accept="image/*" multiple hidden></label>
     <span class="hint">Até 8 fotos. Funcionam sem internet e vão para o Drive ao sincronizar.</span></div>
   </div></div></div>
   <div class="sec"><h2>Saúde</h2><div class="in">
@@ -685,7 +708,7 @@ function renderRio() {
   </div></div>
   <div class="sec"><h2>Plano de ação</h2><div class="in"><div class="c12 hint">Ações corretivas / preventivas para eliminar as causas básicas. Elas aparecem também no Plano de ação integrado da empresa.</div><div class="c12 rows" id="rPlano"></div></div></div>
   <div class="sec"><h2>Comissão da investigação</h2><div class="in" id="com"></div></div>
-  <div class="formbar">${r.id && perm().excluir ? '<button class="dan" id="fDel">Excluir</button>' : ''}<div style="flex:1"></div><button id="fBack">Voltar</button>${r.id ? '<button id="fPrint">🖨 Imprimir</button><button id="fPdf">📄 PDF</button>' : ''}${pode ? '<button class="pri" id="fSave">Salvar</button>' : ''}</div>`;
+  <div class="formbar">${r.id && perm().excluir ? '<button class="dan" id="fDel">Excluir</button>' : ''}<div style="flex:1"></div><button id="fBack">Voltar</button>${r.id ? '<button id="fPrint"><em class="i i-print"></em> Imprimir</button><button id="fPdf"><em class="i i-doc"></em> PDF</button>' : ''}${pode ? '<button class="pri" id="fSave">Salvar</button>' : ''}</div>`;
 
   $$('[data-k]').forEach(el => el.oninput = () => { CUR[el.dataset.k] = el.value; SUJO = true; if (el.dataset.k === 'data') { CUR.diaSemana = diaSem(el.value); $('#dia').value = CUR.diaSemana; } });
   $$('#view input[type=radio]').forEach(el => el.onchange = () => { CUR[el.name] = el.value; SUJO = true; });
@@ -801,9 +824,9 @@ async function salvaRio(silent) {
   if (silent === true) return true;
   renderRio();
   const enviado = salvo && !salvo._pendente;
-  dialogo(`<h3 style="margin-top:0">RIO ${enviado ? numStr(r) + ' salvo ✔' : 'salvo no aparelho ✔'}</h3>
+  dialogo(`<h3 style="margin-top:0">RIO ${enviado ? numStr(r) + ' salvo' : 'salvo no aparelho'}</h3>
    <p>${enviado ? 'Enviado ao servidor.' : 'Ele será enviado e receberá o número definitivo assim que houver internet.'}</p>
-   <div class="dlgbar"><button id="sL">Voltar à lista</button><button id="sN">Continuar editando</button><button class="pri" id="sP">📄 Baixar PDF</button></div>`, fim => {
+   <div class="dlgbar"><button id="sL">Voltar à lista</button><button id="sN">Continuar editando</button><button class="pri" id="sP"><em class="i i-doc"></em> Baixar PDF</button></div>`, fim => {
     $('#sL').onclick = () => { fim(); rioLista(); }; $('#sN').onclick = () => fim(); $('#sP').onclick = () => { fim(); baixarPdf(CUR); };
   });
   return true;
@@ -889,7 +912,7 @@ function cfgRio() {
    <div class="f"><label>Revisão</label><input id="cR" value="${esc((S.cfg || {}).rio_rev)}"></div>
    <div class="dlgbar"><button id="cC">Fechar</button><button class="pri" id="cS">Salvar</button></div>`, fim => {
     $('#cC').onclick = () => fim();
-    $('#cS').onclick = async () => { try { S.cfg = await call('Salvando…', 'salvarConfig', S.token, { rio_doc: $('#cD').value.trim(), rio_rev: $('#cR').value.trim() }); await kv.set('cfg', S.cfg); fim(); toast('Configuração salva ✔'); } catch (e) { } };
+    $('#cS').onclick = async () => { try { S.cfg = await call('Salvando…', 'salvarConfig', S.token, { rio_doc: $('#cD').value.trim(), rio_rev: $('#cR').value.trim() }); await kv.set('cfg', S.cfg); fim(); toast('Configuração salva'); } catch (e) { } };
   });
 }
 
@@ -1143,10 +1166,10 @@ function inspLista() {
    <div class="toolbar"><div style="flex:1"></div>${perm().lancar ? '<button class="pri" id="bNova">+ Nova inspeção</button>' : ''}</div>
    ${regs.length ? `<div style="overflow:auto"><table class="list"><thead><tr><th>Data</th><th>Check list</th><th class="hide-m">Inspecionado por</th><th>Conformidade</th><th>Situação</th><th>PDF</th></tr></thead><tbody>
     ${regs.map(r => { const d = r.dados, c = calcInsp(d);
-      return `<tr class="cl" data-id="${esc(r.id)}"><td style="white-space:nowrap">${fmtD(d.data)}${r._pendente ? ' <span class="tag s-na" title="Ainda não enviada ao servidor">⏳</span>' : ''}</td><td>${esc(modeloCL(d).nome)}</td>
+      return `<tr class="cl" data-id="${esc(r.id)}"><td style="white-space:nowrap">${fmtD(d.data)}${r._pendente ? ' <span class="tag s-na" title="Ainda não enviada ao servidor"><em class="i i-relogio"></em></span>' : ''}</td><td>${esc(modeloCL(d).nome)}</td>
       <td class="hide-m">${esc(d.auditor) || '—'}</td><td><b style="color:${corPct(c.pct)}">${pctTxt(c.pct)}</b>${c.nc ? ` <span class="hint">· ${c.nc} NC</span>` : ''}${c.p ? ` <span class="hint">· ${c.p} parcial</span>` : ''}</td>
       <td><span class="tag ${d.status === 'Finalizada' ? 's-ok' : 's-ab'}">${d.status === 'Finalizada' ? 'Finalizada' : 'Em andamento'}</span></td>
-      <td><button class="sm" data-pdf="${esc(r.id)}" title="Baixar PDF">📄</button></td></tr>`; }).join('')}
+      <td><button class="sm" data-pdf="${esc(r.id)}" title="Baixar PDF"><em class="i i-doc"></em></button></td></tr>`; }).join('')}
    </tbody></table></div>` : '<div class="empty">Nenhuma inspeção registrada para esta empresa.</div>'}`;
   ligaVolta();
   if ($('#bNova')) $('#bNova').onclick = novaInsp;
@@ -1194,10 +1217,10 @@ function blocoValidades() {
   const v = validadesDe(S.empresaId), sem = v.filter(x => x.st === 'sem'), venc = v.filter(x => x.st === 'vencido'), av = v.filter(x => x.st === 'avencer');
   const docs = docsAtuais(), nada = !v.some(x => x.d);
   return `<div class="ibox"><div class="ilbl" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>Validade dos documentos</span><button type="button" class="sm" id="iVal">Abrir controle de validades</button></div>
-   ${nada ? '<div class="al v" style="cursor:default">⛔ <span><b>Controle de validades não preenchido.</b> Preencha antes de concluir a inspeção.</span></div>' : ''}
-   ${venc.length ? `<div class="al v" style="cursor:default">⛔ <span><b>Vencido(s):</b> ${venc.map(x => esc(nomeCurtoDoc(x.doc.nome)) + ' (' + fmtD(x.d.vencimento) + ')').join(' · ')}</span></div>` : ''}
-   ${av.length ? `<div class="al a" style="cursor:default">⏰ <span><b>A vencer em 30 dias:</b> ${av.map(x => esc(nomeCurtoDoc(x.doc.nome)) + ' (' + fmtD(x.d.vencimento) + ')').join(' · ')}</span></div>` : ''}
-   ${!nada && sem.length ? `<div class="al a" style="cursor:default">⚠ <span><b>Sem registro:</b> ${sem.map(x => esc(nomeCurtoDoc(x.doc.nome))).join(' · ')}. Registre a emissão ou marque "não se aplica".</span></div>` : ''}
+   ${nada ? '<div class="al v" style="cursor:default"><em class="i i-alerta"></em> <span><b>Controle de validades não preenchido.</b> Preencha antes de concluir a inspeção.</span></div>' : ''}
+   ${venc.length ? `<div class="al v" style="cursor:default"><em class="i i-alerta"></em> <span><b>Vencido(s):</b> ${venc.map(x => esc(nomeCurtoDoc(x.doc.nome)) + ' (' + fmtD(x.d.vencimento) + ')').join(' · ')}</span></div>` : ''}
+   ${av.length ? `<div class="al a" style="cursor:default"><em class="i i-relogio"></em> <span><b>A vencer em ${DIAS_AVISO} dias:</b> ${av.map(x => esc(nomeCurtoDoc(x.doc.nome)) + ' (' + fmtD(x.d.vencimento) + ')').join(' · ')}</span></div>` : ''}
+   ${!nada && sem.length ? `<div class="al a" style="cursor:default"><em class="i i-alerta"></em> <span><b>Sem registro:</b> ${sem.map(x => esc(nomeCurtoDoc(x.doc.nome))).join(' · ')}. Registre a emissão ou marque "não se aplica".</span></div>` : ''}
    ${docs.length ? `<div class="vdocs">${docs.map(x => `<div><b>${esc(x.nome)}</b><span>${x.venc ? 'Vence ' + fmtD(x.venc) : 'Emitido ' + fmtD(x.emissao)}</span><i class="tag ${stDoc(x)}">${txtDoc(x)}</i></div>`).join('')}</div>` : ''}
   </div>`;
 }
@@ -1209,7 +1232,7 @@ function cardQ(n, txt, ref) {
    ${nc || pa ? `<label class="qlbl ${pa ? 'pa' : ''}">${pa ? 'Motivo do parcial *' : 'Descrição da não conformidade *'}</label><textarea data-nc="${n}" rows="2" placeholder="${pa ? 'O que falta para ficar conforme?' : 'O que foi encontrado?'}">${esc(x.nc)}</textarea>` : ''}
    ${a ? `<div class="qan">${a.mime === 'application/pdf' ? '<span class="qpdf">PDF</span>' : a.src ? `<img src="${a.src}" alt="Anexo do item ${numCL(modeloCL(INS), n)}">` : '<span class="qpdf">foto</span>'}
       <div><div>${esc(a.nome || (a.mime === 'application/pdf' ? 'arquivo.pdf' : 'foto.jpg'))}</div><button type="button" class="lnk dan" data-rm="${n}">Remover</button></div></div>`
-    : `<label class="qadd">📎 Anexar foto ou arquivo<input type="file" accept="image/*,application/pdf" data-up="${n}" hidden></label>`}
+    : `<label class="qadd"><em class="i i-clipe"></em> Anexar foto ou arquivo<input type="file" accept="image/*,application/pdf" data-up="${n}" hidden></label>`}
   </div>`;
 }
 function progInsp() {
@@ -1220,7 +1243,7 @@ function progInsp() {
 }
 function renderInsp() {
   const d = INS, m = modeloCL(d), reg = d._reg || {}, pode = podeInsp();
-  $('#view').innerHTML = `<div id="insF"><div class="ttl"><button id="iBack0">← Voltar</button><h2>Inspeção – ${esc(m.nome)}</h2>
+  $('#view').innerHTML = `<div id="insF"><div class="ttl"><button id="iBack0"><em class="i i-volta"></em> Voltar</button><h2>Inspeção – ${esc(m.nome)}</h2>
    ${reg.criadoPor ? `<div class="hint">Criada por ${esc(reg.criadoPor)}${reg.atualizadoPor ? ' · última alteração: ' + esc(reg.atualizadoPor) : ''}${reg.pendente ? ' · <b>aguardando envio</b>' : ''}</div>` : ''}</div>
    <div class="sec"><h2>${esc(nomeEmp(empresa(S.empresaId)))}</h2><div class="in">
     <div class="f c4"><label>Data da inspeção</label><input type="date" data-k="data" value="${esc(d.data)}"></div>
@@ -1270,7 +1293,7 @@ function renderInsp() {
   const volta = () => sairTela(inspLista);
   $('#iBack').onclick = volta; $('#iBack0').onclick = volta;
   $('#iVal').onclick = async () => { if (SUJO && podeInsp()) { if (!(await salvaInsp())) return; toast('Inspeção salva como rascunho. Depois, volte em Inspeções para continuar.', 5000); } else SUJO = false; validades(); };
-  if ($('#iSave')) $('#iSave').onclick = async () => { if (await salvaInsp()) toast(navigator.onLine ? 'Rascunho salvo ✔' : 'Salvo no aparelho ✔ Será enviado quando houver internet.', 4000); };
+  if ($('#iSave')) $('#iSave').onclick = async () => { if (await salvaInsp()) toast(navigator.onLine ? 'Rascunho salvo' : 'Salvo no aparelho. Será enviado quando houver internet.', 4000); };
   $('#iRes').onclick = () => { if (pode && SUJO) salvaInsp().then(ok => ok && resultadoInsp()); else resultadoInsp(); };
   if ($('#iDel')) $('#iDel').onclick = async () => { if (!(await confirma('Excluir esta inspeção?', 'Excluir'))) return; await excluirRegistro(S.registros.find(x => x.id === INS.id)); SUJO = false; toast('Inspeção excluída'); inspLista(); };
   window.scrollTo(0, 0);
@@ -1322,10 +1345,10 @@ const barras = c => c.temas.map(t => `<div class="ibar"><div><span>${esc(t.nome)
 function resultadoInsp() {
   const d = INS, m = modeloCL(d), c = calcInsp(d), pode = podeInsp();
   const ncs = itensCL(m).filter(([n]) => (d.resp[n] || {}).r === 'NC'), pas = itensCL(m).filter(([n]) => (d.resp[n] || {}).r === 'P');
-  $('#view').innerHTML = `<div class="ttl"><button id="rBack0">← Perguntas</button><h2>Resultado da inspeção</h2></div>
+  $('#view').innerHTML = `<div class="ttl"><button id="rBack0"><em class="i i-volta"></em> Perguntas</button><h2>Resultado da inspeção</h2></div>
    <p class="hint" style="margin-top:-6px">${esc(nomeEmp(empresa(S.empresaId)))} · ${fmtD(d.data)} · ${esc(m.nome)}</p>
    ${blocoValidades()}
-   ${c.sr ? `<div class="al a" style="cursor:default;width:100%">⏳ <span><b>${c.sr} pergunta(s) sem resposta.</b> Responda todas para finalizar.</span></div>` : ''}
+   ${c.sr ? `<div class="al a" style="cursor:default;width:100%"><em class="i i-relogio"></em> <span><b>${c.sr} pergunta(s) sem resposta.</b> Responda todas para finalizar.</span></div>` : ''}
    <div class="ires">
     <div class="ibox idon"><img src="${donutImg(c, 150)}" width="150" height="150" alt="${pctTxt(c.pct)} de conformidade">
      <div><div><i style="background:#007f68"></i><b>${c.c}</b> conformes</div><div><i style="background:#c62828"></i><b>${c.nc}</b> não conformes</div>${c.p || m.parcial ? `<div><i style="background:#e0a100"></i><b>${c.p}</b> parciais</div>` : ''}<div><i style="background:#b0bec5"></i><b>${c.na}</b> não se aplica</div>
@@ -1336,7 +1359,7 @@ function resultadoInsp() {
     ${ncs.length ? ncs.map(([n, t]) => `<div class="incl"><span>${numCL(m, n)}</span><div><b>${esc(t)}</b><div class="hint">${esc((d.resp[n] || {}).nc) || '<i>sem descrição</i>'}</div></div></div>`).join('') : '<p class="hint">Nenhuma não conformidade.</p>'}
    </div>
    ${pas.length ? `<div class="ibox"><div class="ilbl" style="color:#8a5a00">Parciais · ${pas.length}</div>${pas.map(([n, t]) => `<div class="incl pa"><span>${numCL(m, n)}</span><div><b>${esc(t)}</b><div class="hint">${esc((d.resp[n] || {}).nc) || '<i>sem motivo</i>'}</div></div></div>`).join('')}</div>` : ''}
-   <div class="formbar"><button id="rBack">Voltar às perguntas</button><div style="flex:1"></div><button id="rPrint">🖨 Imprimir</button>${pode ? '<button class="pri" id="rFim">Finalizar e gerar PDF</button>' : '<button class="pri" id="rPdf">📄 PDF</button>'}</div>`;
+   <div class="formbar"><button id="rBack">Voltar às perguntas</button><div style="flex:1"></div><button id="rPrint"><em class="i i-print"></em> Imprimir</button>${pode ? '<button class="pri" id="rFim">Finalizar e gerar PDF</button>' : '<button class="pri" id="rPdf"><em class="i i-doc"></em> PDF</button>'}</div>`;
   $('#rBack').onclick = $('#rBack0').onclick = renderInsp;
   $('#rPrint').onclick = () => imprimir(montaInsp(INS));
   $('#iVal').onclick = () => sairTela(validades);
@@ -1346,7 +1369,7 @@ function resultadoInsp() {
     const sem = ncs.concat(pas).filter(([n]) => !String((d.resp[n] || {}).nc || '').trim());
     if (sem.length) return toast('Descreva a não conformidade ou o motivo do parcial do(s) item(ns) ' + sem.map(x => numCL(m, x[0])).sort((a, b) => a - b).join(', ') + '.', 5000);
     if (!(await salvaInsp(true))) return;
-    toast('Inspeção finalizada ✔'); await pdfInsp(INS); resultadoInsp();
+    toast('Inspeção finalizada'); await pdfInsp(INS); resultadoInsp();
   };
   window.scrollTo(0, 0);
 }
@@ -1355,7 +1378,7 @@ function resultadoInsp() {
 function montaInsp(d) {
   const m = modeloCL(d), c = calcInsp(d), e = empresa(S.empresaId) || {};
   const chip = r => r ? `<span class="ich ${r}">${RESP_CL[r][0] === 'N/A' ? 'Não se aplica' : RESP_CL[r][0]}</span>` : '<span class="ich">Sem resposta</span>';
-  const anexo = a => !a ? '' : a.mime === 'application/pdf' ? `<div class="iarq">📄 Arquivo anexo: ${esc(a.nome || 'arquivo.pdf')}</div>` : a.src ? `<img src="${a.src}">` : '';
+  const anexo = a => !a ? '' : a.mime === 'application/pdf' ? `<div class="iarq"><em class="i i-doc"></em> Arquivo anexo: ${esc(a.nome || 'arquivo.pdf')}</div>` : a.src ? `<img src="${a.src}">` : '';
   const outras = [];
   const itens = m.temas.map(t => `<div class="itema">${esc(t[0])}</div>` + t[1].map(([n, txt, ref]) => {
     const x = d.resp[n] || {};
@@ -1400,7 +1423,7 @@ function montaInsp(d) {
   ${(() => { const ds = docsInsp(d); return ds.length ? `<h2>Validade dos documentos</h2><table class="ivt"><tr><th>Documento</th><th>Emissão</th><th>Vencimento</th><th>Situação</th></tr>${ds.map(x => `<tr><td><b>${esc(x.nome)}</b></td><td>${fmtD(x.emissao) || '—'}</td><td>${x.venc ? fmtD(x.venc) : 'Indeterminada'}</td><td><span class="ich ${x.st === 'vencido' ? 'NC' : x.st === 'avencer' ? 'AV' : x.st === 'indet' ? '' : 'C'}">${txtDoc(x)}</span></td></tr>`).join('')}</table>` : ''; })()}
   <h2>Check list</h2>${itens}
   ${d.comentarios ? `<div class="icom"><div class="ilbl">Comentários finais</div>${esc(d.comentarios).replace(/\n/g, '<br>')}</div>` : ''}
-  ${outras.length ? `<h2 style="margin-top:14px">Outros registros</h2><div class="ifot">${outras.map(([n, t, a]) => `<div>${a.mime === 'application/pdf' ? `<div class="iarq" style="height:95px;display:flex;align-items:center;justify-content:center;background:#f3f6f5;border-radius:6px">📄 ${esc(a.nome)}</div>` : `<img src="${a.src}">`}<b style="color:#20352e">Item ${String(numCL(m, n)).padStart(2, '0')}</b> · ${esc(t.length > 50 ? t.slice(0, 48) + '…' : t)}</div>`).join('')}</div>` : ''}
+  ${outras.length ? `<h2 style="margin-top:14px">Outros registros</h2><div class="ifot">${outras.map(([n, t, a]) => `<div>${a.mime === 'application/pdf' ? `<div class="iarq" style="height:95px;display:flex;align-items:center;justify-content:center;background:#f3f6f5;border-radius:6px">${esc(a.nome)}</div>` : `<img src="${a.src}">`}<b style="color:#20352e">Item ${String(numCL(m, n)).padStart(2, '0')}</b> · ${esc(t.length > 50 ? t.slice(0, 48) + '…' : t)}</div>`).join('')}</div>` : ''}
   <div class="iass"><div><b style="color:#20352e">${esc(d.auditor)}</b><br>Inspecionado por</div><div><b style="color:#20352e">${esc(d.acompanhante) || '&nbsp;'}</b><br>Acompanhado por</div></div>
   <div class="irod">Portal ROMSEG · Gestão Integrada de SST</div></div>`;
 }
@@ -1497,6 +1520,41 @@ function membrosCipa(d) {
   (d.posse.empregador || []).filter(x => x.nome).forEach(x => out.push({ nome: x.nome, rep: 'Empregador', tipo: x.tipo }));
   return out;
 }
+/* ---------- estabilidade (garantia provisória de emprego) ----------
+   Eleitos, efetivos e suplentes: do registro da candidatura até 1 ano após o fim do mandato (ADCT, art. 10, II, "a"; NR-5, 5.4.12).
+   Inscritos em eleição ainda não apurada: garantia de emprego até a eleição (NR-5, 5.5.3, "d").
+   Os indicados pelo empregador não têm essa garantia. */
+function prazoEstab(d) {
+  const po = (d.posse || {}).data; if (!po) return null;
+  const fim = addDias(addMeses(po, 12), -1); return { fim, ate: addMeses(fim, 12) };
+}
+function estaveisCipa(empId) {
+  const h = hoje(), eleitos = {}, inscritos = [];
+  S.registros.filter(r => r.modulo === 'cipa' && !r.excluido && r.empresa === empId && (r.dados.tipo || 'processo') === 'processo').forEach(r => {
+    const d = r.dados, res = d.resultado, pz = prazoEstab(d);
+    const base = c => ({ nome: c.nome, funcao: [c.funcao, c.setor].filter(Boolean).join(' · '), gestao: d.gestao, ini: c.inscricao || (d.edital || {}).inscIni || '' });
+    if (!res) { (d.candidatos || []).filter(c => c.nome).forEach(c => inscritos.push(Object.assign(base(c), { cond: 'Candidato(a) inscrito(a)', eleicao: (d.edital || {}).eleicaoData || '' }))); return; }
+    if (pz && pz.ate < h) return;   // prazo já terminou
+    const fr = res.efetivos.length ? freqCipa(Object.assign({ posse: {} }, d), reunioesDe(r.id)) : [];
+    const poe = (id, cond) => { const c = (d.candidatos || []).find(x => x.id === id); if (!c || !c.nome) return;
+      const x = Object.assign(base(c), { cond, fim: pz ? pz.fim : '', ate: pz ? pz.ate : '', perdeu: fr.some(m => m.nome === c.nome && m.tipo === 'Efetivo' && m.faltas > 4) }), k = normNome(c.nome), a = eleitos[k];
+      if (!a || (x.ate || '9') > (a.ate || '9')) eleitos[k] = Object.assign(x, a && a.ini && (!x.ini || a.ini < x.ini) ? { ini: a.ini } : {}); };
+    res.efetivos.forEach((id, i) => poe(id, `${i + 1}º Efetivo eleito`)); res.suplentes.forEach((id, i) => poe(id, `${i + 1}º Suplente eleito`));
+  });
+  const sup = x => /Suplente/.test(x.cond) ? 1 : 0;
+  return { eleitos: Object.values(eleitos).sort((a, b) => (b.gestao || '').localeCompare(a.gestao || '') || sup(a) - sup(b) || a.cond.localeCompare(b.cond, 'pt-BR', { numeric: true })), inscritos };
+}
+const txtAte = x => x.ate ? fmtD(x.ate) : '1 ano após o fim do mandato (informe a data da posse)';
+function blocoEstab() {
+  const { eleitos, inscritos } = estaveisCipa(S.empresaId); if (!eleitos.length && !inscritos.length) return '';
+  return `<div class="grp">Empregados com estabilidade</div><div style="overflow:auto"><table class="list"><thead><tr><th>Empregado</th><th>Condição</th><th class="hide-m">Início</th><th>Estável até</th></tr></thead><tbody>
+   ${eleitos.map(x => `<tr><td><b>${esc(x.nome)}</b><br><span class="hint">${esc(x.funcao)}</span></td><td>${esc(x.cond)}<br><span class="hint">Gestão ${esc(x.gestao)}</span>${x.perdeu ? '<br><span class="tag s-ab" style="white-space:normal">Mais de 4 faltas: confirme a situação com o jurídico</span>' : ''}</td><td class="hide-m">${fmtD(x.ini) || '—'}</td><td><b>${txtAte(x)}</b></td></tr>`).join('')}
+   ${inscritos.map(x => `<tr><td><b>${esc(x.nome)}</b><br><span class="hint">${esc(x.funcao)}</span></td><td>${esc(x.cond)}<br><span class="hint">Gestão ${esc(x.gestao)}</span></td><td class="hide-m">${fmtD(x.ini) || '—'}</td><td><b>Até a eleição${x.eleicao ? ' (' + fmtD(x.eleicao) + ')' : ''}</b></td></tr>`).join('')}
+   </tbody></table></div><div class="toolbar" style="margin-top:12px"><button data-estab><em class="i i-escudo"></em> Comunicado de estabilidade à empresa (PDF)</button></div>
+   <p class="hint">Vale para os eleitos pelos empregados, efetivos e suplentes. Os indicados pelo empregador não têm essa garantia.</p>`;
+}
+function ligaEstab() { $$('[data-estab]').forEach(b => b.onclick = () => comunicadoEstab()); }
+
 /* situação de cada etapa: ok / and (em andamento) / atr (atrasada) / '' (não iniciada) */
 function etapasCipa(d, reus) {
   const h = hoje(), p = prazosCipa(d) || {}, ed = d.edital || {}, res = d.resultado, po = d.posse || {};
@@ -1523,11 +1581,11 @@ function cipaLista() {
   $('#view').innerHTML = topo('Processo da CIPA') + `
    <div class="toolbar"><div style="flex:1" class="hint">Processo eleitoral, posse, reuniões e treinamento conforme a NR-5.</div>${perm().lancar ? '<button class="pri" id="bNovo">+ Novo processo eleitoral</button>' : ''}</div>
    ${ps.length ? ps.map(r => { const d = r.dados, et = etapasCipa(d, reunioesDe(r.id)), feitas = et.filter(x => x === 'ok').length, atr = et.filter(x => x === 'atr').length;
-     return `<button class="tile" data-p="${esc(r.id)}" style="margin-bottom:10px"><div class="ic">👥</div><div style="flex:1"><b>CIPA – Gestão ${esc(d.gestao)}</b>
+     return `<button class="tile solto" data-p="${esc(r.id)}"><div class="ic"><em class="i i-cipa"></em></div><div style="flex:1"><b>CIPA – Gestão ${esc(d.gestao)}</b>
       <span>${feitas} de 8 etapas concluídas${d.resultado ? ' · ' + d.resultado.efetivos.length + ' efetivo(s) eleito(s)' : ''}${d.posse && d.posse.data ? ' · posse em ' + fmtD(d.posse.data) : ''}</span>
-      <div class="cbar">${et.map(x => `<i class="${x}"></i>`).join('')}</div></div>${atr ? `<i class="badge">${atr}</i>` : ''}</button>`; }).join('')
-    : '<div class="empty">Nenhum processo da CIPA para esta empresa.</div>'}`;
-  ligaVolta();
+      <div class="cbar">${et.map(x => `<i class="${x}"></i>`).join('')}</div></div>${atr ? `<i class="badge">${atr} etapa(s) atrasada(s)</i>` : ''}${SETA}</button>`; }).join('')
+    : '<div class="empty">Nenhum processo da CIPA para esta empresa.</div>'}${blocoEstab()}`;
+  ligaVolta(); ligaEstab();
   if ($('#bNovo')) $('#bNovo').onclick = () => cipaProc(null);
   $$('[data-p]').forEach(b => b.onclick = () => cipaProc(b.dataset.p));
   window.scrollTo(0, 0);
@@ -1565,7 +1623,7 @@ async function salvaProc(silencioso) {
   } finally { busy(false); }
   const s = S.registros.find(x => x.id === d.id);
   if (s) d._reg = { criadoPor: s.criadoPor, criadoPorId: s.criadoPorId, pendente: s._pendente };
-  SUJO = false; if (!silencioso) toast(navigator.onLine ? 'Processo salvo ✔' : 'Salvo no aparelho ✔ Será enviado quando houver internet.', 3500);
+  SUJO = false; if (!silencioso) toast(navigator.onLine ? 'Processo salvo' : 'Salvo no aparelho. Será enviado quando houver internet.', 3500);
   return true;
 }
 
@@ -1578,7 +1636,7 @@ function renderProc() {
   const et = etapasCipa(d, reus);
   if (CIPA_ETAPA == null) { const i = et.findIndex(x => x !== 'ok'); CIPA_ETAPA = i < 0 ? 6 : i; }
   const sec = (i, corpo) => `<details class="sec cet" data-et="${i}" ${CIPA_ETAPA === i ? 'open' : ''}><summary><span class="cnum ${et[i]}">${et[i] === 'ok' ? '✓' : i + 1}</span><b>${ETAPAS_CIPA[i]}</b><span class="tag ${TAG_ET[et[i]][0]}">${TAG_ET[et[i]][1]}</span></summary><div class="in">${corpo}</div></details>`;
-  $('#view').innerHTML = `<div id="cpF"><div class="ttl"><button id="cBack0">← Voltar</button><h2>CIPA – Gestão ${esc(d.gestao)}</h2>${d.id ? '' : '<span class="hint">novo processo</span>'}</div>
+  $('#view').innerHTML = `<div id="cpF"><div class="ttl"><button id="cBack0"><em class="i i-volta"></em> Voltar</button><h2>CIPA – Gestão ${esc(d.gestao)}</h2>${d.id ? '' : '<span class="hint">novo processo</span>'}</div>
    <p class="hint" style="margin-top:-6px">${esc(nomeEmp(empresa(S.empresaId)))}</p>
    <div class="cstep">${et.map((x, i) => `<button type="button" data-go="${i}" class="${x} ${CIPA_ETAPA === i ? 'cur' : ''}" title="${ETAPAS_CIPA[i]}"><i>${x === 'ok' ? '✓' : i + 1}</i><span>${ETAPAS_CIPA[i].split(' (')[0]}</span></button>`).join('')}</div>
    ${sec(0, etapa1())}${sec(1, etapa2())}${sec(2, etapa3())}${sec(3, etapa4(urnas))}${sec(4, etapa5())}${sec(5, etapa6())}${sec(6, etapa7(reus))}${sec(7, etapa8())}
@@ -1620,14 +1678,14 @@ function etapa2() {
    ${inp('edital.inscIni', 'Inscrições – início', 'c4', 'date')}${inp('edital.inscFim', 'Inscrições – término', 'c4', 'date')}${inp('edital.inscLocal', 'Onde se inscrever', 'c4')}
    <div class="c12"><label class="lbl">Locais e horários de votação</label><div id="cLoc"></div></div>
    ${inp('edital.assNome', 'Assinado por', 'c6')}${inp('edital.assCargo', 'Cargo', 'c6')}
-   ${av.length ? `<div class="c12">${av.map(a => `<div class="al a" style="cursor:default">⚠ <span>${esc(a)}</span></div>`).join('')}</div>` : ''}
-   <div class="c12 cbtns"><button type="button" data-doc="edital">📄 Edital de convocação (PDF)</button></div>`;
+   ${av.length ? `<div class="c12">${av.map(a => `<div class="al a" style="cursor:default"><em class="i i-alerta"></em> <span>${esc(a)}</span></div>`).join('')}</div>` : ''}
+   <div class="c12 cbtns"><button type="button" data-doc="edital"><em class="i i-doc"></em> Edital de convocação (PDF)</button></div>`;
 }
 function etapa3() {
   const cs = PROC.candidatos;
   return `<div class="c12 hint">Cada candidato aparece na urna com a foto. A data de admissão é usada para desempate (fica quem tem mais tempo de casa).</div>
    <div class="c12" id="cCand">${cs.map((c, i) => `<div class="ccand">
-     <label class="cfoto">${c.foto && c.foto.src ? `<img src="${c.foto.src}" alt="">` : '<span>📷<br>Foto</span>'}<input type="file" accept="image/*" data-foto="${i}" hidden></label>
+     <label class="cfoto">${c.foto && c.foto.src ? `<img src="${c.foto.src}" alt="">` : '<span><em class="i i-camera"></em><br>Foto</span>'}<input type="file" accept="image/*" data-foto="${i}" hidden></label>
      <div class="in" style="flex:1;padding:0">
       <div class="f c6"><label>Nome *</label><input data-c="${i}.nome" value="${esc(c.nome)}"></div>
       <div class="f c6"><label>Nome na urna (opcional)</label><input data-c="${i}.apelido" value="${esc(c.apelido)}" placeholder="Como é conhecido"></div>
@@ -1637,8 +1695,9 @@ function etapa3() {
       <div class="f c4"><label>Data da inscrição</label><input type="date" data-c="${i}.inscricao" value="${esc(c.inscricao)}"></div>
      </div><button type="button" class="sm dan" data-rmc="${i}" title="Remover candidato">✕</button></div>`).join('') || '<p class="hint">Nenhum candidato inscrito.</p>'}</div>
    <div class="c12 cbtns"><button type="button" id="cAddC">+ Inscrever candidato</button>
-    <button type="button" data-doc="inscritos" ${cs.length ? '' : 'disabled'}>📄 Relação de inscritos (PDF)</button>
-    <button type="button" data-doc="cartaz" ${cs.length ? '' : 'disabled'}>🖼 Cartaz dos candidatos (PDF)</button></div>`;
+    <button type="button" data-doc="inscritos" ${cs.length ? '' : 'disabled'}><em class="i i-doc"></em> Relação de inscritos (PDF)</button>
+    <button type="button" data-doc="cartaz" ${cs.length ? '' : 'disabled'}><em class="i i-imagem"></em> Cartaz dos candidatos (PDF)</button>${cs.length ? '<button type="button" data-doc="estabilidade"><em class="i i-escudo"></em> Comunicado de estabilidade (PDF)</button>' : ''}</div>
+   ${cs.length ? '<div class="c12 hint">Todos os inscritos têm garantia de emprego até a eleição (NR-5, item 5.5.3, “d”). Quem for eleito fica estável até um ano após o fim do mandato.</div>' : ''}`;
 }
 function totaisUrnas(urnas) {
   const v = { branco: 0 }, votantes = [];
@@ -1660,38 +1719,39 @@ function etapa4(urnas) {
     ${urnas.length ? `<table class="list"><thead><tr><th>Urna</th><th>Aberta por</th><th>Votantes</th><th>Situação</th></tr></thead><tbody>${urnas.map(u => `<tr><td>${esc(u.dados.nome || 'Urna')}</td><td>${esc(nomeUsr(u.criadoPorId) || u.criadoPor)}</td><td>${(u.dados.votantes || []).length}</td><td><span class="tag ${u.dados.status === 'encerrada' ? 's-ok' : 's-pe'}">${u.dados.status === 'encerrada' ? 'Encerrada' : 'Recebendo votos'}</span></td></tr>`).join('')}</tbody></table>` : ''}
    </div>
    ${d.resultado ? '<div class="c12 hint">Votação encerrada e apurada.</div>' : `<div class="c12 cbtns">
-    ${!d.id || !d.candidatos.length ? '<span class="hint">Salve o processo com os candidatos para abrir a urna.</span>' : minha ? `<button type="button" class="pri" id="cUrna" data-u="${esc(minha.id)}">🗳 Continuar a urna deste aparelho</button>` : '<button type="button" class="pri" id="cUrna">🗳 Abrir urna neste aparelho</button>'}
-    ${urnas.length ? `<button type="button" id="cApurar" ${todasEnc ? '' : 'title="Encerre todas as urnas antes"'}>✅ Encerrar votação e apurar</button>` : ''}
-    <button type="button" data-doc="votantes" ${tv.votantes.length ? '' : 'disabled'}>📄 Lista de votação (PDF)</button></div>`}`;
+    ${!d.id || !d.candidatos.length ? '<span class="hint">Salve o processo com os candidatos para abrir a urna.</span>' : minha ? `<button type="button" class="pri" id="cUrna" data-u="${esc(minha.id)}"><em class="i i-urna"></em> Continuar a urna deste aparelho</button>` : '<button type="button" class="pri" id="cUrna"><em class="i i-urna"></em> Abrir urna neste aparelho</button>'}
+    ${urnas.length ? `<button type="button" id="cApurar" ${todasEnc ? '' : 'title="Encerre todas as urnas antes"'}><em class="i i-check"></em> Encerrar votação e apurar</button>` : ''}
+    <button type="button" data-doc="votantes" ${tv.votantes.length ? '' : 'disabled'}><em class="i i-doc"></em> Lista de votação (PDF)</button></div>`}`;
 }
 function etapa5() {
   const d = PROC, r = d.resultado;
   if (!r) return '<div class="c12 hint">A apuração é feita automaticamente quando a votação é encerrada.</div>';
-  const max = Math.max(1, ...r.votos.map(x => x.votos));
+  const max = Math.max(1, ...r.votos.map(x => x.votos)), pz = prazoEstab(d);
   const papel = id => r.efetivos.includes(id) ? `${r.efetivos.indexOf(id) + 1}º Efetivo` : r.suplentes.includes(id) ? `${r.suplentes.indexOf(id) + 1}º Suplente` : 'Não eleito';
   return `<div class="c12"><div class="cres"><div><b>${r.total}</b><span>votos apurados</span></div><div><b>${r.brancos}</b><span>em branco</span></div><div><b>${(r.pct || 0).toFixed(1).replace('.', ',')}%</b><span>participação (${r.votantes} de ${r.empregados})</span></div></div>
-    ${r.votos.map(x => `<div class="cvoto"><div><b>${esc(nomeCand(d, x.id))}</b><span class="tag ${r.efetivos.includes(x.id) ? 's-ok' : r.suplentes.includes(x.id) ? 's-pe' : 's-na'}">${papel(x.id)}</span><em>${x.votos} voto(s)</em></div><p><i style="width:${x.votos / max * 100}%"></i></p></div>`).join('')}
-    <p class="hint">Apurado em ${new Date(r.em).toLocaleString('pt-BR')}${r.empates ? ' · empate decidido pelo maior tempo de serviço' : ''}.</p></div>
+    ${r.votos.map(x => `<div class="cvoto"><div><b>${esc(nomeCand(d, x.id))}</b><span class="tag ${r.efetivos.includes(x.id) ? 's-ok' : r.suplentes.includes(x.id) ? 's-pe' : 's-na'}">${papel(x.id)}</span>${r.efetivos.includes(x.id) || r.suplentes.includes(x.id) ? `<span class="tag s-ab"><em class="i i-escudo" style="width:14px;height:14px;vertical-align:-2px;color:inherit"></em> Estável${pz ? ' até ' + fmtD(pz.ate) : ''}</span>` : ''}<em>${x.votos} voto(s)</em></div><p><i style="width:${x.votos / max * 100}%"></i></p></div>`).join('')}
+    <p class="hint">Apurado em ${new Date(r.em).toLocaleString('pt-BR')}${pz ? '' : ' · a data final da estabilidade aparece depois de informar a posse'}${r.empates ? ' · empate decidido pelo maior tempo de serviço' : ''}.</p></div>
    ${inp('eleicao.presentes', 'Presentes na apuração (para a ata)', 'c12', 'text', 'placeholder="Ex.: Patrícia da Silva Félix, Manoela Conceição (representante da Romseg)"')}
    ${inp('eleicao.hIni', 'Hora de início da apuração', 'c4', 'time')}${inp('eleicao.hFim', 'Hora de encerramento', 'c4', 'time')}${txa('eleicao.ocorrencias', 'Ocorrências durante a votação (se houver)', 'c12', 2)}
-   <div class="c12 cbtns"><button type="button" data-doc="ataEleicao">📄 Ata de eleição (PDF)</button><button type="button" data-doc="votantes">📄 Lista de votação (PDF)</button>${isAdm() ? '<button type="button" class="dan" id="cReap">Desfazer apuração</button>' : ''}</div>`;
+   <div class="c12 cbtns"><button type="button" data-doc="ataEleicao"><em class="i i-doc"></em> Ata de eleição (PDF)</button><button type="button" data-doc="votantes"><em class="i i-doc"></em> Lista de votação (PDF)</button><button type="button" data-doc="estabilidade"><em class="i i-escudo"></em> Comunicado de estabilidade (PDF)</button>${isAdm() ? '<button type="button" class="dan" id="cReap">Desfazer apuração</button>' : ''}</div>`;
 }
 function etapa6() {
-  const d = PROC, po = d.posse, r = d.resultado, ef = +d.efetivos || 0, su = +d.suplentes || 0;
+  const d = PROC, po = d.posse, r = d.resultado, ef = +d.efetivos || 0, su = +d.suplentes || 0, pzE = prazoEstab(d);
   if (!r) return '<div class="c12 hint">Disponível depois da apuração.</div>';
   const efEmp = r.efetivos.map(id => nomeCand(d, id)), efEmpr = (po.empregador || []).filter(x => x.nome && x.tipo === 'Efetivo').map(x => x.nome);
   const qEf = (po.empregador || []).filter(x => x.nome && x.tipo === 'Efetivo').length, qSu = (po.empregador || []).filter(x => x.nome && x.tipo === 'Suplente').length;
   return `${inp('posse.data', 'Data da posse', 'c4', 'date')}${inp('posse.hora', 'Hora', 'c4', 'time')}${inp('posse.local', 'Local', 'c4')}
    ${inp('posse.repLegal', 'Representante legal da empresa (presidente da sessão)', 'c6')}${inp('posse.presentes', 'Presentes', 'c6')}
-   <div class="c12"><label class="lbl">Representantes dos empregados (eleitos)</label><div class="hint">${r.efetivos.map((id, i) => `${i + 1}º Efetivo: <b>${esc(nomeCand(d, id))}</b>`).join(' · ')}${r.suplentes.length ? ' · ' + r.suplentes.map((id, i) => `${i + 1}º Suplente: <b>${esc(nomeCand(d, id))}</b>`).join(' · ') : ''}</div></div>
+   <div class="c12"><label class="lbl">Representantes dos empregados (eleitos)</label><div class="hint">${r.efetivos.map((id, i) => `${i + 1}º Efetivo: <b>${esc(nomeCand(d, id))}</b>`).join(' · ')}${r.suplentes.length ? ' · ' + r.suplentes.map((id, i) => `${i + 1}º Suplente: <b>${esc(nomeCand(d, id))}</b>`).join(' · ') : ''}</div>
+    <div class="cdim" style="margin-top:10px">${pzE ? `Mandato até <b>${fmtD(pzE.fim)}</b>. Os eleitos, efetivos e suplentes, têm <b>estabilidade até ${fmtD(pzE.ate)}</b>.` : 'Informe a data da posse para calcular até quando vai a estabilidade dos eleitos.'}</div></div>
    <div class="c12"><label class="lbl">Representantes do empregador (indicados) – ${ef} efetivo(s) e ${su} suplente(s)</label><div id="cEmpr"></div>
-    ${qEf !== ef || qSu !== su ? `<div class="hint" style="color:#8a5a00">⚠ O empregador deve indicar ${ef} efetivo(s) e ${su} suplente(s); hoje há ${qEf} e ${qSu}.</div>` : ''}</div>
+    ${qEf !== ef || qSu !== su ? `<div class="hint" style="color:#8a5a00"><em class="i i-alerta"></em> O empregador deve indicar ${ef} efetivo(s) e ${su} suplente(s); hoje há ${qEf} e ${qSu}.</div>` : ''}</div>
    <div class="f c4"><label>Presidente (indicado pelo empregador)</label><select data-p="posse.presidente"><option value=""></option>${efEmpr.map(n => `<option ${po.presidente === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
    <div class="f c4"><label>Vice-presidente (eleito entre os titulares dos empregados)</label><select data-p="posse.vice"><option value=""></option>${efEmp.map(n => `<option ${po.vice === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
    ${inp('posse.secretario', 'Secretária(o)', 'c4')}
    <div class="c12"><label class="lbl">Calendário anual de reuniões ordinárias</label>
     <div class="toolbar" style="margin:4px 0"><button type="button" class="sm" id="cCal">Gerar 12 reuniões mensais a partir da posse</button></div><div id="cCalL"></div></div>
-   <div class="c12 cbtns"><button type="button" data-doc="ataPosse" ${po.data ? '' : 'disabled'}>📄 Ata de posse (PDF)</button></div>`;
+   <div class="c12 cbtns"><button type="button" data-doc="ataPosse" ${po.data ? '' : 'disabled'}><em class="i i-doc"></em> Ata de posse (PDF)</button><button type="button" data-doc="estabilidade"><em class="i i-escudo"></em> Comunicado de estabilidade (PDF)</button></div>`;
 }
 function freqCipa(d, reus) {
   const ms = membrosCipa(d), ord = reus.filter(r => r.dados.reuTipo !== 'Extraordinária' && r.dados.ata);
@@ -1722,7 +1782,7 @@ function etapa8() {
    ${inp('treino.instrutor', 'Instrutor(a)', 'c4')}${inp('treino.modalidade', 'Modalidade', 'c4')}${inp('treino.local', 'Local', 'c4')}
    ${txa('treino.conteudo', 'Conteúdo programático', 'c12', 6)}
    <div class="c12"><label class="lbl">Participantes (marque quem concluiu)</label><div class="opts">${ms.map(m => `<label><input type="checkbox" data-tp="${esc(m.nome)}" ${tr.presentes[m.nome] ? 'checked' : ''}>${esc(m.nome)} <span class="hint">(${esc(m.rep)} · ${esc(m.tipo)})</span></label>`).join('') || '<span class="hint">Os membros aparecem aqui depois da apuração e da indicação do empregador.</span>'}</div></div>
-   <div class="c12 cbtns"><button type="button" data-doc="presTreino" ${ms.length ? '' : 'disabled'}>📄 Lista de presença (PDF)</button><button type="button" data-doc="certificados" ${Object.values(tr.presentes).some(Boolean) && tr.ini ? '' : 'disabled'}>🎓 Certificados (PDF)</button></div>`;
+   <div class="c12 cbtns"><button type="button" data-doc="presTreino" ${ms.length ? '' : 'disabled'}><em class="i i-doc"></em> Lista de presença (PDF)</button><button type="button" data-doc="certificados" ${Object.values(tr.presentes).some(Boolean) && tr.ini ? '' : 'disabled'}><em class="i i-cap"></em> Certificados (PDF)</button></div>`;
 }
 
 /* ---------- eventos da tela do processo ---------- */
@@ -1764,7 +1824,7 @@ function ligaProc(pode, urnas, reus) {
     d.posse.calendario.splice(0, d.posse.calendario.length, ...Array.from({ length: 12 }, (_, i) => ({ data: addMeses(d.posse.data, i + 1), hora: d.posse.hora || '', local: d.posse.local || '' })));
     SUJO = true; rerender(5);
   };
-  $$('#cpF [data-doc]').forEach(b => b.onclick = async () => { if (SUJO && pode && !(await salvaProc(true))) return; docCipa(b.dataset.doc); });
+  $$('#cpF [data-doc]').forEach(b => b.onclick = async () => { if (SUJO && pode && !(await salvaProc(true))) return; if (b.dataset.doc === 'estabilidade') return comunicadoEstab(d); docCipa(b.dataset.doc); });
   if ($('#cUrna')) $('#cUrna').onclick = async () => { if (SUJO && pode && !(await salvaProc(true))) return; abrirUrna($('#cUrna').dataset.u); };
   if ($('#cApurar')) $('#cApurar').onclick = () => apurar();
   if ($('#cReap')) $('#cReap').onclick = async () => { if (!(await confirma('Desfazer a apuração? A votação volta a ficar aberta para novas urnas.', 'Desfazer'))) return; d.resultado = null; SUJO = true; await salvaProc(true); rerender(3); };
@@ -1833,7 +1893,7 @@ function telaMesa() {
   $('#uSai').onclick = () => { fecharUrnaBox(); URNA = null; cipaProc(d.id, 3); };
   $('#uEnc').onclick = async () => {
     if (!(await confirma(`Encerrar a ${u.nome}? Depois de encerrada ela não recebe mais votos.`, 'Encerrar urna'))) return;
-    await gravaUrna('encerrada'); fecharUrnaBox(); toast('Urna encerrada ✔'); const pid = d.id; URNA = null;
+    await gravaUrna('encerrada'); fecharUrnaBox(); toast('Urna encerrada'); const pid = d.id; URNA = null;
     if (navigator.onLine) { busy(true, 'Enviando…'); await esperarSync(); busy(false); }
     await cipaProc(pid, 3);
     if (urnasDe(pid).every(x => x.dados.status === 'encerrada') && await confirma('Todas as urnas estão encerradas. Apurar agora?', 'Apurar')) apurar();
@@ -1907,7 +1967,7 @@ async function apurar() {
   if (total !== n) toast(`Atenção: ${n} votante(s) e ${total} voto(s) contados.`, 6000);
   if (!d.eleicao.hFim) d.eleicao.hFim = new Date().toTimeString().slice(0, 5);
   await salvaProc(true);
-  toast('Votação apurada ✔', 3000);
+  toast('Votação apurada', 3000);
   CIPA_ETAPA = 4; renderProc();
 }
 
@@ -1919,7 +1979,7 @@ function reuniaoForm(id, data, tipo) {
   REU = r ? JSON.parse(JSON.stringify(r.dados)) : { tipo: 'reuniao', proc: d.id, data: data || hoje(), reuTipo: tipo || 'Ordinária', hIni: '', hFim: '', local: (d.posse.calendario.find(c => c.data === data) || {}).local || d.posse.local || '', pauta: '', discussao: '', deliberacoes: [{ acao: '', resp: '', prazo: '', status: 'Pendente' }], presenca: {}, convidados: '', ata: false };
   REU.id = id; SUJO = false;
   const pode = r ? podeEditar(r) : perm().lancar, ms = membrosCipa(d);
-  $('#view').innerHTML = `<div class="ttl"><button id="rBack0">← Processo</button><h2>Reunião ${esc(REU.reuTipo.toLowerCase())} – ${fmtD(REU.data)}</h2></div>
+  $('#view').innerHTML = `<div class="ttl"><button id="rBack0"><em class="i i-volta"></em> Processo</button><h2>Reunião ${esc(REU.reuTipo.toLowerCase())} – ${fmtD(REU.data)}</h2></div>
    <div class="sec"><h2>CIPA – Gestão ${esc(d.gestao)}</h2><div class="in">
     <div class="f c6"><label>Data</label><input type="date" data-r="data" value="${esc(REU.data)}"></div><div class="f c6"><label>Início</label><input type="time" data-r="hIni" value="${esc(REU.hIni)}"></div>
     <div class="f c6"><label>Término</label><input type="time" data-r="hFim" value="${esc(REU.hFim)}"></div><div class="f c6"><label>Tipo</label><select data-r="reuTipo">${['Ordinária', 'Extraordinária'].map(t => `<option ${REU.reuTipo === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
@@ -1931,7 +1991,7 @@ function reuniaoForm(id, data, tipo) {
    <div class="sec"><h2>Deliberações (entram no Plano de ação integrado)</h2><div class="in"><div class="c12 rows" id="rDel"></div></div></div>
    <div class="sec"><h2>Presença</h2><div class="in"><div class="c12">${ms.map(m => `<div class="cpres"><span><b>${esc(m.nome)}</b><br><span class="hint">${esc(m.rep)} · ${esc(m.tipo)}</span></span>
      <select data-pr="${esc(m.nome)}"><option value=""></option><option value="P" ${REU.presenca[m.nome] === 'P' ? 'selected' : ''}>Presente</option><option value="F" ${REU.presenca[m.nome] === 'F' ? 'selected' : ''}>Falta</option><option value="J" ${REU.presenca[m.nome] === 'J' ? 'selected' : ''}>Falta justificada</option></select></div>`).join('') || '<span class="hint">Sem membros (conclua a posse).</span>'}</div></div></div>
-   <div class="formbar">${id && perm().excluir ? '<button class="dan" id="rDel0">Excluir</button>' : ''}<div style="flex:1"></div><button id="rBack">Voltar</button>${id ? '<button id="rPdf">📄 Ata e lista de presença (PDF)</button>' : ''}${pode ? '<button class="pri" id="rSave">Salvar ata</button>' : ''}</div>`;
+   <div class="formbar">${id && perm().excluir ? '<button class="dan" id="rDel0">Excluir</button>' : ''}<div style="flex:1"></div><button id="rBack">Voltar</button>${id ? '<button id="rPdf"><em class="i i-doc"></em> Ata e lista de presença (PDF)</button>' : ''}${pode ? '<button class="pri" id="rSave">Salvar ata</button>' : ''}</div>`;
   $$('[data-r]').forEach(el => el.oninput = el.onchange = () => { REU[el.dataset.r] = el.value; SUJO = true; });
   $$('[data-pr]').forEach(el => el.onchange = () => { REU.presenca[el.dataset.pr] = el.value; SUJO = true; });
   CUR = REU; rowsTable('rDel', 'deliberacoes', [['acao', 'Ação / deliberação', 'text'], ['resp', 'Responsável', 'text'], ['prazo', 'Prazo', 'date'], ['status', 'Status', 'sel']], { acao: '', resp: '', prazo: '', status: 'Pendente' });
@@ -1942,7 +2002,7 @@ function reuniaoForm(id, data, tipo) {
     const dados = Object.assign({}, REU); delete dados.id; dados.ata = !!(String(REU.pauta).trim() || String(REU.discussao).trim()); dados.deliberacoes = (REU.deliberacoes || []).filter(x => x.acao);
     const rec = await salvarRegistro('cipa', REU.id, REU.data, dados); REU.id = rec.id; SUJO = false; return rec;
   };
-  if ($('#rSave')) $('#rSave').onclick = async () => { await salva(); toast('Ata salva ✔'); reuniaoForm(REU.id); };
+  if ($('#rSave')) $('#rSave').onclick = async () => { await salva(); toast('Ata salva'); reuniaoForm(REU.id); };
   if ($('#rPdf')) $('#rPdf').onclick = async () => { if (SUJO && pode) await salva(); docCipa('ataReuniao', REU); };
   if ($('#rDel0')) $('#rDel0').onclick = async () => { if (!(await confirma('Excluir esta reunião?', 'Excluir'))) return; await excluirRegistro(S.registros.find(x => x.id === id)); SUJO = false; cipaProc(d.id, 6); };
   window.scrollTo(0, 0);
@@ -2071,6 +2131,43 @@ function docCipa(tipo, extra) {
   }
   if (html) pdfHtml(html, nome, pais);
 }
+/* Comunicado à empresa cliente: quem tem estabilidade, até quando e a base legal */
+function comunicadoEstab(d) {
+  const { eleitos, inscritos } = estaveisCipa(S.empresaId), e = empresa(S.empresaId) || {}, razao = esc(e.razao || nomeEmp(e));
+  if (!eleitos.length && !inscritos.length) return toast('Nenhum empregado com estabilidade nesta empresa.');
+  dialogo(`<h3 style="margin-top:0">Comunicado de estabilidade</h3><p class="hint">${eleitos.length} eleito(s)${inscritos.length ? ` e ${inscritos.length} candidato(s) inscrito(s)` : ''} de ${esc(nomeEmp(e))}. Confira os dados do documento:</p>
+   <div class="in2"><div class="f"><label>Aos cuidados de</label><input id="eAc" value="Recursos Humanos / Departamento Pessoal"></div>
+   <div class="f"><label>Cidade</label><input id="eCi" value="${esc((d && d.edital.cidade) || e.cidade)}"></div><div class="f"><label>Data</label><input type="date" id="eDt" value="${hoje()}"></div>
+   <div class="f"><label>Assinado por</label><input id="eAs" value="${esc(S.user.nome)}"></div><div class="f"><label>Cargo</label><input id="eCg" placeholder="Ex.: Técnica de Segurança do Trabalho"></div></div>
+   <div class="dlgbar"><button id="eF">Cancelar</button><button class="pri" id="eG">Gerar PDF</button></div>`, fim => {
+    $('#eF').onclick = () => fim();
+    $('#eG').onclick = () => {
+      const v = k => esc($('#' + k).value.trim()), ac = v('eAc'), ci = v('eCi'), dt = $('#eDt').value, as = v('eAs'), cg = v('eCg'); fim();
+      const sub = t => `<p style="margin:14px 0 6px"><b>${t}</b></p>`, li = a => `<table style="border:0;margin:0">${a.map(t => `<tr><td style="border:0;padding:0 6px 6px 0;width:14px;vertical-align:top">•</td><td style="border:0;padding:0 0 6px;text-align:justify">${t}</td></tr>`).join('')}</table>`;
+      let n = 0; const num = t => sub(`${++n}. ${t}`);
+      pdfHtml(`<div class="cdoc" style="font-size:10pt;line-height:1.42">${CSS_DOC}${cabDoc()}<p style="text-align:right">${ci ? ci + ', ' : ''}${dataLonga(dt)}.</p>
+       <h1>COMUNICADO<br><span style="font-size:11pt;font-weight:normal">Garantia provisória de emprego (estabilidade) – CIPA</span></h1>
+       <p>À <b>${razao}</b>${ac ? '<br>A/C: ' + ac : ''}</p>
+       <p>Relacionamos abaixo os empregados dessa empresa que têm garantia provisória de emprego por participarem da Comissão Interna de Prevenção de Acidentes e de Assédio – CIPA, para que essa condição seja observada antes de qualquer decisão de desligamento ou transferência.</p>
+       ${eleitos.length ? `${num('Empregados eleitos')}<table><thead><tr><th>Nome</th><th>Condição</th><th>Início da garantia</th><th>Fim do mandato</th><th>Estabilidade até</th></tr></thead><tbody>${eleitos.map(x => `<tr><td><b>${esc(x.nome)}</b>${x.funcao ? '<br>' + esc(x.funcao) : ''}</td><td>${esc(x.cond)}<br>Gestão ${esc(x.gestao)}</td><td>${fmtD(x.ini) || 'Registro da candidatura'}</td><td>${fmtD(x.fim) || 'A definir na posse'}</td><td><b>${x.ate ? fmtD(x.ate) : '1 ano após o fim do mandato'}</b></td></tr>`).join('')}</tbody></table>` : ''}
+       ${inscritos.length ? `${num('Candidatos inscritos em eleição ainda não apurada')}<table><thead><tr><th>Nome</th><th>Gestão</th><th>Inscrição</th><th>Garantia</th></tr></thead><tbody>${inscritos.map(x => `<tr><td><b>${esc(x.nome)}</b>${x.funcao ? '<br>' + esc(x.funcao) : ''}</td><td>${esc(x.gestao)}</td><td>${fmtD(x.ini) || '—'}</td><td>Até a eleição${x.eleicao ? ', prevista para ' + fmtD(x.eleicao) : ''}</td></tr>`).join('')}</tbody></table>
+        <p>Os candidatos que forem eleitos, efetivos ou suplentes, passam a ter a garantia até um ano após o fim do mandato. Um novo comunicado será enviado depois da apuração.</p>` : ''}
+       <div class="pq">${num('Amparo legal')}${li([
+        '<b>Constituição Federal, ADCT, art. 10, inciso II, alínea “a”</b>: proíbe a dispensa arbitrária ou sem justa causa do empregado eleito para cargo de direção da CIPA, desde o registro da candidatura até um ano após o final do mandato.',
+        '<b>CLT, art. 165</b>: os titulares da representação dos empregados não podem sofrer despedida arbitrária, isto é, a que não se funda em motivo disciplinar, técnico, econômico ou financeiro. Em caso de despedida, cabe ao empregador comprovar o motivo na Justiça do Trabalho, sob pena de reintegração.',
+        '<b>NR-5, item 5.4.12</b>: repete a proibição de dispensa, do registro da candidatura até um ano após o final do mandato. <b>Item 5.4.11</b>: veda alterar as atividades do eleito de modo que prejudique suas atribuições e transferi-lo para outro estabelecimento sem a sua concordância, salvo o previsto no art. 469, §§ 1º e 2º, da CLT.',
+        ...(inscritos.length ? ['<b>NR-5, item 5.5.3, alínea “d”</b>: garante o emprego de todos os empregados inscritos até a eleição.'] : []),
+        '<b>Súmula 339, item I, do TST</b> e <b>Súmula 676 do STF</b>: a garantia também alcança os suplentes eleitos.'])}</div>
+       <div class="pq">${num('Orientações')}${li([
+        'Consulte o jurídico antes de dispensar qualquer empregado desta relação, inclusive quando houver alegação de justa causa, que precisa ser comprovada.',
+        'A garantia não se estende aos representantes indicados pelo empregador nem, depois da eleição, aos candidatos não eleitos.',
+        'O término normal de contrato por prazo determinado não caracteriza dispensa arbitrária (NR-5, item 5.4.12.1). Também não há despedida arbitrária na extinção do estabelecimento (Súmula 339, item II, do TST).'])}</div>
+       <p style="font-size:9pt;color:#5d6b66">Este comunicado tem caráter informativo e não substitui a análise do jurídico da empresa em cada caso.</p>
+       <div class="pq"><p>Atenciosamente,</p><div class="ass" style="margin-top:36px"><div>${as || '&nbsp;'}<br><b>${cg || 'Romseg – Segurança e Saúde do Trabalho'}</b>${cg ? '<br>Romseg – Segurança e Saúde do Trabalho' : ''}</div><div>Recebido pela empresa<br>Nome: ____________________ Data: ___/___/_____</div></div></div></div>`,
+       nomeArq('Comunicado_estabilidade_CIPA', { gestao: (d && d.gestao) || (eleitos[0] || inscritos[0]).gestao }));
+    };
+  });
+}
 /* alertas da CIPA para o mural (todas as empresas) */
 function alertasCipa() {
   const h = hoje(), lim = addDias(h, 15), out = [];
@@ -2096,6 +2193,7 @@ const DOCS_PADRAO = [
   ['AET - Análise Ergonômica do Trabalho', 0], ['Laudo de Ruído Ambiental', 0], ['AVCB - Auto de Vistoria do Corpo de Bombeiros', 12],
   ['CIPA - Comissão Interna de Prevenção de Acidentes e Assédio', 12], ['Brigada de Incêndio', 12]
 ].map(d => ({ nome: d[0], meses: d[1] }));
+const DIAS_AVISO = 60;   // com quantos dias de antecedência avisar que um documento vai vencer
 const INDET = 'Indeterminada – condicionada à manutenção das condições avaliadas';
 const DOCS = () => { try { const d = JSON.parse((S.cfg || {}).validade_docs || ''); if (Array.isArray(d) && d.length) return d; } catch (e) { } return DOCS_PADRAO; };
 function addMeses(iso, n) {
@@ -2120,7 +2218,7 @@ function validadesDe(empId) {
     if (!o || (r.dados.emissao || '') > (o.dados.emissao || '') || ((r.dados.emissao || '') === (o.dados.emissao || '') && r.criado > o.criado)) ult[k] = r;
   });
   const nomes = DOCS().map(d => d.nome); Object.keys(ult).forEach(k => { if (!nomes.includes(k)) nomes.push(k); });
-  const h = hoje(), lim = addDias(h, 30);
+  const h = hoje(), lim = addDias(h, DIAS_AVISO);
   return nomes.map(nome => {
     const doc = DOCS().find(d => d.nome === nome) || { nome, meses: 0 }, r = ult[nome], d = r ? r.dados : null;
     let st = 'sem', dias = null;
@@ -2144,10 +2242,10 @@ function validades() {
   VIEW = validades; SUJO = false;
   const v = validadesDe(S.empresaId);
   $('#view').innerHTML = topo('Controle de validades') + `
-   <p class="hint" style="margin-top:-6px">${esc(nomeEmp(empresa(S.empresaId)))} · alerta a partir de 30 dias antes do vencimento. Toque no documento para registrar uma emissão.</p>
-   <div class="cards">${[['vencido', 'Vencidos', 'alert'], ['avencer', 'A vencer (30 dias)', 'alert'], ['ok', 'Em dia', ''], ['sem', 'Sem registro', '']].map(([k, l, c]) => { const n = v.filter(x => x.st === k).length; return `<div class="card ${n && c ? c : ''}"><b>${n}</b><span>${l}</span></div>`; }).join('')}</div>
+   <p class="hint" style="margin-top:-6px">${esc(nomeEmp(empresa(S.empresaId)))} · alerta a partir de ${DIAS_AVISO} dias antes do vencimento. Toque no documento para registrar uma emissão.</p>
+   <div class="cards">${[['vencido', 'Vencidos', 'alert'], ['avencer', `A vencer (${DIAS_AVISO} dias)`, 'alert'], ['ok', 'Em dia', ''], ['sem', 'Sem registro', '']].map(([k, l, c]) => { const n = v.filter(x => x.st === k).length; return `<div class="card ${n && c ? c : ''}"><b>${n}</b><span>${l}</span></div>`; }).join('')}</div>
    <div style="overflow:auto"><table class="list"><thead><tr><th>Documento</th><th>Emissão</th><th>Vencimento</th><th>Situação</th></tr></thead><tbody>
-   ${v.map((x, i) => `<tr class="cl" data-i="${i}"><td><b>${esc(x.doc.nome)}</b><br><span class="hint">${x.doc.meses ? 'Validade: ' + x.doc.meses + ' meses' : 'Validade indeterminada'}</span>${x.r && x.r._pendente ? ' <span class="tag s-na">⏳</span>' : ''}</td>
+   ${v.map((x, i) => `<tr class="cl" data-i="${i}"><td><b>${esc(x.doc.nome)}</b><br><span class="hint">${x.doc.meses ? 'Validade: ' + x.doc.meses + ' meses' : 'Validade indeterminada'}</span>${x.r && x.r._pendente ? ' <span class="tag s-na"><em class="i i-relogio"></em></span>' : ''}</td>
      <td style="white-space:nowrap">${x.d && !x.d.naoAplica ? fmtD(x.d.emissao) : '—'}</td>
      <td style="white-space:nowrap">${x.d && !x.d.naoAplica ? (x.d.vencimento ? fmtD(x.d.vencimento) : '<span class="hint">Indeterminada</span>') : '—'}</td><td>${tagVal(x)}</td></tr>`).join('')}
    </tbody></table></div>`;
@@ -2171,7 +2269,7 @@ function validadeForm(nome, editId) {
    <div class="f c12"><div class="opts"><label><input type="checkbox" name="naoAplica" ${d.naoAplica ? 'checked' : ''}>Este documento não se aplica a esta empresa</label></div></div>
   </div></div>
   <div class="formbar">${ed && perm().excluir ? '<button type="button" class="dan" id="bDel">Excluir registro</button>' : ''}<div style="flex:1"></div><button type="button" id="bV">Voltar</button>${pode ? '<button class="pri">Salvar</button>' : ''}</div></form>
-  ${hist.length ? `<div class="grp">Histórico</div><table class="list"><tbody>${hist.map(r => `<tr class="cl" data-id="${esc(r.id)}"><td>${r.dados.naoAplica ? 'Não se aplica' : 'Emissão ' + fmtD(r.dados.emissao)}${r.dados.vencimento ? ' · vence ' + fmtD(r.dados.vencimento) : ''}<br><span class="hint">${esc(r.criadoPor)}${r.dados.obs ? ' · ' + esc(r.dados.obs) : ''}</span></td><td style="text-align:right">${r.id === editId ? '<b>editando</b>' : '✏️'}</td></tr>`).join('')}</tbody></table>` : ''}`;
+  ${hist.length ? `<div class="grp">Histórico</div><table class="list"><tbody>${hist.map(r => `<tr class="cl" data-id="${esc(r.id)}"><td>${r.dados.naoAplica ? 'Não se aplica' : 'Emissão ' + fmtD(r.dados.emissao)}${r.dados.vencimento ? ' · vence ' + fmtD(r.dados.vencimento) : ''}<br><span class="hint">${esc(r.criadoPor)}${r.dados.obs ? ' · ' + esc(r.dados.obs) : ''}</span></td><td style="text-align:right">${r.id === editId ? '<b>editando</b>' : '<em class="i i-lapis"></em>'}</td></tr>`).join('')}</tbody></table>` : ''}`;
   const f = $('#fV');
   const calc = () => { $('#venc').value = f.naoAplica.checked ? '' : doc.meses && f.emissao.value ? fmtD(addMeses(f.emissao.value, doc.meses)) : doc.meses ? '' : 'Indeterminada'; };
   calc(); f.oninput = () => { SUJO = true; calc(); };
@@ -2184,7 +2282,7 @@ function validadeForm(nome, editId) {
     if (!na && !/^\d{4}-\d{2}-\d{2}$/.test(em)) return toast('Informe a data de emissão.');
     const dados = { doc: doc.nome, meses: doc.meses, emissao: na ? '' : em, vencimento: !na && doc.meses ? addMeses(em, doc.meses) : '', responsavel: f.responsavel.value.trim(), obs: f.obs.value.trim(), naoAplica: na };
     await salvarRegistro('validade', ed && ed.id, em || hoje(), dados);
-    SUJO = false; toast('Validade registrada ✔'); validades();
+    SUJO = false; toast('Validade registrada'); validades();
   };
   if ($('#bDel')) $('#bDel').onclick = async () => { if (!(await confirma('Excluir este registro?', 'Excluir'))) return; await excluirRegistro(ed); SUJO = false; validades(); };
   window.scrollTo(0, 0);
@@ -2207,7 +2305,7 @@ function docsConfig() {
     $('#bSv').onclick = async () => {
       const ok = lista.filter(d => d.nome.trim()).map(d => ({ nome: d.nome.trim(), meses: +d.meses || 0 }));
       try { S.cfg = await call('Salvando…', 'salvarConfig', S.token, { validade_docs: JSON.stringify(ok) }); await kv.set('cfg', S.cfg); } catch (e) { return; }
-      toast('Lista de documentos salva ✔'); mural();
+      toast('Lista de documentos salva'); mural();
     };
   };
   draw();
@@ -2221,8 +2319,8 @@ const CORES = ['#c62828', '#2e9d3a', '#c79a00', '#1d4f91', '#7b3fa0', '#00838f']
 const SEMANA = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta'];
 const segunda = iso => { const [y, m, d] = iso.split('-').map(Number), t = new Date(Date.UTC(y, m - 1, d)), w = (t.getUTCDay() + 6) % 7; return addDias(iso, -w); };
 /* Ordem e cor das técnicas no cronograma (pelo primeiro nome); as demais vêm depois, em ordem alfabética */
-const ORDEM_TEC = [['manoela', '#c62828'], ['barbara', '#2e9d3a'], ['danielle', '#c79a00']];
-const CORES_EXTRA = ['#1d4f91', '#7b3fa0', '#00838f', '#6d4c41'];
+const ORDEM_TEC = [['manoela', '#9a4560'], ['barbara', '#2a7459'], ['danielle', '#94631c']];
+const CORES_EXTRA = ['#3a6388', '#6d5590', '#2c7078', '#6f5b48'];
 const posTec = u => { const p = norm(u.nome).split(' ')[0], i = ORDEM_TEC.findIndex(([n]) => n === p); return i < 0 ? 99 : i; };
 const tecnicos = () => S.usuarios.filter(u => u.perfil === 'Técnico' && u.ativo === 'Sim').sort((a, b) => posTec(a) - posTec(b) || a.nome.localeCompare(b.nome, 'pt-BR'));
 const corTec = id => {
@@ -2230,6 +2328,9 @@ const corTec = id => {
   const p = posTec(u); if (p < 99) return ORDEM_TEC[p][1];
   return CORES_EXTRA[lista.filter(x => posTec(x) === 99).indexOf(u) % CORES_EXTRA.length];
 };
+/* versão clara da cor da técnica, para o fundo */
+const claro = (hex, p = .88) => '#' + [1, 3, 5].map(i => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - p) + 255 * p).toString(16).padStart(2, '0')).join('');
+const corVar = id => { const c = corTec(id); return `--c:${c};--t:${claro(c)}`; };
 const nomeUsr = id => (S.usuarios.find(u => u.id === id) || {}).nome || (id === (S.user || {}).id ? S.user.nome : '—');
 const agenda = () => S.registros.filter(r => r.modulo === 'agenda' && !r.excluido);
 const podeAgenda = r => perm().agenda === true || (perm().agenda === 'atribuidas' && (!r || r.dados.tecnico === S.user.id));
@@ -2247,13 +2348,13 @@ let CW = '';
 
 function visitaBox(r, compacto) {
   const d = r.dados, aviso = !d.tecnico;
-  if (ehFolga(d)) return `<div class="vis folga" data-v="${esc(r.id)}"><b>Folga${d.turno === 'Dia todo' ? '' : ' (' + esc(d.turno.toLowerCase()) + ')'}</b>${d.obs ? `<small>${esc(d.obs)}</small>` : ''}${compacto ? '' : r._pendente ? '<i>⏳</i>' : ''}</div>`;
+  if (ehFolga(d)) return `<div class="vis folga" data-v="${esc(r.id)}"><b>Folga${d.turno === 'Dia todo' ? '' : ' (' + esc(d.turno.toLowerCase()) + ')'}</b>${d.obs ? `<small>${esc(d.obs)}</small>` : ''}${compacto ? '' : r._pendente ? '<i><em class="i i-relogio"></em></i>' : ''}</div>`;
   const ativ = d.status && d.status !== 'Prevista' && (d.realizadas || []).length ? d.realizadas : ativPrev(d);
-  const outra = d.status === 'Realizada em outra empresa' ? `<span class="out">↪ ${esc(nomeEmp(empresa(d.empresaRealizada)))}</span>` : '';
-  return `<div class="vis ${classeSt(d.status)}" data-v="${esc(r.id)}"><b>${ST_ICONE[d.status] || ''}${esc(aviso ? (d.obs || d.local || '') : ondeVisita(d))}</b>${outra}${!aviso && (ativ.length || d.detalhe) ? `<span>${esc(ativ.concat(d.detalhe ? [d.detalhe] : []).join(' · '))}</span>` : ''}${!aviso && d.obs ? `<small>${esc(d.obs)}</small>` : ''}${compacto ? '' : r._pendente ? '<i>⏳</i>' : ''}</div>`;
+  const sit = d.status && d.status !== 'Prevista' ? `<em class="st">${ST_ICONE[d.status] || ''}${d.status === 'Realizada em outra empresa' ? 'Foi em ' + esc(nomeEmp(empresa(d.empresaRealizada))) : esc(d.status)}</em>` : '';
+  return `<div class="vis ${classeSt(d.status)}" data-v="${esc(r.id)}"><b>${esc(aviso ? (d.obs || d.local || '') : ondeVisita(d))}</b>${!aviso && (ativ.length || d.detalhe) ? `<span>${esc(ativ.concat(d.detalhe ? [d.detalhe] : []).join(' · '))}</span>` : ''}${!aviso && d.obs ? `<small>${esc(d.obs)}</small>` : ''}${sit}${compacto ? '' : r._pendente ? '<i><em class="i i-relogio"></em></i>' : ''}</div>`;
 }
 function cronograma() {
-  VIEW = cronograma; SUJO = false;
+  VIEW = cronograma; SUJO = false; menu('cal');
   CW = CW || segunda(hoje());
   const dias = SEMANA.map((n, i) => ({ n, iso: addDias(CW, i) })), fim = dias[4].iso;
   const sem = agenda().filter(r => r.dados.data >= CW && r.dados.data <= fim);
@@ -2266,15 +2367,15 @@ function cronograma() {
     return doDia(iso, tec).sort((a, b) => ord[a.dados.turno] - ord[b.dados.turno]).map(r => (r.dados.turno === 'Dia todo' ? '<span class="tdt">dia todo</span>' : `<span class="tdt">${esc(r.dados.turno.toLowerCase())}</span>`) + visitaBox(r)).join(''); };
   const gere = perm().agenda === true;
   $('#view').innerHTML = topo('Cronograma semanal') + `
-   <div class="toolbar"><button id="wA">◀</button><b style="min-width:150px;text-align:center">${fmtD(CW)} a ${fmtD(fim)}</b><button id="wP">▶</button><button id="wH">Hoje</button>
-    <div class="sp"></div>${gere ? '<button id="wC">Copiar semana anterior</button><button class="pri" id="wN">+ Visita / aviso</button>' : ''}<button id="wI">🖨 Imprimir semana</button></div>
-   <div style="overflow:auto"><table class="crono"><colgroup><col style="width:96px"><col style="width:58px">${dias.map(() => '<col>').join('')}</colgroup><thead><tr><th colspan="2"></th>${dias.map(d => `<th class="${d.iso === hoje() ? 'hj' : ''}">${fmtD(d.iso).slice(0, 5)}<br>${d.n}</th>`).join('')}</tr></thead><tbody>
+   <div class="toolbar"><button id="wA" aria-label="Semana anterior"><em class="i i-volta"></em></button><b style="min-width:180px;text-align:center">${fmtD(CW)} a ${fmtD(fim)}</b><button id="wP" aria-label="Próxima semana"><em class="i i-vai"></em></button><button id="wH">Hoje</button>
+    <div class="sp"></div>${gere ? '<button id="wC">Copiar semana anterior</button><button class="pri" id="wN">+ Visita / aviso</button>' : ''}<button id="wI"><em class="i i-print"></em> Imprimir semana</button></div>
+   <div style="overflow:auto"><table class="crono"><colgroup><col style="width:96px"><col style="width:58px">${dias.map(() => '<col>').join('')}</colgroup><thead><tr><th colspan="2"></th>${dias.map(d => `<th class="${d.iso === hoje() ? 'hj' : ''}"><b>${d.n}</b>${fmtD(d.iso).slice(0, 5)}</th>`).join('')}</tr></thead><tbody>
     <tr class="av"><td colspan="2">Avisos</td>${dias.map(d => `<td data-d="${d.iso}" data-t="" data-tu="Aviso">${sem.filter(r => r.dados.data === d.iso && !r.dados.tecnico).map(r => visitaBox(r)).join('')}</td>`).join('')}</tr>
-    ${ids.map(id => ['Manhã', 'Tarde'].map((tu, k) => `<tr>${k ? '' : `<td rowspan="2" class="tec" style="background:${corTec(id)}">${esc(nomeUsr(id))}</td>`}<td class="tu">${tu}</td>
+    ${ids.map(id => ['Manhã', 'Tarde'].map((tu, k) => `<tr style="${corVar(id)}">${k ? '' : `<td rowspan="2" class="tec">${esc(nomeUsr(id))}</td>`}<td class="tu">${tu}</td>
       ${dias.map(d => temDiaTodo(d.iso, id) ? (k ? '' : `<td rowspan="2" class="dt" data-d="${d.iso}" data-t="${esc(id)}" data-tu="Dia todo">${celDiaTodo(d.iso, id)}</td>`) : `<td data-d="${d.iso}" data-t="${esc(id)}" data-tu="${tu}">${cel(d.iso, id, tu)}</td>`).join('')}</tr>`).join('')).join('')}
    </tbody></table></div>
    ${ids.length ? '' : '<p class="hint">Nenhum usuário com perfil Técnico ativo. Cadastre ou aprove as técnicas em Usuários e perfis.</p>'}
-   <p class="hint">${gere ? 'Toque num espaço vazio para lançar; toque numa visita para alterar.' : 'Toque na sua visita para confirmar se foi realizada.'} ✔ realizada · ✖ não realizada · ↪ foi em outra empresa</p>`;
+   <p class="hint">${gere ? 'Toque num espaço vazio para lançar; toque numa visita para alterar.' : 'Toque na sua visita para confirmar se foi realizada.'}</p>`;
   ligaVolta(mural);
   $('#wA').onclick = () => { CW = addDias(CW, -7); cronograma(); }; $('#wP').onclick = () => { CW = addDias(CW, 7); cronograma(); };
   $('#wH').onclick = () => { CW = segunda(hoje()); cronograma(); };
@@ -2298,7 +2399,7 @@ async function copiarSemana() {
   busy(true, 'Copiando…');
   try { for (const r of lista) { const d = Object.assign({}, r.dados, { data: addDias(r.dados.data, 7), status: 'Prevista', motivo: '', realizadas: [], justificativa: '', empresaRealizada: '', confirmadoPor: '', confirmadoEm: '' }); await salvarRegistro('agenda', null, d.data, d, '*', true); } }
   finally { busy(false); }
-  sincronizar(); toast('Semana copiada ✔'); cronograma();
+  sincronizar(); toast('Semana copiada'); cronograma();
 }
 /* Toque numa visita: quem monta o cronograma edita; a técnica confirma a dela; os demais só veem */
 function abrirVisita(r) {
@@ -2359,7 +2460,7 @@ function agendaForm(r, pre) {
       if (t !== 'aviso' && !n.tecnico) return toast('Escolha a técnica.');
       if (t === 'visita' && !n.empresas.length) return toast('Inclua a empresa.');
       await salvarRegistro('agenda', r && r.id, n.data, n, '*');
-      fim(); toast('Cronograma atualizado ✔'); if (VIEW) VIEW();
+      fim(); toast('Cronograma atualizado'); if (VIEW) VIEW();
     };
   });
 }
@@ -2416,7 +2517,7 @@ function confirmarVisita(r) {
         confirmadoPor: S.user.nome, confirmadoEm: new Date().toISOString()
       });
       await salvarRegistro('agenda', r.id, n.data, n, '*');
-      fim(); toast('Visita confirmada ✔'); if (VIEW) VIEW();
+      fim(); toast('Visita confirmada'); if (VIEW) VIEW();
     };
   });
 }
@@ -2480,6 +2581,7 @@ function mesesEntre(de, ate) { const out = []; let [y, m] = de.split('-').map(Nu
 const nomeMes = ym => MESES[+ym.slice(5) - 1] + '/' + ym.slice(2, 4);
 const fimMes = ym => { const [y, m] = ym.split('-').map(Number); return ym + '-' + String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0'); };
 function controleVisitas() {
+  menu('graf');
   if (perm().agenda !== true) return mural();
   const servVelho = S.versaoServ && S.versaoServ < VERSAO_SERVIDOR;
   VIEW = controleVisitas;
@@ -2513,7 +2615,7 @@ function controleVisitas() {
   };
   const tags = { atr: 's-nc', prev: 's-ab', ok: 's-ok', na: 's-na', sus: 's-na' };
   const nAtr = linhas.filter(x => x.s.st === 'atr').length;
-  $('#view').innerHTML = topo('Controle de visitas por empresa') + (servVelho ? `<div class="erro">⚠ O servidor está desatualizado e ainda não guarda periodicidade, técnica responsável e histórico. Atualize o Código.gs (Implantar › Nova versão) e importe a aba GERAL de novo.</div>` : '') + (!linhasComPer() && isAdm() ? `<div class="aviso">Nenhuma empresa tem periodicidade definida. Importe a <b>aba GERAL</b> em Administração › Importar planilha de visitas (botão "Periodicidades (aba GERAL)"), ou toque numa empresa para definir.</div>` : '') + `
+  $('#view').innerHTML = topo('Controle de visitas por empresa') + (servVelho ? `<div class="erro"><em class="i i-alerta"></em> O servidor está desatualizado e ainda não guarda periodicidade, técnica responsável e histórico. Atualize o Código.gs (Implantar › Nova versão) e importe a aba GERAL de novo.</div>` : '') + (!linhasComPer() && isAdm() ? `<div class="aviso">Nenhuma empresa tem periodicidade definida. Importe a <b>aba GERAL</b> em Administração › Importar planilha de visitas (botão "Periodicidades (aba GERAL)"), ou toque numa empresa para definir.</div>` : '') + `
    <div class="cards"><div class="card"><b>${linhas.filter(x => x.e.contrato !== 'Suspenso' && INTERVALO[x.e.periodicidade]).length}</b><span>Com visita periódica</span></div>
     <div class="card ${nAtr ? 'alert' : ''}"><b>${nAtr}</b><span>Atrasadas</span></div><div class="card"><b>${linhas.filter(x => x.s.st === 'ok').length}</b><span>Em dia</span></div></div>
    <div class="toolbar">
@@ -2526,7 +2628,7 @@ function controleVisitas() {
     <input id="cQ" placeholder="Buscar empresa…" value="${esc(CV.q)}">
     <label class="hint" style="display:flex;gap:4px;align-items:center;white-space:nowrap"><input type="checkbox" id="cS" style="width:auto" ${CV.sus ? 'checked' : ''}>mostrar suspensas</label>
     ${isAdm() ? '<button id="cAdd">+ Empresa no controle</button>' : ''}
-    <button id="cPr">🖨 Imprimir quadro</button><button id="cRel">📄 Relatório de visitas</button>
+    <button id="cPr"><em class="i i-print"></em> Imprimir quadro</button><button id="cRel"><em class="i i-doc"></em> Relatório de visitas</button>
    </div>
    ${linhas.length ? `<div style="overflow:auto"><table class="list ctl"><thead><tr><th>Empresa</th><th>Técnica</th><th>Periodic.</th><th>Última</th><th>Próxima</th><th>Situação</th><th class="mc">Total ${fmtD(CV.de).slice(0, 5)} a ${fmtD(CV.ate).slice(0, 5)}</th>${meses.map(ym => `<th class="mc">${nomeMes(ym)}</th>`).join('')}</tr></thead><tbody>
     ${linhas.map(x => `<tr class="cl" data-id="${esc(x.e.id)}"><td><b>${esc(nomeEmp(x.e))}</b>${x.e.localVisita ? `<br><span class="hint">${esc(x.e.localVisita)}</span>` : ''}</td><td>${esc(x.e.tecnicoResp ? nomeUsr(x.e.tecnicoResp).split(' ')[0] : '—')}</td>
@@ -2579,7 +2681,7 @@ function quadroVisitas(e) {
    <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
     <span><span class="hint">Técnica:</span> <b>${esc(e.tecnicoResp ? nomeUsr(e.tecnicoResp) : '—')}</b></span>
     <span><span class="hint">Realizadas em ${ano}:</span> <b>${noAno}</b></span><span class="tag ${tags[s.st]}">${esc(s.txt)}</span>
-    <div style="flex:1"></div><button class="sm" id="bHistV">📄 Histórico completo</button>
+    <div style="flex:1"></div><button class="sm" id="bHistV"><em class="i i-doc"></em> Histórico completo</button>
    </div>
    ${prox.length || feitas.length ? `<div style="overflow:auto"><table class="list"><thead><tr><th>Data</th><th>Turno</th><th>Técnica</th><th>Atividades</th><th>Situação</th></tr></thead><tbody>
     ${prox.map(x => lin('Prevista', x)).join('')}${feitas.map(([st, x]) => lin(st, x)).join('')}</tbody></table></div>` : '<p class="hint">Sem visitas registradas.</p>'}
@@ -2592,7 +2694,7 @@ function relatorioVisitas(emps, filtros) {
   dialogo(`<h3 style="margin-top:0">Relatório de visitas</h3><p class="hint">${emps.length} empresa(s) conforme os filtros do controle (${esc(filtros)}).</p>
    <div class="in2"><div class="f"><label>De</label><input type="date" id="rD" value="${CV.de}"></div><div class="f"><label>Até</label><input type="date" id="rA" value="${CV.ate}"></div>
    <div class="f"><label>Incluir</label><div class="opts"><label><input type="checkbox" id="rR" checked>Realizadas</label><label><input type="checkbox" id="rN" checked>Não realizadas</label><label><input type="checkbox" id="rP">Previstas</label></div></div></div>
-   <div class="dlgbar"><button id="rF">Fechar</button><button class="pri" id="rI">🖨 Gerar e imprimir</button></div>`, fim => {
+   <div class="dlgbar"><button id="rF">Fechar</button><button class="pri" id="rI"><em class="i i-print"></em> Gerar e imprimir</button></div>`, fim => {
     $('#rF').onclick = () => fim();
     $('#rI').onclick = () => {
       const de = $('#rD').value, ate = $('#rA').value, inc = { real: $('#rR').checked, nao: $('#rN').checked, prev: $('#rP').checked };
@@ -2633,7 +2735,7 @@ function contratoForm(e) {
     $('#kF').onclick = () => fim(); $('#kE').onclick = () => { fim(); escolher(e.id); };
     if ($('#kS')) $('#kS').onclick = async () => {
       await salvarEmpresa(Object.assign({}, e, { periodicidade: $('#kP').value, tecnicoResp: $('#kT').value, contrato: $('#kC').value, localVisita: $('#kL').value.trim() }));
-      fim(); toast('Empresa atualizada ✔'); if (VIEW) VIEW();
+      fim(); toast('Empresa atualizada'); if (VIEW) VIEW();
     };
   });
 }
@@ -2814,7 +2916,7 @@ function previaCronograma(ws, aba) {
         for (const r of folgas.filter(r => mapa[r.tec])) await salvarRegistro('agenda', null, r.data, { data: r.data, turno: r.turno === 'Aviso' ? 'Dia todo' : r.turno, tecnico: mapa[r.tec], tipo: 'folga', empresas: [], atividades: [], obs: r.texto, status: 'Prevista', importacao: aba }, '*', true);
         for (const r of avs) await salvarRegistro('agenda', null, r.data, { data: r.data, turno: 'Aviso', tecnico: '', empresas: [], atividades: [], obs: r.texto, status: 'Prevista', importacao: aba }, '*', true);
       } finally { busy(false); }
-      sincronizar(); toast(`Importado: ${gravar.length} visita(s) e ${avs.length} aviso(s) ✔`, 5000);
+      sincronizar(); toast(`Importado: ${gravar.length} visita(s) e ${avs.length} aviso(s)`, 5000);
       CW = segunda(soFuturo ? h : (gravar.length ? gravar.map(r => r.data).sort()[0] : h)); cronograma();
     };
   };
@@ -2864,7 +2966,7 @@ function previaGeral(ws) {
       try { for (const x of gravar) { const e = empresa(x.emp); await salvarEmpresa(Object.assign({}, e, { periodicidade: x.per, tecnicoResp: x.tec || e.tecnicoResp || '', contrato: x.susp ? 'Suspenso' : 'Ativo', localVisita: x.local || e.localVisita || '' },
         comHist ? { histVisitas: [...new Set(String(e.histVisitas || '').split(',').filter(Boolean).concat(itens.filter(y => y.ok && y.emp === x.emp).flatMap(y => y.datas)))].sort().join(',') } : {}), true); } }
       finally { busy(false); }
-      sincronizar(); toast(`Periodicidades gravadas: ${gravar.length} empresa(s) ✔`, 5000); controleVisitas();
+      sincronizar(); toast(`Periodicidades gravadas: ${gravar.length} empresa(s)`, 5000); controleVisitas();
     };
   };
   draw();
@@ -2873,7 +2975,7 @@ function previaGeral(ws) {
 /* ===================== MURAL DE AVISOS (tela inicial) ===================== */
 function mural() {
   if (!S.token) return telaLogin();
-  VIEW = mural; SUJO = false;
+  VIEW = mural; SUJO = false; menu('mural');
   $('#empTopo').textContent = 'Mural de avisos';
   const h = hoje(), seg = segunda(h), sex = addDias(seg, 4);
   const sem = agenda().filter(r => r.dados.data >= seg && r.dados.data <= sex).sort((a, b) => a.dados.data.localeCompare(b.dados.data) || (a.dados.turno || '').localeCompare(b.dados.turno || ''));
@@ -2882,13 +2984,13 @@ function mural() {
   const semConf = agenda().filter(r => r.dados.tecnico && !ehFolga(r.dados) && r.dados.data < h && (!r.dados.status || r.dados.status === 'Prevista'))
     .sort((a, b) => a.dados.data.localeCompare(b.dados.data) || (a.dados.turno || '').localeCompare(b.dados.turno || ''));
   const minhasConf = semConf.filter(r => r.dados.tecnico === S.user.id);
-  const linhaConf = (r, nomeTec) => `<div class="hoje"><div><b>${fmtD(r.dados.data)}</b> · ${esc(r.dados.turno)}${nomeTec ? ' · ' + esc(nomeUsr(r.dados.tecnico)) : ''} · <b>${esc(ondeVisita(r.dados))}</b>${ativPrev(r.dados).length ? `<br><span class="hint">${esc(ativPrev(r.dados).join(' · '))}</span>` : ''}</div><div><button class="pri sm" data-cf="${esc(r.id)}">Confirmar</button></div></div>`;
+  const linhaConf = (r, nomeTec) => `<div class="hoje"><div><b>${fmtD(r.dados.data)}</b> · ${esc(r.dados.turno)}${nomeTec ? ' · ' + esc(nomeUsr(r.dados.tecnico)) : ''} · <b>${esc(ondeVisita(r.dados))}</b>${ativPrev(r.dados).length ? `<br><span class="hint">${esc(ativPrev(r.dados).join(' · '))}</span>` : ''}</div><div><button class="sm" data-cf="${esc(r.id)}">Confirmar</button></div></div>`;
   const porTec = {}; semConf.forEach(r => (porTec[r.dados.tecnico] = porTec[r.dados.tecnico] || []).push(r));
-  const blocoGestao = perm().agenda === true && semConf.length ? `<div class="sec"><h2 style="background:#8a5a00">Visitas sem confirmação · ${semConf.length}</h2><div style="padding:6px 14px 10px">
+  const blocoGestao = perm().agenda === true && semConf.length ? `<div class="sec"><h2>Visitas sem confirmação · ${semConf.length}</h2><div class="conf" style="padding:0 20px 8px">
      <p class="hint" style="margin:4px 0 6px">Visitas de dias que já passaram e ainda não foram confirmadas. Só entram no controle de visitas depois de confirmadas.</p>
-     ${Object.keys(porTec).sort((a, b) => porTec[b].length - porTec[a].length).map(id => `<details><summary style="cursor:pointer;padding:6px 0"><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${corTec(id)};margin-right:6px"></i><b>${esc(nomeUsr(id))}</b> – ${porTec[id].length} visita(s) · mais antiga em ${fmtD(porTec[id][0].dados.data)}</summary>${porTec[id].map(r => linhaConf(r)).join('')}</details>`).join('')}
+     ${Object.keys(porTec).sort((a, b) => porTec[b].length - porTec[a].length).map(id => `<details><summary><i class="pto" style="background:${corTec(id)}"></i><b>${esc(nomeUsr(id))}</b> – ${porTec[id].length} visita(s) · mais antiga em ${fmtD(porTec[id][0].dados.data)}</summary>${porTec[id].map(r => linhaConf(r)).join('')}</details>`).join('')}
     </div></div>` : '';
-  const blocoTec = perm().agenda !== true && minhasConf.length ? `<div class="sec"><h2 style="background:#8a5a00">Visitas para confirmar · ${minhasConf.length}</h2><div style="padding:6px 14px 10px">
+  const blocoTec = perm().agenda !== true && minhasConf.length ? `<div class="sec"><h2>Visitas para confirmar · ${minhasConf.length}</h2><div class="conf" style="padding:0 20px 8px">
      <p class="hint" style="margin:4px 0 6px">Visitas de dias anteriores que ainda não foram confirmadas. Informe se foi realizada.</p>${minhasConf.map(r => linhaConf(r)).join('')}</div></div>` : '';
   const avisos = sem.filter(r => !r.dados.tecnico);
   const val = alertasValidade(), venc = val.filter(x => x.st === 'vencido'), aV = val.filter(x => x.st === 'avencer');
@@ -2901,43 +3003,60 @@ function mural() {
   });
   const aCipa = alertasCipa();
   const linhaVal = x => `<tr class="cl" data-emp="${esc(x.empresa)}" data-go="val"><td><b>${esc(nomeEmp(empresa(x.empresa)))}</b><br><span class="hint">${esc(x.doc.nome)}</span></td><td style="white-space:nowrap">${fmtD(x.d.vencimento)}</td><td>${tagVal(x)}</td></tr>`;
+  // o que precisa de atenção agora: vencidos, vence em até 7 dias, visitas sem confirmação, CIPA e ações atrasadas
+  const at = (cor, tag, txt, ir) => `<div><span class="tag ${cor}">${tag}</span><p>${txt}</p>${ir}</div>`, vai = (id, t) => `<a href="#" data-vai="${id}">${t}</a>`;
+  const pl = (n, um, varios) => `${n} ${n === 1 ? um : varios}`, nAtr = Object.values(atrEmp).reduce((a, b) => a + b, 0), cAtr = aCipa.filter(x => x.atr).length;
+  const conf = perm().agenda === true ? semConf : minhasConf;
+  const atencao = [
+    venc.length ? at('s-nc', pl(venc.length, 'vencido', 'vencidos'), `<b>Documentos vencidos</b> · ${esc([...new Set(venc.map(x => nomeEmp(empresa(x.empresa))))].slice(0, 3).join(', '))}${new Set(venc.map(x => x.empresa)).size > 3 ? '…' : ''}`, vai('mVenc', 'Ver documentos')) : '',
+    ...aV.filter(x => x.dias <= 7).slice(0, 4).map(x => at('s-ab', x.dias ? `Vence em ${x.dias} d` : 'Vence hoje', `<b>${esc(nomeEmp(empresa(x.empresa)))}</b> · ${esc(x.doc.nome)}`, `<a href="#" data-emp="${esc(x.empresa)}" data-go="val">Abrir empresa</a>`)),
+    conf.length ? at('s-na', pl(conf.length, 'visita', 'visitas'), `<b>Sem confirmação</b> · a mais antiga é de ${fmtD(conf[0].dados.data)}`, vai('mConf', 'Ver visitas')) : '',
+    cAtr ? at('s-nc', pl(cAtr, 'aviso', 'avisos'), '<b>CIPA com pendência em atraso</b>', vai('mCipa', 'Ver CIPA')) : '',
+    nAtr ? at('s-nc', pl(nAtr, 'ação', 'ações'), '<b>Plano de ação atrasado</b>', vai('mAcoes', 'Ver ações')) : ''
+  ].join('');
+  // semana resumida (no celular aparece só a agenda da própria pessoa)
+  const idsSem = tecnicos().map(u => u.id); sem.forEach(r => { if (r.dados.tecnico && !idsSem.includes(r.dados.tecnico)) idsSem.push(r.dados.tecnico); });
+  const diasSem = SEMANA.map((n, i) => ({ n: n.slice(0, 3), iso: addDias(seg, i) }));
+  const celSem = (id, iso) => sem.filter(r => r.dados.tecnico === id && r.dados.data === iso).map(r => { const d = r.dados;
+    return ehFolga(d) ? '<div class="v na">Folga</div>' : `<div class="v" data-v="${esc(r.id)}">${esc(ondeVisita(d))}<small>${esc([d.turno, ...ativPrev(d)].join(' · '))}</small></div>`; }).join('');
+  const hr = new Date().getHours();
   $('#view').innerHTML = `
-   <p class="hello">Olá, <b>${esc(S.user.nome)}</b>. ${new Date(h + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long' })}.</p>
-   <div class="toolbar"><button class="pri" id="mEmp">🏢 Escolher empresa</button><button id="mCro">📅 Cronograma</button>${perm().agenda === true ? '<button id="mCtl">📊 Controle de visitas</button>' : ''}${isAdm() ? '<button id="mAdm">⚙ Administração</button>' : ''}</div>
-   ${isAdm() && S.versaoServ && S.versaoServ < VERSAO_SERVIDOR ? `<div class="erro">⚠ <b>O servidor (Apps Script) está desatualizado</b> – versão ${S.versaoServ}, o portal precisa da ${VERSAO_SERVIDOR}. Cole o Código.gs mais recente do GitHub e faça Implantar › Gerenciar implantações › Nova versão. Até lá, periodicidades e outros dados novos não são gravados.</div>` : ''}
-   ${isAdm() && pendUsr() ? `<div class="aviso">👤 ${pendUsr()} cadastro(s) aguardando sua aprovação. <a href="#" id="lUsr">Ver</a></div>` : ''}
-   ${S.fila.some(f => f.erro) ? '<div class="erro">⚠ Há alterações que não puderam ser enviadas. <a href="#" id="lPend">Ver detalhes</a></div>' : ''}
-   ${avisos.length ? `<div class="mural av">📢 ${avisos.map(r => `<div><b>${esc(SEMANA[difDias(seg, r.dados.data)] || fmtD(r.dados.data))}:</b> ${esc(r.dados.obs || r.dados.local)}</div>`).join('')}</div>` : ''}
-   ${meusHoje.length ? `<div class="sec"><h2>Sua agenda de hoje</h2><div style="padding:10px 14px">${meusHoje.map(r => { const d = r.dados; if (ehFolga(d)) return `<div class="hoje"><div><span class="tag s-na">${esc(d.turno)}</span> <b>Folga</b>${d.obs ? `<br><span class="hint">${esc(d.obs)}</span>` : ''}</div></div>`; return `<div class="hoje">
-     <div><span class="tag s-pe">${esc(d.turno)}</span> <b>${esc(ondeVisita(d))}</b><br><span class="hint">${esc(ativPrev(d).join(' · '))}${d.obs ? ' — ' + esc(d.obs) : ''}</span>${resumoConf(d) ? `<br><span class="tag ${d.status === 'Não realizada' ? 's-nc' : 's-ok'}">${esc(resumoConf(d))}</span>` : ''}</div>
-     <div>${(d.empresas || []).map(id => `<button class="pri sm" data-abre="${esc(id)}">Abrir ${esc(nomeEmp(empresa(id)))}</button>`).join(' ')} <button class="sm" data-cf="${esc(r.id)}">${d.status && d.status !== 'Prevista' ? 'Alterar confirmação' : 'Confirmar visita'}</button></div></div>`; }).join('')}</div></div>` : ''}
-   ${blocoTec}${blocoGestao}
-   <div class="sec"><h2>Documentos vencidos · ${venc.length}</h2>${venc.length ? `<table class="list" style="border:0"><tbody>${venc.map(linhaVal).join('')}</tbody></table>` : '<p class="hint" style="padding:0 14px">Nenhum documento vencido. 👍</p>'}</div>
-   <div class="sec"><h2>A vencer nos próximos 30 dias · ${aV.length}</h2>${aV.length ? `<table class="list" style="border:0"><tbody>${aV.map(linhaVal).join('')}</tbody></table>` : '<p class="hint" style="padding:0 14px">Nada vencendo nos próximos 30 dias.</p>'}</div>
-   ${aCipa.length ? `<div class="sec"><h2>CIPA · ${aCipa.length}</h2><table class="list" style="border:0"><tbody>${aCipa.map(x => `<tr class="cl" data-emp="${esc(x.emp)}" data-go="cipa"><td><b>${esc(nomeEmp(empresa(x.emp)))}</b><br><span class="hint">${esc(x.txt)}</span></td><td><span class="tag ${x.atr ? 's-nc' : 's-ab'}">${x.atr ? 'Atrasado' : 'Próximo'}</span></td></tr>`).join('')}</tbody></table></div>` : ''}
-   ${Object.keys(atrEmp).length ? `<div class="sec"><h2>Ações atrasadas por empresa</h2><table class="list" style="border:0"><tbody>${Object.keys(atrEmp).sort((a, b) => atrEmp[b] - atrEmp[a]).map(id => `<tr class="cl" data-emp="${esc(id)}" data-go="plano"><td>${esc(nomeEmp(empresa(id)))}</td><td style="text-align:right"><span class="tag s-nc">${atrEmp[id]} atrasada(s)</span></td></tr>`).join('')}</tbody></table></div>` : ''}
-   <div class="toolbar" style="margin-top:6px"><button id="mSenha">🔑 Trocar senha</button><button id="mSync">🔄 Sincronização</button><div class="sp"></div><button id="mSair">Sair</button></div>`;
-  $('#mEmp').onclick = telaEmpresas; $('#mCro').onclick = () => { CW = segunda(hoje()); cronograma(); };
-  if ($('#mAdm')) $('#mAdm').onclick = administracao;
-  if ($('#mCtl')) $('#mCtl').onclick = controleVisitas;
+   <div class="cab"><div><small>${(t => t[0].toUpperCase() + t.slice(1))(new Date(h + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }))}</small><h1>${hr < 12 ? 'Bom dia' : hr < 18 ? 'Boa tarde' : 'Boa noite'}, ${esc(String(S.user.nome).split(' ')[0])}</h1></div><button class="pri" id="mEmp">Escolher empresa</button></div>
+   ${isAdm() && S.versaoServ && S.versaoServ < VERSAO_SERVIDOR ? `<div class="erro"><b>O servidor (Apps Script) está desatualizado</b> – versão ${S.versaoServ}, o portal precisa da ${VERSAO_SERVIDOR}. Cole o Código.gs mais recente do GitHub e faça Implantar › Gerenciar implantações › Nova versão. Até lá, periodicidades e outros dados novos não são gravados.</div>` : ''}
+   ${isAdm() && pendUsr() ? `<div class="aviso">${pendUsr()} cadastro(s) aguardando sua aprovação. <a href="#" id="lUsr">Ver</a></div>` : ''}
+   ${S.fila.some(f => f.erro) ? '<div class="erro">Há alterações que não puderam ser enviadas. <a href="#" id="lPend">Ver detalhes</a></div>' : ''}
+   ${avisos.length ? `<div class="mural av"><em class="i i-aviso"></em><div>${avisos.map(r => `<div><b>${esc(SEMANA[difDias(seg, r.dados.data)] || fmtD(r.dados.data))}:</b> ${esc(r.dados.obs || r.dados.local)}</div>`).join('')}</div></div>` : ''}
+   ${meusHoje.length ? `<div class="sec"><h2>Sua agenda de hoje</h2><div style="padding:4px 20px 8px">${meusHoje.map(r => { const d = r.dados; if (ehFolga(d)) return `<div class="hoje"><div><span class="tag s-na">${esc(d.turno)}</span> <b>Folga</b>${d.obs ? `<br><span class="hint">${esc(d.obs)}</span>` : ''}</div></div>`; return `<div class="hoje">
+     <div><b style="font-size:16px">${esc(ondeVisita(d))}</b><br><span class="hint">${esc([d.turno, ...ativPrev(d)].join(' · '))}${d.obs ? ' — ' + esc(d.obs) : ''}</span>${resumoConf(d) ? `<br><span class="tag ${d.status === 'Não realizada' ? 's-nc' : 's-ok'}" style="white-space:normal;margin-top:6px">${esc(resumoConf(d))}</span>` : ''}</div>
+     <div class="cbtns">${(d.empresas || []).map(id => `<button class="pri" data-abre="${esc(id)}">Abrir ${esc(nomeEmp(empresa(id)))}</button>`).join(' ')} <button data-cf="${esc(r.id)}">${d.status && d.status !== 'Prevista' ? 'Alterar confirmação' : 'Confirmar visita'}</button></div></div>`; }).join('')}</div></div>` : ''}
+   <section class="bloco"><h2>Precisa de atenção</h2><div class="aten">${atencao || '<div><p>Tudo em dia por aqui.</p></div>'}</div></section>
+   ${idsSem.length ? `<section class="bloco so-desk"><div class="btit"><h2>Semana de ${fmtD(seg).slice(0, 5)} a ${fmtD(sex).slice(0, 5)}</h2><a href="#" id="mCro">Abrir cronograma</a></div>
+    <div class="semanaw"><table class="semana"><thead><tr><th scope="col">Técnica</th>${diasSem.map(d => `<th scope="col" class="${d.iso === h ? 'hj' : ''}">${d.n} ${d.iso.slice(8)}${d.iso === h ? ' · hoje' : ''}</th>`).join('')}</tr></thead><tbody>
+    ${idsSem.map(id => `<tr><th scope="row"><i class="pto" style="background:${corTec(id)}"></i>${esc(String(nomeUsr(id)).split(' ')[0])}</th>${diasSem.map(d => `<td class="${d.iso === h ? 'hj' : ''}">${celSem(id, d.iso)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>` : ''}
+   <div id="mConf">${blocoTec}${blocoGestao}</div>
+   ${venc.length ? `<div class="sec" id="mVenc"><h2>Documentos vencidos · ${venc.length}</h2><table class="list" style="border:0"><tbody>${venc.map(linhaVal).join('')}</tbody></table></div>` : ''}
+   <div class="sec"><h2>Documentos a vencer nos próximos ${DIAS_AVISO} dias${aV.length ? ' · ' + aV.length : ''}</h2>${aV.length ? `<table class="list" style="border:0"><tbody>${aV.map(linhaVal).join('')}</tbody></table>` : `<p class="hint" style="padding:4px 20px 16px;margin:0">Nada vencendo nos próximos ${DIAS_AVISO} dias${venc.length ? '' : ' e nenhum documento vencido'}.</p>`}</div>
+   ${aCipa.length ? `<div class="sec" id="mCipa"><h2>CIPA · ${aCipa.length}</h2><table class="list" style="border:0"><tbody>${aCipa.map(x => `<tr class="cl" data-emp="${esc(x.emp)}" data-go="cipa"><td><b>${esc(nomeEmp(empresa(x.emp)))}</b><br><span class="hint">${esc(x.txt)}</span></td><td><span class="tag ${x.atr ? 's-nc' : 's-ab'}">${x.atr ? 'Atrasado' : 'Próximo'}</span></td></tr>`).join('')}</tbody></table></div>` : ''}
+   ${nAtr ? `<div class="sec" id="mAcoes"><h2>Ações atrasadas por empresa</h2><table class="list" style="border:0"><tbody>${Object.keys(atrEmp).sort((a, b) => atrEmp[b] - atrEmp[a]).map(id => `<tr class="cl" data-emp="${esc(id)}" data-go="plano"><td>${esc(nomeEmp(empresa(id)))}</td><td><span class="tag s-nc">${atrEmp[id]} atrasada(s)</span></td></tr>`).join('')}</tbody></table></div>` : ''}`;
+  $('#mEmp').onclick = telaEmpresas; if ($('#mCro')) $('#mCro').onclick = e => { e.preventDefault(); CW = segunda(hoje()); cronograma(); };
+  $$('[data-vai]').forEach(a => a.onclick = e => { e.preventDefault(); $('#' + a.dataset.vai).scrollIntoView({ behavior: 'smooth' }); });
   if ($('#lUsr')) $('#lUsr').onclick = e => { e.preventDefault(); abrirUsuarios(); };
   if ($('#lPend')) $('#lPend').onclick = e => { e.preventDefault(); telaSync(); };
   $$('[data-abre]').forEach(b => b.onclick = () => escolher(b.dataset.abre));
   $$('#view [data-v]').forEach(b => b.onclick = () => abrirVisita(S.registros.find(r => r.id === b.dataset.v)));
   $$('#view [data-cf]').forEach(b => b.onclick = () => confirmarVisita(S.registros.find(r => r.id === b.dataset.cf)));
-  $$('tr[data-emp]').forEach(tr => tr.onclick = async () => { await escolher(tr.dataset.emp, true); tr.dataset.go === 'val' ? validades() : tr.dataset.go === 'cipa' ? cipaLista() : plano(); });
-  $('#mSenha').onclick = trocarSenha; $('#mSync').onclick = telaSync; $('#mSair').onclick = sair;
+  $$('#view [data-emp]').forEach(tr => tr.onclick = async e => { e.preventDefault(); await escolher(tr.dataset.emp, true); tr.dataset.go === 'val' ? validades() : tr.dataset.go === 'cipa' ? cipaLista() : plano(); });
   window.scrollTo(0, 0);
 }
 function administracao() {
   if (!isAdm()) return mural();
-  VIEW = administracao;
-  $('#view').innerHTML = topo('Administração') + `<div class="tiles">
-   <button class="tile adm" data-a="usr"><div class="ic">👤</div><div><b>Usuários e perfis</b><span>Acessos, aprovações e senhas</span></div>${pendUsr() ? `<i class="badge">${pendUsr()}</i>` : ''}</button>
-   <button class="tile adm" data-a="docs"><div class="ic">📅</div><div><b>Documentos e prazos</b><span>Lista do controle de validades</span></div></button>
-   <button class="tile adm" data-a="cfg"><div class="ic">⚙</div><div><b>Configurações do RIO</b><span>Documento de referência e revisão</span></div></button>
-   <button class="tile adm" data-a="imp"><div class="ic">🏢</div><div><b>Importar empresas</b><span>Planilha de cadastro (.xlsx)</span></div></button>
-   <button class="tile adm" data-a="ctl"><div class="ic">📊</div><div><b>Controle de visitas</b><span>Periodicidade e situação por empresa</span></div></button></div>`;
+  VIEW = administracao; menu('ajuste');
+  $('#view').innerHTML = '<div class="cab"><h1>Administração</h1></div>' + `<div class="tiles">
+   <button class="tile adm" data-a="usr"><div class="ic"><em class="i i-user"></em></div><div><b>Usuários e perfis</b><span>Acessos, aprovações e senhas</span></div>${pendUsr() ? `<i class="badge">${pendUsr()}</i>` : ''}</button>
+   <button class="tile adm" data-a="docs"><div class="ic"><em class="i i-cal"></em></div><div><b>Documentos e prazos</b><span>Lista do controle de validades</span></div></button>
+   <button class="tile adm" data-a="cfg"><div class="ic"><em class="i i-ajuste"></em></div><div><b>Configurações do RIO</b><span>Documento de referência e revisão</span></div></button>
+   <button class="tile adm" data-a="imp"><div class="ic"><em class="i i-empresa"></em></div><div><b>Importar empresas</b><span>Planilha de cadastro (.xlsx)</span></div></button>
+   <button class="tile adm" data-a="ctl"><div class="ic"><em class="i i-graf"></em></div><div><b>Controle de visitas</b><span>Periodicidade e situação por empresa</span></div></button></div>`;
   ligaVolta(mural);
   const A = { usr: abrirUsuarios, docs: docsConfig, cfg: cfgRio, imp: telaImportar, vis: telaImportarVisitas, ctl: controleVisitas };
   $$('[data-a]').forEach(b => b.onclick = () => A[b.dataset.a]());
@@ -2945,26 +3064,26 @@ function administracao() {
 
 /* ===================== SINCRONIZAÇÃO (tela) ===================== */
 async function telaSync() {
-  VIEW = telaSync;
+  VIEW = telaSync; menu('mais');
   const confl = (await kv.get('conflitos')) || [];
   const fila = S.fila, nEmp = S.empresas.length, nReg = S.registros.length;
   $('#view').innerHTML = topo('Sincronização') + `
    <div class="cards"><div class="card"><b>${fila.length}</b><span>A enviar</span></div><div class="card"><b>${nReg}</b><span>Registros no aparelho</span></div><div class="card"><b>${nEmp}</b><span>Empresas no aparelho</span></div></div>
-   <p>${navigator.onLine ? '🟢 Conectado' : '🔴 Sem internet'} · Última sincronização: <b>${S.sync.ultima ? new Date(S.sync.ultima).toLocaleString('pt-BR') : 'nunca'}</b></p>
+   <p>${navigator.onLine ? 'Conectado' : 'Sem internet'} · Última sincronização: <b>${S.sync.ultima ? new Date(S.sync.ultima).toLocaleString('pt-BR') : 'nunca'}</b></p>
    ${S.sync.erro ? `<div class="erro">Último erro: ${esc(S.sync.erro)}</div>` : ''}
-   <div class="toolbar"><button class="pri" id="bS">🔄 Sincronizar agora</button></div>
+   <div class="toolbar"><button class="pri" id="bS"><em class="i i-sync"></em> Sincronizar agora</button></div>
    ${fila.length ? `<div class="grp">Aguardando envio</div><table class="list"><tbody>${fila.map(f => {
       const r = f.tipo === 'registro' ? f.obj : S.registros.find(x => x.id === (f.tipo === 'midia' ? f.registro : f.id));
       return `<tr><td>${esc(f.tipo === 'midia' ? (f.mime === 'image/png' ? 'Assinatura' : f.mime === 'application/pdf' ? 'Arquivo' : 'Foto') : f.tipo === 'excluir' ? 'Exclusão' : (MODS.find(m => m.id === (r || {}).modulo) || {}).nome || f.tipo)}<br><span class="hint">${esc(nomeEmp(empresa((r || {}).empresa)))} · ${new Date(f.quando).toLocaleString('pt-BR')}</span></td>
-       <td>${esc(tituloReg(r))}${f.erro ? `<div class="late">${esc(f.erro)}</div>` : ''}</td><td>${f.erro ? `<button class="sm" data-re="${f.opId}">Tentar de novo</button> <button class="sm dan" data-dc="${f.opId}">Descartar</button>` : '⏳'}</td></tr>`; }).join('')}</tbody></table>` : ''}
+       <td>${esc(tituloReg(r))}${f.erro ? `<div class="late">${esc(f.erro)}</div>` : ''}</td><td>${f.erro ? `<button class="sm" data-re="${f.opId}">Tentar de novo</button> <button class="sm dan" data-dc="${f.opId}">Descartar</button>` : '<em class="i i-relogio"></em>'}</td></tr>`; }).join('')}</tbody></table>` : ''}
    ${confl.length ? `<div class="grp">Conflitos de edição</div><p class="hint">Estes registros foram alterados por outra pessoa enquanto você editava. Ficou valendo a versão do servidor; sua versão está abaixo para você conferir e refazer o que for preciso.</p>
     <table class="list"><tbody>${confl.slice().reverse().map((c, i) => `<tr><td>${new Date(c.quando).toLocaleString('pt-BR')}<br><span class="hint">${esc(nomeEmp(empresa(c.empresa)))}</span></td><td><b>${esc(c.titulo)}</b><br><span class="hint">Alterado no servidor por ${esc(c.servidor.atualizadoPor)}</span><details><summary>Minha versão</summary><pre style="white-space:pre-wrap;font-size:12px">${esc(JSON.stringify(c.meu, null, 1))}</pre></details></td></tr>`).join('')}</tbody></table>
     <div class="toolbar" style="margin-top:8px"><button id="bLc">Limpar lista de conflitos</button></div>` : ''}
    <div class="grp">Aparelho</div>
-   <div class="toolbar"><button id="bInst" ${window.__instalar ? '' : 'hidden'}>📲 Instalar o app neste aparelho</button><button class="dan" id="bZera">Apagar dados deste aparelho</button></div>
+   <div class="toolbar"><button id="bInst" ${window.__instalar ? '' : 'hidden'}><em class="i i-baixa"></em> Instalar o app neste aparelho</button><button class="dan" id="bZera">Apagar dados deste aparelho</button></div>
    <p class="hint">Versão do app: ${VERSAO_APP}</p>`;
   ligaVolta(mural);
-  $('#bS').onclick = async () => { await sincronizar(true); if (S.sync.erro) toast(S.sync.erro, 5000); else if (navigator.onLine) toast('Sincronizado ✔'); telaSync(); };
+  $('#bS').onclick = async () => { await sincronizar(true); if (S.sync.erro) toast(S.sync.erro, 5000); else if (navigator.onLine) toast('Sincronizado'); telaSync(); };
   $$('[data-re]').forEach(b => b.onclick = async () => { const f = S.fila.find(x => x.opId === +b.dataset.re); delete f.erro; await DB.put('fila', f); await carregarMemoria(); sincronizar(true); });
   $$('[data-dc]').forEach(b => b.onclick = async () => {
     if (!(await confirma('Descartar esta alteração? Ela não será enviada ao servidor.', 'Descartar'))) return;
@@ -2995,7 +3114,7 @@ function trocarSenha() {
     $('#pS').onclick = async () => {
       if ($('#pN').value !== $('#pR').value) return toast('As senhas não conferem.');
       try { await call('Salvando…', 'trocarSenha', S.token, $('#pA').value, $('#pN').value); } catch (e) { return; }
-      fim(); toast('Senha alterada ✔');
+      fim(); toast('Senha alterada');
     };
   });
 }
@@ -3006,7 +3125,7 @@ const abrirUsuarios = () => { usuarios(); sincronizar(); };   // abre e já busc
 const pendUsr = () => S.usuarios.filter(u => u.ativo === 'Pendente').length;
 function usuarios(u) {
   if (!isAdm()) return mural();
-  VIEW = () => usuarios(); u = u || {};
+  VIEW = () => usuarios(); u = u || {}; menu('ajuste');
   const lista = S.usuarios.filter(x => x.ativo !== 'Pendente' && x.ativo !== 'Recusado').sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
   const pend = S.usuarios.filter(x => x.ativo === 'Pendente');
   $('#view').innerHTML = topo('Usuários e perfis') + `
@@ -3015,7 +3134,7 @@ function usuarios(u) {
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid #e6ecea">
      <div style="flex:1;min-width:180px"><b>${esc(x.nome)}</b><br><span class="hint">usuário: ${esc(x.login)}${x.email ? ' · ' + esc(x.email) : ''}</span></div>
      <select data-pf="${esc(x.id)}" style="width:auto">${PERFIS.map(p => `<option ${p === 'Técnico' ? 'selected' : ''}>${p}</option>`).join('')}</select>
-     <button class="pri sm" data-ap="${esc(x.id)}">✔ Aprovar</button><button class="dan sm" data-rc="${esc(x.id)}">Recusar</button></div>`).join('')}</div></div>` : ''}
+     <button class="pri sm" data-ap="${esc(x.id)}">Aprovar</button><button class="dan sm" data-rc="${esc(x.id)}">Recusar</button></div>`).join('')}</div></div>` : ''}
    <form id="fU"><div class="sec"><h2>${u.id ? 'Editar usuário' : 'Novo usuário'}</h2><div class="in">
     <div class="f c6"><label>Nome</label><input name="nome" required value="${esc(u.nome)}"></div>
     <div class="f c6"><label>Usuário (para entrar no portal)</label><input name="login" required autocapitalize="none" value="${esc(u.login)}" placeholder="Ex.: romel ou maria.silva"></div>
@@ -3034,7 +3153,7 @@ function usuarios(u) {
   $$('[data-ap]').forEach(b => b.onclick = async () => {
     const x = S.usuarios.find(y => y.id === b.dataset.ap), pf = $(`[data-pf="${b.dataset.ap}"]`).value;
     let r; try { r = await call('Aprovando…', 'salvarUsuario', S.token, { id: x.id, nome: x.nome, login: x.login, email: x.email, perfil: pf, ativo: 'Sim' }); } catch (e) { return; }
-    await DB.put('usuarios', r); await carregarMemoria(); toast(`${x.nome} aprovado(a) como ${pf} ✔`); usuarios();
+    await DB.put('usuarios', r); await carregarMemoria(); toast(`${x.nome} aprovado(a) como ${pf}`); usuarios();
   });
   $$('[data-rc]').forEach(b => b.onclick = async () => {
     const x = S.usuarios.find(y => y.id === b.dataset.rc);
@@ -3047,7 +3166,7 @@ function usuarios(u) {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target)); d.id = u.id || '';
     let r; try { r = await call('Salvando…', 'salvarUsuario', S.token, d); } catch (x) { return; }
-    await DB.put('usuarios', r); await carregarMemoria(); toast('Usuário salvo ✔'); usuarios();
+    await DB.put('usuarios', r); await carregarMemoria(); toast('Usuário salvo'); usuarios();
   };
   window.scrollTo(0, 0);
 }
@@ -3104,7 +3223,7 @@ function telaImportar() {
         }
       } catch (x) { return; }
       busy(true, 'Atualizando o aparelho…'); await sincronizar(); busy(false);
-      toast(`Importação concluída: ${novas} novas, ${alt} atualizadas ✔`, 5000);
+      toast(`Importação concluída: ${novas} novas, ${alt} atualizadas`, 5000);
       mural();
     };
   };
@@ -3121,8 +3240,8 @@ async function iniciar() {
   S.sync.ultima = (await kv.get('ultimaSync')) || '';
   S.cfg = (await kv.get('cfg')) || {};
   await carregarMemoria(); status();
-  $('#bHome').onclick = () => S.token ? sairTela(mural) : null;
-  $('#bSync').onclick = () => S.token ? sairTela(telaSync) : null;
+  $$('[data-sync]').forEach(b => b.onclick = () => S.token ? sairTela(telaSync) : null);
+  $('#bQuem').onclick = () => S.token ? sairTela(telaMais) : null;
   window.addEventListener('online', () => { status(); sincronizar(); });
   window.addEventListener('offline', status);
   window.addEventListener('beforeunload', e => { if (SUJO) { e.preventDefault(); e.returnValue = ''; } });

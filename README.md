@@ -69,7 +69,7 @@ As regras ficam em `PERM`, no início do `Codigo.gs`.
 ## Mural e cronograma
 
 - Ao entrar, todos veem o **mural**: avisos da semana, a própria agenda do dia (com botão para abrir a empresa),
-  o cronograma da semana, documentos vencidos e a vencer em 30 dias de todas as empresas, e ações atrasadas.
+  o cronograma da semana, documentos vencidos e a vencer em 60 dias de todas as empresas, e ações atrasadas.
 - O **cronograma** é montado pelo administrador e pela secretária (técnica × manhã/tarde × segunda a sexta),
   com avisos gerais e *Copiar semana anterior*. A técnica marca as visitas dela como realizadas ou não realizadas.
 
@@ -86,9 +86,9 @@ As regras ficam em `PERM`, no início do `Codigo.gs`.
 - [x] Base: login, perfis, escolha da empresa, sincronização, importação de empresas
 - [x] Plano de ação integrado
 - [x] Investigação de acidentes (RIO) – offline, com fotos, corpo humano, assinaturas, relatório e PDF
-- [ ] Processo da CIPA
+- [x] Processo da CIPA
 - [ ] Auditorias
-- [x] Controle de validades – prazos por documento (Administração › Documentos e prazos), alerta 30 dias antes
+- [x] Controle de validades – prazos por documento (Administração › Documentos e prazos), alerta 60 dias antes
 - [x] Mural de avisos e cronograma semanal das técnicas
 - [ ] Treinamentos
 
@@ -101,7 +101,7 @@ Módulo **Inspeções (check lists)** dentro de cada empresa. Modelos: *Check li
 - Funciona sem internet; anexos vão para o Drive em `Fotos e assinaturas / EMPRESA (cód.) / Inspeção AAAA-MM-DD`.
 - **Resultado**: índice de conformidade = conformes ÷ (conformes + não conformes); N/A não entra na conta. Gráfico geral e por tema.
 - **Finalizar e gerar PDF**: exige todas as perguntas respondidas. O relatório traz o gráfico e, logo abaixo de cada item não conforme, a descrição da NC com a foto.
-- **Validade dos documentos** no início do check list: alerta se o controle de validades não estiver preenchido, se houver documento vencido, a vencer em 30 dias ou sem registro. O relatório traz a tabela com emissão e vencimento só dos documentos que a empresa possui (os marcados "não se aplica" ficam fora). Ao finalizar, as datas daquele dia ficam gravadas na inspeção.
+- **Validade dos documentos** no início do check list: alerta se o controle de validades não estiver preenchido, se houver documento vencido, a vencer em 60 dias ou sem registro. O relatório traz a tabela com emissão e vencimento só dos documentos que a empresa possui (os marcados "não se aplica" ficam fora). Ao finalizar, as datas daquele dia ficam gravadas na inspeção.
 - Novos modelos de check list: copiar o bloco `posto` em `CHECKLISTS` (app.js).
 
 Requer o Código.gs versão 4 (aceita anexos em PDF e o módulo `inspecao`).
@@ -119,3 +119,14 @@ Módulo **Processo da CIPA** dentro de cada empresa, em 8 etapas:
 8. Treinamento: carga horária pelo grau de risco, conteúdo da NR-5, lista de presença e certificados (PDF).
 
 O mural mostra prazos do processo eleitoral, reuniões sem ata e mandatos terminando.
+
+### Estabilidade (garantia provisória de emprego)
+
+- A tela da CIPA lista os empregados com estabilidade e até quando: eleitos (efetivos e suplentes), do registro da candidatura até 1 ano após o fim do mandato; inscritos em eleição ainda não apurada, até a eleição.
+- O fim do mandato é contado da data da posse (1 ano). Sem a data da posse, o prazo final não é calculado.
+- **Comunicado de estabilidade (PDF)**: documento para a empresa cliente com a relação de empregados, o amparo legal e as orientações.
+
+## Visual
+
+- Cores, fontes (Kanit e Public Sans, na pasta `docs/fontes`) e ícones ficam em `docs/estilo.css`. Ícone: `<em class="i i-nome"></em>`.
+- Cor de cada técnica no cronograma: `ORDEM_TEC` e `CORES_EXTRA`, em `app.js`. Antecedência do alerta de validades: `DIAS_AVISO`.
