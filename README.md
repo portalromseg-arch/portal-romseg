@@ -145,4 +145,8 @@ O mural mostra prazos do processo eleitoral, reuniões sem ata e mandatos termin
 - Cada pessoa da equipe cadastra a própria em **seu nome › Minha assinatura**. A imagem fica no Drive (`Assinaturas dos usuários`), nunca neste repositório, e o servidor só a entrega ao dono.
 - Sai nos documentos em que o nome de quem assina é igual ao nome do usuário que está gerando.
 
-Requer o Código.gs versão 5.
+Requer o Código.gs versão 6.
+
+## Limpeza dos lançamentos de teste
+
+No editor do Apps Script, execute **limparLancamentosDeTeste**. Mantém usuários, assinaturas, empresas, cronograma e configurações; apaga os demais lançamentos. Antes, guarda a planilha e as fotos em `Portal ROMSEG / Backup antes da limpeza …`. Cada aparelho apaga a cópia local na sincronização seguinte.

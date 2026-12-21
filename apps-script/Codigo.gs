@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 5;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 6;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 90;              // sessão longa: permite abrir o app offline
 
@@ -79,6 +79,40 @@ function redefinirSenhaAdmin() {
   u.salt = Utilities.getUuid(); u.hash = hash_(senha, u.salt); u.ativo = 'Sim'; u.atualizado = agora_();
   write_('Usuarios', u._row, u);
   Logger.log('USUÁRIO: ' + u.login + '   NOVA SENHA PROVISÓRIA: ' + senha);
+}
+
+/* LIMPEZA DOS TESTES – execute uma vez pelo editor, antes de começar o uso oficial.
+   Apaga os lançamentos (RIO, CIPA, inspeções, auditorias, validades, plano de ação e dados mensais) e as fotos deles.
+   MANTÉM: usuários e assinaturas, empresas, cronograma/visitas e configurações.
+   Antes de apagar, guarda uma cópia da planilha e as fotos numa pasta "Backup antes da limpeza" no Drive. */
+function limparLancamentosDeTeste() {
+  lock_(() => {
+    const p = PropertiesService.getScriptProperties(), quando = agora_();
+    const regs = rows_('Registros'), mids = rows_('Midias');
+    const fica = regs.filter(r => r.modulo === 'agenda'), ficaM = mids.filter(m => /^assinatura:/.test(m.registro));
+    // 1. cópia de segurança: se falhar aqui, nada é apagado
+    const pasta = pastaRaiz_().createFolder('Backup antes da limpeza ' + quando.slice(0, 16).replace('T', ' ').replace(':', 'h'));
+    const copia = db_().copy('Portal ROMSEG – Banco de dados (backup ' + quando.slice(0, 10) + ')');
+    DriveApp.getFileById(copia.getId()).moveTo(pasta);
+    // 2. planilha: ficam só o cronograma e as assinaturas
+    regravar_('Registros', fica);
+    regravar_('Midias', ficaM);
+    // 3. as fotos dos testes vão para a pasta do backup; as próximas começam numa pasta nova
+    if (p.getProperty('PASTA_MIDIAS')) { pastaMidias_().moveTo(pasta); p.deleteProperty('PASTA_MIDIAS'); }
+    // 4. avisa os aparelhos para apagarem a cópia local
+    p.setProperty('LIMPEZA', quando);
+    log_(null, 'limpeza dos testes', (regs.length - fica.length) + ' lançamentos apagados');
+    Logger.log('PRONTO. Apagados: ' + (regs.length - fica.length) + ' lançamentos e ' + (mids.length - ficaM.length) + ' fotos/arquivos.');
+    Logger.log('Mantidos: ' + fica.length + ' itens do cronograma, ' + rows_('Usuarios').length + ' usuários e ' + rows_('Empresas').length + ' empresas.');
+    Logger.log('Backup: ' + pasta.getUrl());
+  });
+}
+/* deixa na aba só as linhas da lista (grava primeiro, depois remove as que sobram) */
+function regravar_(n, lista) {
+  const sh = aba_(n), ult = sh.getLastRow();
+  if (lista.length) sh.getRange(2, 1, lista.length, ABAS[n].length).setValues(lista.map(o => arr_(n, o)));
+  const sobra = ult - 1 - lista.length;
+  if (sobra > 0) sh.getRange(lista.length + 2, 1, sobra, ABAS[n].length).clearContent();
 }
 
 /* ===================== PLANILHA ===================== */
@@ -585,6 +619,10 @@ function sincronizar(token, req) {
   const u = auth_(token);
   req = req || {};
   return lock_(() => {
+    // depois de uma limpeza, o aparelho apaga a cópia local antes de enviar ou receber qualquer coisa
+    const limpeza = PropertiesService.getScriptProperties().getProperty('LIMPEZA') || '';
+    if (limpeza && req.limpeza === undefined) throw Error('Há uma versão nova do portal. Recarregue a página para atualizar.');
+    if (limpeza && req.limpeza !== limpeza) return { limpar: limpeza };
     const ops = Array.isArray(req.ops) ? req.ops.slice(0, 200) : [];
     if (!ehCliente_(u) && ops.some(o => o.tipo === 'midia')) pastaMidias_();
     const todos = rows_('Registros');

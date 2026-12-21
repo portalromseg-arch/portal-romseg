@@ -3,8 +3,8 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.8.1';
-const VERSAO_SERVIDOR = 5;   // versão do Codigo.gs que este app espera
+const VERSAO_APP = '0.8.2';
+const VERSAO_SERVIDOR = 6;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -182,7 +182,8 @@ async function sincronizar(manual) {
           f.enviados = at.enviados; await DB.put('fila', at);
         }
       });
-      const res = await api('sincronizar', S.token, { desde, ops: lote.map(f => { const c = Object.assign({}, f); delete c.enviados; return c; }) });
+      const res = await api('sincronizar', S.token, { desde, limpeza: (await kv.get('limpeza')) || '', ops: lote.map(f => { const c = Object.assign({}, f); delete c.enviados; return c; }) });
+      if (res.limpar) { await umPorVez(() => limpaAparelho(res.limpar)); await carregarMemoria(); mudou = true; continue; }
       await umPorVez(async () => {
       for (const r of res.resultados) {
         const f = lote.find(x => x.opId === r.opId);
@@ -253,6 +254,15 @@ function status() {
     : erros ? `${erros} com erro` : n ? `${n} a enviar` : 'Sincronizado';
   $$('[data-sync]').forEach(b => { b.className = cls; });
   $$('.syncTxt').forEach(t => { t.textContent = txt; });
+}
+/* Os lançamentos de teste foram apagados no servidor: apaga também a cópia deste aparelho.
+   Ficam o cronograma, as empresas, os usuários e a assinatura; depois baixa tudo de novo. */
+async function limpaAparelho(marca) {
+  const ag = {};
+  for (const x of await DB.all('registros')) if (x.modulo === 'agenda') ag[x.id] = 1; else await DB.del('registros', x.id);
+  for (const f of await DB.all('fila')) if (!(f.tipo === 'empresa' || (f.tipo === 'registro' && f.obj.modulo === 'agenda') || (f.tipo === 'excluir' && ag[f.id]))) await DB.del('fila', f.opId);
+  for (const m of await DB.all('midias')) if (m.chave !== (S.user || {}).assinatura) await DB.del('midias', m.chave);
+  await kv.set('conflitos', []); await kv.set('desde', ''); await kv.set('limpeza', marca);
 }
 /* No aparelho do cliente não fica nada além da(s) empresa(s) dele e dos dados mensais */
 async function limpaCliente() {
