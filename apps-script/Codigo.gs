@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 10;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 11;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 90;              // sessão longa: permite abrir o app offline
 
@@ -40,6 +40,7 @@ const PERFIS = ['Administrador', 'Técnico', 'Secretária', 'Cliente'];
 /* O que cada perfil pode fazer. Vamos ajustando aos poucos.
    editar: true = qualquer registro | 'proprios' = só os que ele criou
    interno: controle de validades da própria Romseg (ASO, equipamentos, contratos, treinamentos); os técnicos nem recebem esses dados
+   tar: 'psico' = a secretária acompanha as tarefas, dá o ok no questionário psicossocial, comenta, anexa e recebe só as pendências ligadas a tarefas
    tar: tarefas por etapas (PGR), com o formulário de campo e o que o cliente responde pelo link
    sol: pede visita, treinamento, PGR ou medição; quem aloca no cronograma (ou recusa) é o administrador
    pend: pendências deixadas nos clientes (administrador e técnicos; a secretária não recebe)
@@ -48,12 +49,19 @@ const PERFIS = ['Administrador', 'Técnico', 'Secretária', 'Cliente'];
 const PERM = {
   'Administrador': { lancar: true, editar: true, excluir: true, admin: true, agenda: true, interno: true, pend: true, sol: true, tar: true },
   'Técnico': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: 'atribuidas', pend: true, sol: true, tar: true },
-  'Secretária': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: 'ver', interno: true, sol: true },
+  'Secretária': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: 'ver', interno: true, sol: true, tar: 'psico' },
   'Cliente': { lancar: false, editar: false, excluir: false, admin: false, agenda: false, cliente: true }
 };
 const MODULOS = ['rio', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao', 'indicador', 'interno', 'pendencia', 'solicitacao', 'tarefa', 'pgrcampo', 'pgrcliente'];
 /* módulos que só vão para quem tem a permissão indicada */
 const RESTRITOS = { interno: 'interno', pendencia: 'pend', solicitacao: 'sol', tarefa: 'tar', pgrcampo: 'tar', pgrcliente: 'tar' };
+/* quem pode receber/alterar cada registro restrito; a secretária só alcança pendência ligada a tarefa */
+function podeVer_(u, modulo, dados) {
+  const p = PERM[u.perfil]; if (!RESTRITOS[modulo] || p[RESTRITOS[modulo]]) return true;
+  if (modulo !== 'pendencia' || !p.tar) return false;
+  if (typeof dados === 'string') { try { dados = JSON.parse(dados || '{}'); } catch (e) { return false; } }
+  return !!(dados && dados.tarefa);
+}
 const TAREFAS = { pgr: ['visita', 'formcli', 'psico', 'elab', 'aprov'] };
 
 /* ===================== INSTALAÇÃO ===================== */
@@ -407,13 +415,15 @@ function regPub_(r) {
 function salvarRegistro_(u, o, todos) {
   const perm = PERM[u.perfil];
   if (ehCliente_(u) && o.modulo !== 'indicador') throw Error('Sem permissão.');
-  if (RESTRITOS[o.modulo] && !perm[RESTRITOS[o.modulo]]) throw Error('Sem permissão.');
+  if (!podeVer_(u, o.modulo, o.dados)) throw Error('Sem permissão.');
+  if ((o.modulo === 'pgrcampo' || o.modulo === 'pgrcliente') && perm.tar !== true) throw Error('Sem permissão.');
   if (!/^[\w-]{8,80}$/.test(String(o.id || ''))) throw Error('Identificador inválido.');
   if (MODULOS.indexOf(o.modulo) < 0) throw Error('Módulo inválido.');
   if (!o.empresa) throw Error('Registro sem empresa.');
   if (o.empresa === '*' && o.modulo !== 'agenda' && o.modulo !== 'interno') throw Error('Registro sem empresa.');
   const ex = todos.find(x => x.id === o.id);
   if (ex && (ex.modulo !== o.modulo || (o.modulo !== 'agenda' && ex.empresa !== String(o.empresa)))) throw Error('Identificador já usado em outro registro.');
+  if (ex && !podeVer_(u, ex.modulo, ex.json)) throw Error('Sem permissão.');
   if (o.modulo === 'agenda') return salvarAgenda_(u, o, ex, todos);
   if (o.modulo === 'indicador') return salvarIndicador_(u, o, ex, todos);
   if (o.modulo === 'interno') return salvarInterno_(u, o, ex, todos);
@@ -464,14 +474,25 @@ function salvarIndicador_(u, o, ex, todos) {
 /* ===================== TAREFAS (PGR) =====================
    A equipe toca as etapas; aprovar, concluir ou cancelar a tarefa é só do administrador. */
 function salvarTarefa_(u, o, ex, todos) {
-  const adm = PERM[u.perfil].admin, d = o.dados || {}; let ant = {};
+  const adm = PERM[u.perfil].admin, sec = PERM[u.perfil].tar === 'psico'; let d = o.dados || {}, ant = {};
+  if (sec && !ex) throw Error('Sem permissão para criar tarefas.');
   if (ex && (o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
   if (ex) { try { ant = JSON.parse(ex.json || '{}'); } catch (e) { } }
+  if (sec) {   // a secretária só muda o questionário psicossocial e acrescenta observações e anexos
+    const env = d.etapas || {}, novo = (a, b) => (a || []).concat((Array.isArray(b) ? b : []).slice((a || []).length));
+    d = JSON.parse(JSON.stringify(ant)); d.psicoLink = String((o.dados || {}).psicoLink || '');
+    TAREFAS[d.tipo].forEach(k => { const e = env[k] || {}; d.etapas[k].obs = novo(d.etapas[k].obs, e.obs); d.etapas[k].anexos = novo(d.etapas[k].anexos, e.anexos); });
+    d.etapas.psico.fim = (env.psico || {}).fim || '';
+  }
   if (!TAREFAS[d.tipo]) throw Error('Tipo de tarefa inválido.');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d.inicio || '')) throw Error('Data de início inválida.');
   if (!/^[A-Za-z0-9]{40,80}$/.test(d.token || '')) throw Error('Código do link inválido.');
   if (d.psicoLink && !/^https:\/\/[^\s"'<>]{4,500}$/.test(d.psicoLink)) throw Error('O link do questionário precisa começar com https://');
   const et = d.etapas || {}; TAREFAS[d.tipo].forEach(k => { if (!et[k] || !/^\d{1,3}$/.test(String(et[k].dias))) throw Error('Informe o prazo de cada etapa.'); });
+  TAREFAS[d.tipo].forEach(k => [et[k].ini, et[k].fim].forEach(x => { if (x && !/^\d{4}-\d{2}-\d{2}$/.test(x)) throw Error('Data inválida em uma das etapas.'); }));
+  if (et.elab.ini && et.elab.fim && et.elab.fim < et.elab.ini) throw Error('O término da elaboração não pode ser antes do início.');
+  const psAnt = ((ant.etapas || {}).psico || {}).fim || '';
+  if ((et.psico.fim || '') !== psAnt) { if (!adm && !sec) throw Error('Quem dá o ok no questionário psicossocial é a secretária ou o administrador.'); et.psico.por = et.psico.fim ? u.nome : ''; }
   const fimAnt = ((ant.etapas || {}).aprov || {}).fim || '', fim = et.aprov.fim || '', st = ant.status || 'Em andamento';
   if (!adm) {
     if (st !== 'Em andamento') throw Error('Esta tarefa já foi encerrada.');
@@ -618,7 +639,6 @@ function salvarSolicitacao_(u, o, ex, todos) {
 /* Pendência num cliente. Qualquer técnico conclui a de outro (fica registrado quem e quando);
    mudar o texto, o responsável ou o prazo, ou reabrir, só quem criou, o responsável ou o administrador. */
 function salvarPendencia_(u, o, ex, todos) {
-  if (!PERM[u.perfil].pend) throw Error('Sem permissão.');
   if (ex && (o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
   let d = o.dados || {}, ant = {};
   if (ex) { try { ant = JSON.parse(ex.json || '{}'); } catch (e) { } }
@@ -627,6 +647,7 @@ function salvarPendencia_(u, o, ex, todos) {
     if (d.status !== 'Concluída' || ant.status === 'Concluída') throw Error('Só quem abriu, o responsável ou o administrador altera esta pendência.');
     d = Object.assign({}, ant, { status: 'Concluída', concluidaEm: d.concluidaEm, solucao: d.solucao });
   }
+  if (ant.tarefa) { d.tarefa = ant.tarefa; d.etapa = ant.etapa; }
   if (!String(d.texto || '').trim()) throw Error('Descreva a pendência.');
   if (d.prazo && !dia(d.prazo)) throw Error('Prazo inválido.');
   if (d.status === 'Concluída') {
@@ -819,7 +840,7 @@ function excluirRegistro_(u, id, todos) {
   if (ehCliente_(u)) throw Error('Sem permissão para excluir.');
   const ex = todos.find(x => x.id === id);
   if (!ex) return { obj: null };
-  if (!(PERM[u.perfil].excluir || (ex.modulo === 'agenda' && PERM[u.perfil].agenda === true) || (ex.modulo === 'interno' && PERM[u.perfil].interno) || (ex.modulo === 'pgrcampo' && PERM[u.perfil].tar && ex.criadoPorId === u.id))) throw Error('Sem permissão para excluir.');
+  if (!(PERM[u.perfil].excluir || (ex.modulo === 'agenda' && PERM[u.perfil].agenda === true) || (ex.modulo === 'interno' && PERM[u.perfil].interno) || (ex.modulo === 'pgrcampo' && PERM[u.perfil].tar === true && ex.criadoPorId === u.id))) throw Error('Sem permissão para excluir.');
   ex.excluido = 'Sim'; ex.atualizado = agora_(); ex.atualizadoPor = u.login;
   write_('Registros', ex._row, ex);
   log_(u, 'excluiu registro', ex.modulo + ' ' + id);
@@ -868,7 +889,7 @@ function sincronizar(token, req) {
       cfg: cfg_(),
       resultados: resultados,
       empresas: rows_('Empresas').filter(novos).map(e => limpa_(e)),
-      registros: todos.filter(novos).filter(x => !RESTRITOS[x.modulo] || PERM[u.perfil][RESTRITOS[x.modulo]]).map(regPub_),
+      registros: todos.filter(novos).filter(x => podeVer_(u, x.modulo, x.json)).map(regPub_),
       // o administrador recebe o cadastro completo; os demais, só nome e perfil (para o cronograma)
       usuarios: rows_('Usuarios').filter(novos).map(x => PERM[u.perfil].admin ? pubUser_(x) : { id: x.id, nome: x.nome, perfil: x.perfil, ativo: x.ativo })
     };

@@ -145,7 +145,7 @@ O mural mostra prazos do processo eleitoral, reuniões sem ata e mandatos termin
 - Cada pessoa da equipe cadastra a própria em **seu nome › Minha assinatura**. A imagem fica no Drive (`Assinaturas dos usuários`), nunca neste repositório, e o servidor só a entrega ao dono.
 - Sai nos documentos em que o nome de quem assina é igual ao nome do usuário que está gerando.
 
-Requer o Código.gs versão 10.
+Requer o Código.gs versão 11.
 
 ## Limpeza dos lançamentos de teste
 
@@ -165,8 +165,10 @@ Em **Cronograma › Solicitações** (ou na tela da empresa), técnicas, secret�
 
 ## Tarefas por etapas (PGR)
 
-Menu **Tarefas** (administrador e técnicos; `PERM.tar`). Etapas do PGR: visita técnica, formulário do cliente, questionário psicossocial, elaboração e aprovação. O prazo de cada etapa conta a partir do fim da anterior (`MODELOS_TAR` no `app.js`, `TAREFAS` no `Codigo.gs`). O mural avisa quando faltam até 3 dias (`AVISO_TAR`), quando atrasa e quando há documento para aprovar. Só o administrador aprova, devolve, cancela e exclui. Cada etapa tem observações, anexos (até 10 MB, guardados no Drive) e pendências.
+Menu **Tarefas** (administrador, técnicos e secretária; `PERM.tar`). A secretária (`tar: 'psico'`) acompanha tudo, dá o ok no questionário psicossocial com a data de conclusão, comenta, anexa e recebe só as pendências ligadas a tarefas. Etapas do PGR: visita técnica, formulário do cliente, questionário psicossocial, elaboração e aprovação. O prazo de cada etapa conta a partir do fim da anterior (`MODELOS_TAR` no `app.js`, `TAREFAS` no `Codigo.gs`). O mural avisa quando faltam até 3 dias (`AVISO_TAR`), quando atrasa e quando há documento para aprovar. Só o administrador aprova, devolve, cancela e exclui. Cada etapa tem observações, anexos (até 10 MB, guardados no Drive) e pendências.
 
-- **Formulário de campo** (`pgrcampo`): uma ficha por setor/função, funciona sem internet, gera PDF no modelo da Romseg.
+- **Check list de campo** (`pgrcampo`): uma ficha por setor/função, sem assinatura. Agentes físicos, químicos, biológicos, ergonômicos e psicossociais (`AG_PGR`), cada um com fonte, medidas de controle, 1 foto, tempo de exposição e necessidade de medição. Funciona sem internet e gera PDF no modelo da Romseg.
+- **Elaboração**: o técnico informa as datas de início e término.
+- **Avisos no mural**: formulário recebido do cliente, questionário aguardando o ok, documento para aprovar, tarefa direcionada à pessoa e prazos.
 - **Link do cliente** (`formulario.html#código`): sem senha, vale só para uma tarefa e para de funcionar quando ela é encerrada ou quando se gera outro link. Depois de enviado, o link não mostra mais os dados. O rascunho fica no servidor, nada no aparelho do cliente.
-- **Questionário psicossocial**: por enquanto, o técnico informa o link do questionário e o cliente confirma quando todos responderem.
+- **Questionário psicossocial**: por enquanto, o técnico informa o link do questionário e o cliente avisa quando todos responderem; a etapa só conclui com o ok da secretária ou do administrador.

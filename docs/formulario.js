@@ -20,7 +20,7 @@ const cpfOk = t => { const n = t.replace(/\D/g, ''); if (n.length !== 11 || /^(\
 function aviso(tit, txt) { $('#view').innerHTML = `<h1>${tit}</h1><p>${txt}</p>`; }
 function blocoPsico() {
   const p = D.psico; if (!p.link && !p.feito) return '';
-  return `<div class="sec"><h2>Questionário de avaliação psicossocial</h2><div style="padding:6px 20px 20px">${p.feito ? '<p><span class="tag s-ok">Concluído</span> Obrigado, recebemos a confirmação.</p>' : `<p>Envie o questionário aos empregados. Quando todos tiverem respondido, confirme abaixo.</p><div class="cbtns"><a class="btn" href="${esc(p.link)}" target="_blank" rel="noopener noreferrer">Abrir questionário</a><button id="pC">Copiar link</button><button class="pri" id="pO">Todos já responderam</button></div>`}</div></div>`;
+  return `<div class="sec"><h2>Questionário de avaliação psicossocial</h2><div style="padding:6px 20px 20px">${p.feito ? '<p><span class="tag s-ok">Informado</span> Obrigado! A Romseg vai conferir as respostas.</p>' : `<p>Envie o questionário aos empregados. Quando todos tiverem respondido, confirme abaixo.</p><div class="cbtns"><a class="btn" href="${esc(p.link)}" target="_blank" rel="noopener noreferrer">Abrir questionário</a><button id="pC">Copiar link</button><button class="pri" id="pO">Todos já responderam</button></div>`}</div></div>`;
 }
 function ligaPsico() {
   if ($('#pC')) $('#pC').onclick = async () => { try { await navigator.clipboard.writeText(D.psico.link); toast('Link copiado'); } catch (e) { toast('Não foi possível copiar.'); } };

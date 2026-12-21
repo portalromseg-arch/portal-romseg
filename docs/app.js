@@ -3,8 +3,8 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.12.0';
-const VERSAO_SERVIDOR = 10;   // versão do Codigo.gs que este app espera
+const VERSAO_APP = '0.13.0';
+const VERSAO_SERVIDOR = 11;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -228,15 +228,15 @@ async function sincronizar(manual) {
       const regs = res.registros.filter(r => !pend.has(r.id));
       if (regs.length) { await DB.putMany('registros', regs); mudou = true; }
       if (res.usuarios.length) { await DB.putMany('usuarios', res.usuarios); mudou = true; }
-      const perfilAntes = (S.user || {}).perfil;
+      const permAntes = S.user && JSON.stringify([S.user.perfil, S.user.perm]);
       S.user = res.usuario; await kv.set('user', S.user);
-      if (!perm().pend) for (const x of await DB.all('registros')) if (x.modulo === 'pendencia') await DB.del('registros', x.id);
+      if (!perm().pend) for (const x of await DB.all('registros')) if (x.modulo === 'pendencia' && !(perm().tar && x.dados.tarefa)) await DB.del('registros', x.id);
       if (!perm().tar) for (const x of await DB.all('registros')) if (['tarefa', 'pgrcampo', 'pgrcliente'].includes(x.modulo)) await DB.del('registros', x.id);
       if (!perm().interno) for (const x of await DB.all('registros')) if (x.modulo === 'interno') await DB.del('registros', x.id);
       if (ehCliente()) await limpaCliente();
       if (res.cfg) { S.cfg = res.cfg; await kv.set('cfg', S.cfg); }
       S.versaoServ = res.versao || 1;
-      await kv.set('desde', perfilAntes && perfilAntes !== S.user.perfil ? '' : res.agora);   // mudou de perfil: baixa tudo de novo
+      await kv.set('desde', permAntes && permAntes !== JSON.stringify([S.user.perfil, S.user.perm]) ? '' : res.agora);   // mudou o que a pessoa pode ver: baixa tudo de novo
       S.sync.ultima = new Date().toISOString(); await kv.set('ultimaSync', S.sync.ultima);
       });
       if (fila.length <= lote.length) break;
@@ -2620,7 +2620,7 @@ function docsConfig() {
    e "pgrcliente" (o que o cliente preenche pelo link; só o servidor grava). */
 const MODELOS_TAR = { pgr: { nome: 'PGR', etapas: [
   { k: 'visita', nome: 'Visita técnica para levantamento de dados', dias: 7 }, { k: 'formcli', nome: 'Formulário preenchido pelo cliente', dias: 7 },
-  { k: 'psico', nome: 'Questionário psicossocial respondido', dias: 10 }, { k: 'elab', nome: 'Elaboração do documento', dias: 15 }, { k: 'aprov', nome: 'Aprovação do administrador', dias: 3 }] } };
+  { k: 'psico', nome: 'Questionário psicossocial (ok da secretária)', dias: 10 }, { k: 'elab', nome: 'Elaboração do documento', dias: 15 }, { k: 'aprov', nome: 'Aprovação do administrador', dias: 3 }] } };
 const AVISO_TAR = 3;   // avisa no mural quando faltam até tantos dias
 const tarefas = emp => S.registros.filter(r => r.modulo === 'tarefa' && !r.excluido && MODELOS_TAR[r.dados.tipo] && empresa(r.empresa) && (!emp || r.empresa === emp));
 const partesCli = id => S.registros.filter(r => r.modulo === 'pgrcliente' && !r.excluido && r.dados.tarefa === id).sort((a, b) => (a.dados.parte || 0) - (b.dados.parte || 0));
@@ -2631,18 +2631,26 @@ function etapasTar(r) {
   return MODELOS_TAR[d.tipo].etapas.map(e => {
     const x = d.etapas[e.k] || { dias: e.dias }; let fim = x.fim || '', pelo = '';
     if (!fim && c && e.k === 'formcli' && c.status === 'Enviado') { fim = diaLocal(c.enviadoEm); pelo = 'cliente'; }
-    if (!fim && c && e.k === 'psico' && c.psicoEm) { fim = diaLocal(c.psicoEm); pelo = 'cliente'; }
     const ini = base, prazo = addDias(base, +x.dias || 0); base = fim ? (fim > ini ? fim : ini) : prazo > h ? prazo : h;
-    return { k: e.k, nome: e.nome, x, fim, pelo, ini, prazo, falta: difDias(h, prazo) };
+    return { k: e.k, nome: e.nome, x, fim, pelo, ini, prazo, falta: difDias(h, prazo), avisou: e.k === 'psico' && !fim && c && c.psicoEm ? diaLocal(c.psicoEm) : '' };
   });
 }
 const txtPrazo = n => n < 0 ? (n === -1 ? 'Atrasada 1 dia' : `Atrasada ${-n} dias`) : n === 0 ? 'Vence hoje' : n === 1 ? 'Falta 1 dia' : `Faltam ${n} dias`;
-/* o que merece aviso no mural: etapa atual atrasada ou perto do prazo, e documento esperando aprovação */
-function avisoTar(r) {
-  const a = etapasTar(r).find(x => !x.fim); if (!a) return null;
-  if (a.k === 'aprov' && a.x.enviada && isAdm()) return { r, nome: 'Documento aguardando a sua aprovação', cor: a.falta < 0 ? 's-nc' : 's-ab', txt: txtPrazo(a.falta) };
-  return a.falta <= AVISO_TAR ? { r, nome: a.nome, cor: a.falta < 0 ? 's-nc' : 's-ab', txt: txtPrazo(a.falta) } : null;
+/* o que merece aviso no mural, para quem está usando: aprovação, ok do questionário, formulário que chegou,
+   trabalho direcionado à pessoa e prazo da etapa atual */
+const vistoCli = () => S.vistoCli || (S.vistoCli = (() => { try { return JSON.parse(localStorage.getItem('romseg_formvisto') || '{}'); } catch (e) { return {}; } })());
+function avisosTar(r) {
+  if (r.dados.status !== 'Em andamento') return [];
+  const et = etapasTar(r), a = et.find(x => !x.fim), adm = isAdm(), sec = perm().tar === 'psico', minha = adm || r.dados.tecnico === S.user.id, out = [], c = formCli(r.id), ps = et.find(x => x.k === 'psico'), ap = et.find(x => x.k === 'aprov');
+  const poe = (nome, cor, txt, k) => out.push({ r, nome, cor, txt, k }), cor = n => n < 0 ? 's-nc' : 's-ab';
+  if (adm && ap.x.enviada && !ap.fim) poe('Documento aguardando a sua aprovação', cor(ap.falta), txtPrazo(ap.falta), 'aprov');
+  if ((adm || sec) && ps.avisou) poe('Questionário psicossocial: o cliente informou que todos responderam. Verificar e dar o ok', 's-ab', 'Desde ' + fmtD(ps.avisou).slice(0, 5), 'psico');
+  if (minha && c && c.status === 'Enviado' && vistoCli()[r.id] !== c.enviadoEm) poe('O cliente enviou o formulário preenchido', 's-ok', 'Recebido em ' + fmtD(diaLocal(c.enviadoEm)).slice(0, 5), 'formcli');
+  S.registros.filter(p => p.modulo === 'pendencia' && !p.excluido && p.dados.tarefa === r.id && p.dados.status !== 'Concluída' && p.dados.resp === S.user.id && (sec || p.criadoPorId !== S.user.id)).forEach(p => { const n = p.dados.prazo ? difDias(hoje(), p.dados.prazo) : null; poe('Para você: ' + p.dados.texto, n === null ? 's-ab' : cor(n), n === null ? 'Aberta' : txtPrazo(n), p.dados.etapa); });
+  if (a && a.falta <= AVISO_TAR && (minha || (sec && a.k === 'psico')) && !out.some(x => x.k === a.k)) poe(a.nome, cor(a.falta), txtPrazo(a.falta), a.k);
+  return out;
 }
+const edTar = () => perm().tar === true;   // a secretária ('psico') acompanha e dá o ok no questionário
 let TARF = { st: 'Em andamento', q: 'todas' }, TARE = '';
 function tarLista(emp) {
   if (!perm().tar) return toast('Atualize o servidor (Código.gs) para usar as tarefas.', 5000);
@@ -2651,14 +2659,14 @@ function tarLista(emp) {
   const todas = tarefas(TARE).filter(r => TARF.q === 'todas' || r.dados.tecnico === S.user.id), and = todas.filter(r => r.dados.status === 'Em andamento');
   const atual = r => etapasTar(r).find(x => !x.fim), l = todas.filter(r => TARF.st === 'todas' || r.dados.status === TARF.st).sort((a, b) => ((atual(a) || {}).prazo || '9').localeCompare((atual(b) || {}).prazo || '9'));
   const n = f => and.filter(r => { const a = atual(r); return a && f(a); }).length;
-  $('#view').innerHTML = (TARE ? topo('Tarefas') : '<div class="cab"><div><small>Acompanhamento por etapas</small><h1>Tarefas</h1></div><button class="pri" id="tN">+ Nova tarefa</button></div>') + `
+  $('#view').innerHTML = (TARE ? topo('Tarefas') : '<div class="cab"><div><small>Acompanhamento por etapas</small><h1>Tarefas</h1></div>' + (edTar() ? '<button class="pri" id="tN">+ Nova tarefa</button>' : '') + '</div>') + `
    <div class="cards"><div class="card"><b>${and.length}</b><span>Em andamento</span></div><div class="card ${n(a => a.falta < 0) ? 'alert' : ''}"><b>${n(a => a.falta < 0)}</b><span>Atrasadas</span></div><div class="card"><b>${n(a => a.k === 'aprov' && a.x.enviada)}</b><span>Aguardando aprovação</span></div></div>
-   <div class="toolbar"><select id="tS" aria-label="Situação">${['Em andamento', 'Concluída', 'Cancelada', 'todas'].map(x => `<option value="${x}" ${TARF.st === x ? 'selected' : ''}>${x === 'todas' ? 'Todas as situações' : x}</option>`).join('')}</select><select id="tQ" aria-label="Quem">${[['todas', 'De toda a equipe'], ['minhas', 'Minhas']].map(([v, t]) => `<option value="${v}" ${TARF.q === v ? 'selected' : ''}>${t}</option>`).join('')}</select>${TARE ? '<button class="pri" id="tN">+ Nova tarefa</button>' : ''}</div>
+   <div class="toolbar"><select id="tS" aria-label="Situação">${['Em andamento', 'Concluída', 'Cancelada', 'todas'].map(x => `<option value="${x}" ${TARF.st === x ? 'selected' : ''}>${x === 'todas' ? 'Todas as situações' : x}</option>`).join('')}</select><select id="tQ" aria-label="Quem">${[['todas', 'De toda a equipe']].concat(edTar() ? [['minhas', 'Minhas']] : []).map(([v, t]) => `<option value="${v}" ${TARF.q === v ? 'selected' : ''}>${t}</option>`).join('')}</select>${TARE && edTar() ? '<button class="pri" id="tN">+ Nova tarefa</button>' : ''}</div>
    ${l.length ? l.map(r => { const et = etapasTar(r), a = et.find(x => !x.fim), d = r.dados; return `<button class="tile solto" data-t="${esc(r.id)}"><div class="ic"><em class="i i-doc"></em></div><div><b>${esc(MODELOS_TAR[d.tipo].nome)} · ${esc(nomeEmp(empresa(r.empresa)))}</b><span>${d.status !== 'Em andamento' ? esc(d.status) : a ? 'Etapa ' + (et.indexOf(a) + 1) + ' de ' + et.length + ': ' + esc(a.nome) : ''} · ${esc(nomeUsr(d.tecnico))}${r._pendente ? ' · aguardando envio' : ''}</span>
       <div class="cbar">${et.map(x => `<i class="${x.fim ? 'ok' : x === a ? (x.falta < 0 ? 'atr' : 'and') : ''}"></i>`).join('')}</div></div>${d.status === 'Em andamento' && a ? `<span class="tag ${a.falta < 0 ? 's-nc' : a.falta <= AVISO_TAR ? 's-ab' : 's-na'}">${txtPrazo(a.falta)}</span>` : ''}${SETA}</button>`; }).join('') : '<div class="empty">Nenhuma tarefa neste filtro.</div>'}`;
   if (TARE) ligaVolta();
   $('#tS').onchange = e => { TARF.st = e.target.value; tarLista(); }; $('#tQ').onchange = e => { TARF.q = e.target.value; tarLista(); };
-  $('#tN').onclick = () => tarNova(TARE); $$('[data-t]').forEach(b => b.onclick = () => tarVer(b.dataset.t)); window.scrollTo(0, 0);
+  if ($('#tN')) $('#tN').onclick = () => tarNova(TARE); $$('[data-t]').forEach(b => b.onclick = () => tarVer(b.dataset.t)); window.scrollTo(0, 0);
 }
 const novoToken = () => { const a = new Uint8Array(48), c = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'; crypto.getRandomValues(a); return Array.from(a, x => c[x % c.length]).join(''); };
 function tarNova(emp) {
@@ -2685,27 +2693,29 @@ function tarVer(id) {
   const r = S.registros.find(x => x.id === id && !x.excluido); if (!r) return tarLista('');
   if (S.empresaId !== r.empresa) { S.empresaId = r.empresa; kv.set('empresa', r.empresa); }
   VIEW = () => tarVer(id); SUJO = false; menu(TARE ? 'empresa' : 'check'); $('#empTopo').textContent = nomeEmp(empresa(r.empresa));
-  const d = r.dados, m = MODELOS_TAR[d.tipo], et = etapasTar(r), a = et.find(x => !x.fim), c = formCli(id), cps = camposPgr(id), on = d.status === 'Em andamento', adm = isAdm();
+  const d = r.dados, m = MODELOS_TAR[d.tipo], et = etapasTar(r), a = et.find(x => !x.fim), c = formCli(id), cps = camposPgr(id), on = d.status === 'Em andamento', adm = isAdm(), edt = edTar(), okPs = adm || !edt;
   const pds = S.registros.filter(x => x.modulo === 'pendencia' && !x.excluido && x.dados.tarefa === id), final = et[et.length - 1], h = hoje();
   if (!TABERTA || TABERTA.id !== id) TABERTA = { id, k: a ? a.k : '' };
   const acoes = x => { const b = [];
-    if (x.k === 'visita') { b.push(`<button data-ac="campo">Formulário de campo (${cps.length})</button>`); if (on && !x.fim) b.push('<button data-ac="solic">Solicitar visita</button>'); }
-    if (x.k === 'formcli') { if (on && !x.fim) b.push('<button data-ac="link">Link para o cliente</button>'); if (c && (c.funcoes.length || c.razao)) b.push('<button data-ac="resp">Ver respostas</button>'); if (on && x.pelo) b.push('<button data-ac="reabre">Reabrir para o cliente corrigir</button>'); }
+    if (x.k === 'visita') { b.push(`<button data-ac="campo">Check list de campo (${cps.length})</button>`); if (on && edt && !x.fim) b.push('<button data-ac="solic">Solicitar visita</button>'); }
+    if (x.k === 'formcli') { if (on && !x.fim) b.push('<button data-ac="link">Link para o cliente</button>'); if (c && (c.funcoes.length || c.razao)) b.push('<button data-ac="resp">Ver respostas</button>'); if (on && edt && x.pelo) b.push('<button data-ac="reabre">Reabrir para o cliente corrigir</button>'); }
     if (x.k === 'psico' && on && !x.fim) b.push(`<button data-ac="psico">${d.psicoLink ? 'Alterar link do questionário' : 'Informar link do questionário'}</button>`);
-    if (x.k === 'aprov') { if (on && !x.fim && !x.x.enviada) b.push('<button class="pri" data-ac="envia">Enviar para aprovação</button>'); if (on && adm && x.x.enviada) b.push('<button class="dan" data-ac="devolve">Devolver com observação</button><button class="pri" data-ac="aprova">Aprovar</button>'); }
-    else if (on) b.push(x.fim ? (x.pelo ? '' : `<button data-ac="desfaz" data-k="${x.k}">Reabrir etapa</button>`) : `<button class="pri" data-ac="conclui" data-k="${x.k}">Concluir etapa</button>`);
+    if (x.k === 'psico') { if (on && okPs) b.push(`<button class="${x.fim ? '' : 'pri'}" data-ac="okps">${x.fim ? 'Alterar data' : 'Verificado: dar o ok'}</button>`); return b.join(''); }
+    if (x.k === 'elab') { if (on && edt) b.push(`<button class="${x.fim ? '' : 'pri'}" data-ac="datas">${x.x.ini ? (x.fim ? 'Alterar datas' : 'Informar término') : 'Informar início'}</button>`); return b.join(''); }
+    if (x.k === 'aprov') { if (on && edt && !x.fim && !x.x.enviada) b.push('<button class="pri" data-ac="envia">Enviar para aprovação</button>'); if (on && adm && x.x.enviada) b.push('<button class="dan" data-ac="devolve">Devolver com observação</button><button class="pri" data-ac="aprova">Aprovar</button>'); }
+    else if (on && edt) b.push(x.fim ? (x.pelo ? '' : `<button data-ac="desfaz" data-k="${x.k}">Reabrir etapa</button>`) : `<button class="pri" data-ac="conclui" data-k="${x.k}">Concluir etapa</button>`);
     return b.join(''); };
-  const estado = x => x.fim ? `<span class="tag s-ok">Concluída em ${fmtD(x.fim).slice(0, 5)}</span>` : x.k === 'aprov' && x.x.enviada ? `<span class="tag ${x.falta < 0 ? 's-nc' : 's-pe'}">Aguardando aprovação</span>` : !on ? '<span class="tag s-na">Não concluída</span>' : x === a || x.falta < 0 ? `<span class="tag ${x.falta < 0 ? 's-nc' : x.falta <= AVISO_TAR ? 's-ab' : 's-pe'}">${txtPrazo(x.falta)}</span>` : '<span class="tag s-na">A fazer</span>';
+  const estado = x => x.fim ? `<span class="tag s-ok">Concluída em ${fmtD(x.fim).slice(0, 5)}</span>` : x.avisou ? '<span class="tag s-ab">Aguardando o ok</span>' : x.k === 'aprov' && x.x.enviada ? `<span class="tag ${x.falta < 0 ? 's-nc' : 's-pe'}">Aguardando aprovação</span>` : !on ? '<span class="tag s-na">Não concluída</span>' : x === a || x.falta < 0 ? `<span class="tag ${x.falta < 0 ? 's-nc' : x.falta <= AVISO_TAR ? 's-ab' : 's-pe'}">${txtPrazo(x.falta)}</span>` : '<span class="tag s-na">A fazer</span>';
   $('#view').innerHTML = `<div class="ttl"><button id="bVolta"><em class="i i-volta"></em> Voltar</button><h2>${esc(m.nome)} · ${esc(nomeEmp(empresa(r.empresa)))}</h2>${d.status !== 'Em andamento' ? `<span class="tag ${d.status === 'Concluída' ? 's-ok' : 's-na'}">${d.status}</span>` : ''}</div>
    <p class="hint" style="margin-top:-8px">Responsável: ${esc(nomeUsr(d.tecnico))} · início em ${fmtD(d.inicio)} · ${on ? `há ${Math.max(0, difDias(d.inicio, h))} dia(s) em andamento · previsão de término: ${fmtD(final.fim || final.prazo)}` : final.fim ? `concluído em ${difDias(d.inicio, final.fim)} dia(s)` : ''}</p>
    ${et.map((x, i) => `<details class="sec cet" data-ek="${x.k}" ${TABERTA.k === x.k ? 'open' : ''}><summary><span class="cnum ${x.fim ? 'ok' : x === a ? (x.falta < 0 ? 'atr' : 'and') : ''}">${x.fim ? '✓' : i + 1}</span><b>${esc(x.nome)}</b>${estado(x)}</summary><div class="tcorpo">
-     <p class="hint">Prazo: <b>${x.x.dias} dia(s)</b>, até ${fmtD(x.prazo)}${x.fim ? ` · levou ${Math.max(0, difDias(x.ini, x.fim))} dia(s)${x.pelo ? ', concluída pelo cliente no link' : x.x.por ? ', por ' + esc(x.x.por) : ''}` : ''}${on && !x.fim ? ` · <a href="#" data-pz="${x.k}">alterar prazo</a>` : ''}</p>
-     ${x.k === 'formcli' && c && !x.fim ? `<p class="hint">O cliente já começou: ${c.funcoes.length} função(ões) no rascunho, última alteração em ${new Date(c.reg.atualizado).toLocaleString('pt-BR')}.</p>` : ''}${x.k === 'psico' && d.psicoLink ? `<p class="hint">Questionário: <a href="${esc(d.psicoLink)}" target="_blank" rel="noopener noreferrer">${esc(d.psicoLink)}</a></p>` : ''}${x.k === 'aprov' && x.x.enviada && !x.fim ? `<p class="hint">Enviado por ${esc(x.x.enviadaPor)} em ${fmtD(x.x.enviada)}. Os documentos estão nos anexos da etapa 4.</p>` : ''}
+     <p class="hint">Prazo: <b>${x.x.dias} dia(s)</b>, até ${fmtD(x.prazo)}${x.fim ? ` · levou ${Math.max(0, difDias(x.ini, x.fim))} dia(s)${x.pelo ? ', concluída pelo cliente no link' : x.x.por ? ', por ' + esc(x.x.por) : ''}` : ''}${on && edt && !x.fim ? ` · <a href="#" data-pz="${x.k}">alterar prazo</a>` : ''}</p>
+     ${x.k === 'formcli' && c && !x.fim ? `<p class="hint">O cliente já começou: ${c.funcoes.length} função(ões) no rascunho, última alteração em ${new Date(c.reg.atualizado).toLocaleString('pt-BR')}.</p>` : ''}${x.k === 'psico' && !x.fim ? `<p class="hint">${x.avisou ? `<b>O cliente informou em ${fmtD(x.avisou)} que todos responderam.</b> ` : ''}${okPs ? 'Confira as respostas e informe a data de conclusão.' : 'Quem verifica e dá o ok é a secretária.'}</p>` : ''}${x.k === 'elab' && x.x.ini ? `<p class="hint">Início da elaboração: <b>${fmtD(x.x.ini)}</b>${x.fim ? ` · término: <b>${fmtD(x.fim)}</b>` : ` · há ${Math.max(0, difDias(x.x.ini, h))} dia(s)`}</p>` : ''}${x.k === 'psico' && d.psicoLink ? `<p class="hint">Questionário: <a href="${esc(d.psicoLink)}" target="_blank" rel="noopener noreferrer">${esc(d.psicoLink)}</a></p>` : ''}${x.k === 'aprov' && x.x.enviada && !x.fim ? `<p class="hint">Enviado por ${esc(x.x.enviadaPor)} em ${fmtD(x.x.enviada)}. Os documentos estão nos anexos da etapa 4.</p>` : ''}
      <div class="cbtns">${acoes(x)}</div>
      <div class="tcol"><div><h3>Observações</h3>${(x.x.obs || []).map(o => `<div class="tob"><div>${esc(o.t).replace(/\n/g, '<br>')}</div><span>${esc(o.por)} · ${fmtD(o.em)}</span></div>`).join('') || '<p class="hint">Nenhuma.</p>'}${on ? `<button class="sm" data-ob="${x.k}">+ Observação</button>` : ''}</div>
-      <div><h3>Anexos</h3>${(x.x.anexos || []).map((f, j) => `<div class="tax"><button class="lnk" data-bx="${esc(f.chave)}" data-nm="${esc(f.nome)}"><em class="i i-doc"></em> ${esc(f.nome)}</button><span>${esc(f.por)} · ${fmtD(f.em)}</span>${on ? `<button class="lnk dan" data-rx="${x.k}.${j}" aria-label="Retirar anexo">✕</button>` : ''}</div>`).join('') || '<p class="hint">Nenhum.</p>'}${on ? `<label class="btn sm"><em class="i i-clipe"></em> Anexar arquivo<input type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" data-ax="${x.k}" hidden></label>` : ''}</div>
-      <div><h3>Pendências</h3>${pds.filter(p => p.dados.etapa === x.k).map(p => `<div class="tob"><button class="lnk" data-pp="${esc(p.id)}">${esc(p.dados.texto)}</button><span>${p.dados.status === 'Concluída' ? 'Concluída por ' + esc(p.dados.concluidaPor) : esc(p.dados.externo || nomeUsr(p.dados.resp)) + (p.dados.prazo ? ' · até ' + fmtD(p.dados.prazo).slice(0, 5) : '')}</span></div>`).join('') || '<p class="hint">Nenhuma.</p>'}${on ? `<button class="sm" data-np="${x.k}">+ Pendência</button>` : ''}</div></div></div></details>`).join('')}
-   <div class="toolbar">${d.status === 'Concluída' ? '<button class="pri" id="tVal">Registrar a validade do PGR</button>' : ''}<div class="sp"></div>${on ? '<button id="tTec">Trocar responsável</button>' : ''}${adm ? (on ? '<button class="dan" id="tCan">Cancelar tarefa</button>' : '<button id="tRe">Reabrir tarefa</button>') + '<button class="dan" id="tDel">Excluir</button>' : ''}</div>`;
+      <div><h3>Anexos</h3>${(x.x.anexos || []).map((f, j) => `<div class="tax"><button class="lnk" data-bx="${esc(f.chave)}" data-nm="${esc(f.nome)}"><em class="i i-doc"></em> ${esc(f.nome)}</button><span>${esc(f.por)} · ${fmtD(f.em)}</span>${on && edt ? `<button class="lnk dan" data-rx="${x.k}.${j}" aria-label="Retirar anexo">✕</button>` : ''}</div>`).join('') || '<p class="hint">Nenhum.</p>'}${on ? `<label class="btn sm"><em class="i i-clipe"></em> Anexar arquivo<input type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" data-ax="${x.k}" hidden></label>` : ''}</div>
+      <div><h3>Tarefas e pendências</h3>${pds.filter(p => p.dados.etapa === x.k).map(p => `<div class="tob"><button class="lnk" data-pp="${esc(p.id)}">${esc(p.dados.texto)}</button><span>${p.dados.status === 'Concluída' ? 'Concluída por ' + esc(p.dados.concluidaPor) : esc(p.dados.externo || nomeUsr(p.dados.resp)) + (p.dados.prazo ? ' · até ' + fmtD(p.dados.prazo).slice(0, 5) : '')}</span></div>`).join('') || '<p class="hint">Nenhuma.</p>'}${on ? `<button class="sm" data-np="${x.k}">+ Direcionar tarefa</button>` : ''}</div></div></div></details>`).join('')}
+   <div class="toolbar">${d.status === 'Concluída' && edt ? '<button class="pri" id="tVal">Registrar a validade do PGR</button>' : ''}<div class="sp"></div>${on && edt ? '<button id="tTec">Trocar responsável</button>' : ''}${adm ? (on ? '<button class="dan" id="tCan">Cancelar tarefa</button>' : '<button id="tRe">Reabrir tarefa</button>') + '<button class="dan" id="tDel">Excluir</button>' : ''}</div>`;
   ligaVolta(() => tarLista()); window.scrollTo(0, 0);
   const grava = async (muda, msg) => { const at = S.registros.find(x => x.id === id), n = JSON.parse(JSON.stringify(at.dados)); muda(n); const y = window.scrollY; await salvarRegistro('tarefa', id, n.inicio, n); if (msg) toast(msg); tarVer(id); window.scrollTo(0, y); };
   const quem = () => ({ por: S.user.nome, em: hoje() });
@@ -2727,7 +2737,14 @@ function tarVer(id) {
     campo: () => campoLista(id), solic: () => solForm(null, r.empresa, 'Levantamento de PGR'), link: () => tarLink(r), resp: () => respCli(id),
     reabre: async () => { if (!navigator.onLine) return toast('É preciso estar conectado.'); if (!(await confirma('Reabrir o formulário para o cliente? Ele poderá alterar as respostas e terá de enviar de novo.', 'Reabrir'))) return; await salvarRegistro('pgrcliente', c.reg.id, c.reg.data, Object.assign({}, c.reg.dados, { status: 'Rascunho', enviadoEm: '' })); toast('Formulário reaberto. Avise o cliente.'); tarVer(id); },
     psico: () => dialogo(`<h3 style="margin-top:0">Questionário psicossocial</h3><div class="f"><label>Link do questionário</label><input id="xL" type="url" value="${esc(d.psicoLink)}" placeholder="https://"></div><p class="hint">O link aparece na página do cliente, com um botão para ele confirmar quando todos responderem.</p><div class="dlgbar"><button id="xF">Cancelar</button><button class="pri" id="xO">Salvar</button></div>`, fim => { $('#xF').onclick = () => fim(); $('#xO').onclick = () => { const v = $('#xL').value.trim(); if (v && !/^https:\/\/[^\s"'<>]{4,500}$/.test(v)) return toast('O link precisa começar com https://'); fim(); grava(n => { n.psicoLink = v; }, 'Link salvo'); }; }),
-    conclui: async k => { const i = et.findIndex(x => x.k === k), ab = pds.filter(p => p.dados.etapa === k && p.dados.status !== 'Concluída').length; if ((ab || i > et.indexOf(a) || (k === 'visita' && !cps.length) || (k === 'elab' && !(et[i].x.anexos || []).length)) && !(await confirma([ab ? `Há ${ab} pendência(s) aberta(s) nesta etapa.` : '', i > et.indexOf(a) ? 'Há etapa anterior não concluída.' : '', k === 'visita' && !cps.length ? 'O formulário de campo está vazio.' : '', k === 'elab' && !(et[i].x.anexos || []).length ? 'O documento não foi anexado.' : ''].filter(Boolean).join(' ') + ' Concluir assim mesmo?', 'Concluir'))) return; TABERTA.k = (et[i + 1] || {}).k; grava(n => { n.etapas[k].fim = hoje(); n.etapas[k].por = S.user.nome; }, 'Etapa concluída'); },
+    okps: () => dialogo(`<h3 style="margin-top:0">Questionário psicossocial</h3><div class="f"><label>Data de conclusão</label><input type="date" id="xD" max="${h}" value="${esc(et.find(x => x.k === 'psico').fim || h)}"></div><p class="hint">Fica registrado que ${esc(S.user.nome)} verificou e deu o ok.</p><div class="dlgbar">${et.find(x => x.k === 'psico').fim ? '<button class="dan" id="xR">Retirar o ok</button><div style="flex:1"></div>' : ''}<button id="xF">Cancelar</button><button class="pri" id="xO">Dar o ok</button></div>`, fim => {
+      const poe = (v, m) => { fim(); grava(n => { n.etapas.psico.fim = v; n.etapas.psico.por = v ? S.user.nome : ''; }, m); };
+      $('#xF').onclick = () => fim(); if ($('#xR')) $('#xR').onclick = () => poe('', 'Ok retirado'); $('#xO').onclick = () => { const v = $('#xD').value; if (!v || v > hoje()) return toast('Informe a data de conclusão, até hoje.'); poe(v, 'Questionário concluído'); }; }),
+    datas: () => { const x = et.find(y => y.k === 'elab'); dialogo(`<h3 style="margin-top:0">Elaboração do documento</h3><div class="duo"><div class="f"><label>Início *</label><input type="date" id="xI" max="${h}" value="${esc(x.x.ini || h)}"></div><div class="f"><label>Término</label><input type="date" id="xT" max="${h}" value="${esc(x.x.fim)}"></div></div><p class="hint">Deixe o término em branco enquanto estiver elaborando. Ao informar o término, a etapa é concluída.</p><div class="dlgbar"><button id="xF">Cancelar</button><button class="pri" id="xO">Salvar</button></div>`, fim => {
+      $('#xF').onclick = () => fim(); $('#xO').onclick = async () => { const i = $('#xI').value, t = $('#xT').value; if (!i) return toast('Informe o início.'); if (i > hoje() || t > hoje()) return toast('A data não pode ser futura.'); if (t && t < i) return toast('O término não pode ser antes do início.'); fim();
+        const f = t && !x.fim ? [!(x.x.anexos || []).length ? 'O documento não foi anexado.' : '', pds.some(p => p.dados.etapa === 'elab' && p.dados.status !== 'Concluída') ? 'Há pendência aberta nesta etapa.' : ''].filter(Boolean) : []; if (f.length && !(await confirma(f.join(' ') + ' Concluir assim mesmo?', 'Concluir'))) return;
+        if (t && !x.fim) TABERTA.k = 'aprov'; grava(n => { n.etapas.elab.ini = i; n.etapas.elab.fim = t; n.etapas.elab.por = t ? S.user.nome : ''; }, t ? 'Etapa concluída' : 'Início registrado'); }; }); },
+    conclui: async k => { const i = et.findIndex(x => x.k === k), ab = pds.filter(p => p.dados.etapa === k && p.dados.status !== 'Concluída').length; if ((ab || i > et.indexOf(a) || (k === 'visita' && (!cps.length || cps.some(x => faltaCampo(x.dados).length)))) && !(await confirma([ab ? `Há ${ab} pendência(s) aberta(s) nesta etapa.` : '', i > et.indexOf(a) ? 'Há etapa anterior não concluída.' : '', k === 'visita' ? (!cps.length ? 'O check list de campo está vazio.' : cps.some(x => faltaCampo(x.dados).length) ? 'Há ficha do check list incompleta.' : '') : ''].filter(Boolean).join(' ') + ' Concluir assim mesmo?', 'Concluir'))) return; TABERTA.k = (et[i + 1] || {}).k; grava(n => { n.etapas[k].fim = hoje(); n.etapas[k].por = S.user.nome; }, 'Etapa concluída'); },
     desfaz: async k => { if (await confirma('Reabrir esta etapa?', 'Reabrir')) grava(n => { n.etapas[k].fim = ''; n.etapas[k].por = ''; }, 'Etapa reaberta'); },
     envia: async () => { const f = et.filter(x => x.k !== 'aprov' && !x.fim); if (f.length && !(await confirma(`Falta concluir: ${f.map(x => x.nome.toLowerCase()).join(', ')}. Enviar para aprovação assim mesmo?`, 'Enviar'))) return; grava(n => { n.etapas.aprov.enviada = hoje(); n.etapas.aprov.enviadaPor = S.user.nome; }, 'Enviado para aprovação'); },
     devolve: () => texto('Devolver para correção', 'O que precisa ser corrigido?', t => { TABERTA.k = 'elab'; grava(n => { n.etapas.aprov.enviada = ''; n.etapas.elab.fim = ''; n.etapas.elab.obs = (n.etapas.elab.obs || []).concat(Object.assign({ t: 'Devolvido para correção: ' + t }, quem())); }, 'Devolvido ao técnico'); }),
@@ -2737,16 +2754,16 @@ function tarVer(id) {
   if ($('#tTec')) $('#tTec').onclick = () => dialogo(`<h3 style="margin-top:0">Trocar responsável</h3><div class="f"><label>Técnico</label><select id="xT">${opRespPend(d.tecnico)}</select></div><div class="dlgbar"><button id="xF">Cancelar</button><button class="pri" id="xO">Salvar</button></div>`, fim => { $('#xF').onclick = () => fim(); $('#xO').onclick = () => { const v = $('#xT').value; fim(); grava(n => { n.tecnico = v; }, 'Responsável alterado'); }; });
   if ($('#tCan')) $('#tCan').onclick = async () => { if (await confirma('Cancelar esta tarefa? O link do cliente para de funcionar.', 'Cancelar tarefa')) grava(n => { n.status = 'Cancelada'; }, 'Tarefa cancelada'); };
   if ($('#tRe')) $('#tRe').onclick = async () => { if (await confirma('Reabrir a tarefa?', 'Reabrir')) grava(n => { n.status = 'Em andamento'; n.etapas.aprov.fim = ''; n.etapas.aprov.enviada = ''; }, 'Tarefa reaberta'); };
-  if ($('#tDel')) $('#tDel').onclick = async () => { if (!(await confirma('Excluir a tarefa, o formulário de campo e as respostas do cliente?', 'Excluir'))) return; for (const x of cps.concat(partesCli(id), [r])) await excluirRegistro(x); toast('Tarefa excluída'); tarLista(); };
+  if ($('#tDel')) $('#tDel').onclick = async () => { if (!(await confirma('Excluir a tarefa, o check list de campo e as respostas do cliente?', 'Excluir'))) return; for (const x of cps.concat(partesCli(id), [r])) await excluirRegistro(x); toast('Tarefa excluída'); tarLista(); };
 }
 const lerB64 = f => new Promise((ok, no) => { const rd = new FileReader(); rd.onload = () => ok(String(rd.result).split(',')[1]); rd.onerror = () => { toast('Não foi possível ler o arquivo.'); no(Error('leitura')); }; rd.readAsDataURL(f); });
 function tarLink(r) {
   const u = linkCli(r.dados.token), msg = `Olá! Para elaborar o PGR da ${nomeEmp(empresa(r.empresa))}, precisamos que a empresa preencha este formulário: ${u}`;
   dialogo(`<h3 style="margin-top:0">Link para o cliente</h3><p>O cliente abre pelo celular ou computador, sem senha. Pode salvar e continuar depois.</p><div class="f"><label>Link</label><input id="xU" readonly value="${esc(u)}"></div>
    ${r._pendente ? '<div class="aviso" style="margin-top:12px">Esta tarefa ainda não foi enviada ao servidor. O link só funciona depois da sincronização.</div>' : ''}<p class="hint">Quem tiver este link consegue preencher o formulário. Envie só ao responsável na empresa.</p>
-   <div class="dlgbar"><button id="xN">Gerar outro link</button><div style="flex:1"></div><button id="xF">Fechar</button><a class="btn" id="xW" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text=${encodeURIComponent(msg)}">WhatsApp</a><button class="pri" id="xC">Copiar link</button></div>`, fim => {
+   <div class="dlgbar">${edTar() ? '<button id="xN">Gerar outro link</button>' : ''}<div style="flex:1"></div><button id="xF">Fechar</button><a class="btn" id="xW" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text=${encodeURIComponent(msg)}">WhatsApp</a><button class="pri" id="xC">Copiar link</button></div>`, fim => {
     $('#xF').onclick = () => fim(); $('#xC').onclick = async () => { try { await navigator.clipboard.writeText(u); toast('Link copiado'); } catch (e) { $('#xU').select(); toast('Selecione e copie o link.'); } };
-    $('#xN').onclick = async () => { fim(); if (!(await confirma('Gerar outro link? O link anterior para de funcionar. O que o cliente já preencheu continua salvo.', 'Gerar'))) return; await salvarRegistro('tarefa', r.id, r.data, Object.assign({}, S.registros.find(x => x.id === r.id).dados, { token: novoToken() })); tarVer(r.id); tarLink(S.registros.find(x => x.id === r.id)); };
+    if ($('#xN')) $('#xN').onclick = async () => { fim(); if (!(await confirma('Gerar outro link? O link anterior para de funcionar. O que o cliente já preencheu continua salvo.', 'Gerar'))) return; await salvarRegistro('tarefa', r.id, r.data, Object.assign({}, S.registros.find(x => x.id === r.id).dados, { token: novoToken() })); tarVer(r.id); tarLink(S.registros.find(x => x.id === r.id)); };
   });
 }
 /* copia uma tabela para colar no Word */
@@ -2757,6 +2774,7 @@ async function copiaTabela(html) {
 const CAMPOS_CLI = [['razao', 'Nome empresarial'], ['cnpj', 'CNPJ'], ['endereco', 'Endereço'], ['cep', 'CEP'], ['telefone', 'Telefone'], ['email', 'E-mail'], ['cidade', 'Cidade'], ['uf', 'Estado'], ['responsavel', 'Responsável pela empresa'], ['cpf', 'CPF'], ['cargo', 'Cargo']];
 function respCli(id) {
   const c = formCli(id), r = S.registros.find(x => x.id === id); if (!c) return tarVer(id); VIEW = null;
+  if (c.status === 'Enviado') { vistoCli()[id] = c.enviadoEm; try { localStorage.setItem('romseg_formvisto', JSON.stringify(vistoCli())); } catch (e) { } }
   const t1 = `<table class="list" border="1"><tbody>${CAMPOS_CLI.map(([k, l]) => `<tr><td><b>${l}</b></td><td>${esc(c[k]) || '—'}</td></tr>`).join('')}</tbody></table>`;
   const t2 = `<table class="list" border="1"><thead><tr><th>Setor</th><th>Função</th><th>Quantidade</th><th>Descrição de atividades</th></tr></thead><tbody>${c.funcoes.map(f => `<tr><td>${esc(f.setor)}</td><td>${esc(f.funcao)}</td><td>${esc(f.qtd)}</td><td>${esc(f.desc).replace(/\n/g, '<br>')}</td></tr>`).join('')}</tbody></table>`;
   $('#view').innerHTML = topo('Respostas do cliente') + `<p class="hint" style="margin-top:-8px">${c.status === 'Enviado' ? 'Enviado em ' + new Date(c.enviadoEm).toLocaleString('pt-BR') : '<b>Rascunho:</b> o cliente ainda não enviou'}</p>
@@ -2769,70 +2787,93 @@ function respCli(id) {
   window.scrollTo(0, 0);
 }
 
-/* ---------- formulário de campo (um registro por setor e função) ---------- */
+/* ---------- check list de campo (um registro por setor e função) ---------- */
 const MED_PGR = [['trei', 'Trei.'], ['pop', 'POP'], ['epis', 'EPIs'], ['pca', 'PCA'], ['epc', 'EPC'], ['insp', 'Inspeção / manutenção']];
-const EXPO_PGR = [['Eventual', 'Eventual (até 30 min)'], ['Intermitente', 'Intermitente (até 400 min)'], ['Permanente', 'Permanente / contínua (acima de 400 min)']];
-const RISCOS_PGR = ['Ruído', 'Calor', 'Frio', 'Vibração', 'Radiação não ionizante', 'Radiação ionizante', 'Umidade', 'Poeiras', 'Fumos metálicos', 'Névoas', 'Gases e vapores', 'Produtos químicos', 'Agentes biológicos', 'Postura inadequada', 'Levantamento e transporte de peso', 'Movimentos repetitivos', 'Iluminação inadequada', 'Fatores psicossociais', 'Queda de mesmo nível', 'Queda de altura', 'Choque elétrico', 'Corte e perfuração', 'Máquinas e equipamentos', 'Projeção de partículas', 'Atropelamento', 'Queda de objetos', 'Queimadura', 'Incêndio e explosão', 'Espaço confinado'];
+const EXPO_PGR = [['Eventual', 'Eventual', 'até 30 min'], ['Intermitente', 'Intermitente', 'até 400 min'], ['Permanente', 'Permanente / contínua', 'acima de 400 min']];
+const AG_PGR = [
+  ['fisico', 'Físico', 'Agentes físicos', ['Ruído', 'Calor', 'Frio', 'Vibração', 'Radiação não ionizante', 'Radiação ionizante', 'Umidade', 'Pressões anormais']],
+  ['quimico', 'Químico', 'Agentes químicos', ['Poeiras', 'Fumos metálicos', 'Névoas', 'Neblinas', 'Gases', 'Vapores', 'Produtos químicos']],
+  ['biologico', 'Biológico', 'Agentes biológicos', ['Vírus', 'Bactérias', 'Fungos', 'Parasitas', 'Protozoários']],
+  ['ergonomico', 'Ergonômico', 'Agentes ergonômicos', ['Postura inadequada', 'Levantamento e transporte de peso', 'Movimentos repetitivos', 'Trabalho em pé prolongado', 'Trabalho sentado prolongado', 'Esforço físico intenso', 'Mobiliário inadequado', 'Iluminação inadequada']],
+  ['psicossocial', 'Psicossocial', 'Agentes psicossociais', ['Excesso de demandas', 'Pressão por prazo ou meta', 'Baixa autonomia', 'Falta de apoio', 'Falta de clareza da função', 'Conflitos no trabalho', 'Assédio', 'Trabalho isolado', 'Trabalho em turnos ou noturno']]];
+const nomeTipoAg = t => (AG_PGR.find(x => x[0] === t) || ['', '—'])[1];
+const ordAg = d => AG_PGR.flatMap(t => d.riscos.filter(x => x.tipo === t[0])).concat(d.riscos.filter(x => !AG_PGR.some(t => t[0] === x.tipo)));
+/* o que ainda falta responder na ficha */
+const faltaCampo = d => AG_PGR.filter(t => !(d.nao || {})[t[0]] && !d.riscos.some(x => x.tipo === t[0])).map(t => t[2]).concat(d.riscos.filter(x => !x.expo || !x.medir).map(x => x.risco));
 function campoLista(id) {
-  const r = S.registros.find(x => x.id === id), l = camposPgr(id), on = r.dados.status === 'Em andamento'; VIEW = () => campoLista(id); SUJO = false;
-  $('#view').innerHTML = topo('Formulário de campo do PGR') + `<p class="hint" style="margin-top:-8px">Avaliação qualitativa dos riscos em campo, com a participação dos colaboradores. Uma ficha por setor e função.</p>
-   <div class="toolbar">${l.length ? '<button id="fP"><em class="i i-doc"></em> PDF</button><button id="fC">Copiar para o Word</button>' : ''}<div class="sp"></div>${on ? '<button class="pri" id="fN">+ Setor / função</button>' : ''}</div>
-   ${l.length ? `<div style="overflow:auto"><table class="list"><thead><tr><th>Setor</th><th>Função</th><th class="hide-m">Quant.</th><th>Riscos</th><th>Assinatura</th></tr></thead><tbody>${l.map(x => `<tr class="cl" data-id="${esc(x.id)}"><td><b>${esc(x.dados.setor)}</b>${x._pendente ? ' <em class="i i-relogio" title="Ainda não enviado"></em>' : ''}</td><td>${esc(x.dados.funcao)}</td><td class="hide-m">${esc(x.dados.quant)}</td><td>${x.dados.riscos.length}</td><td>${x.dados.ass ? '<span class="tag s-ok">Assinada</span>' : '<span class="tag s-ab">Falta</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Nenhum setor registrado ainda.</div>'}`;
+  const r = S.registros.find(x => x.id === id), l = camposPgr(id), on = r.dados.status === 'Em andamento' && edTar(); VIEW = () => campoLista(id); SUJO = false;
+  $('#view').innerHTML = topo('Check list de campo do PGR') + `<p class="hint" style="margin-top:-8px">Avaliação qualitativa dos agentes em campo, com a participação dos colaboradores. Uma ficha por setor e função.</p>
+   <div class="toolbar">${l.length ? '<button id="fP"><em class="i i-doc"></em> Gerar PDF</button><button id="fC">Copiar para o Word</button>' : ''}<div class="sp"></div>${on ? '<button class="pri" id="fN">+ Setor / função</button>' : ''}</div>
+   ${l.length ? `<div style="overflow:auto"><table class="list"><thead><tr><th>Setor</th><th>Função</th><th class="hide-m">Quant.</th><th>Agentes</th><th>Situação</th></tr></thead><tbody>${l.map(x => { const n = faltaCampo(x.dados).length; return `<tr class="cl" data-id="${esc(x.id)}"><td><b>${esc(x.dados.setor)}</b>${x._pendente ? ' <em class="i i-relogio" title="Ainda não enviado"></em>' : ''}</td><td>${esc(x.dados.funcao)}</td><td class="hide-m">${esc(x.dados.quant)}</td><td>${x.dados.riscos.length}</td><td>${n ? `<span class="tag s-ab">Falta responder ${n}</span>` : '<span class="tag s-ok">Completa</span>'}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty">Nenhum setor registrado ainda.</div>'}`;
   ligaVolta(() => tarVer(id)); if ($('#fN')) $('#fN').onclick = () => campoForm(id); $$('tr[data-id]').forEach(t => t.onclick = () => campoForm(id, t.dataset.id));
   if ($('#fP')) $('#fP').onclick = () => pdfCampo(r, l); if ($('#fC')) $('#fC').onclick = () => copiaTabela(l.map(x => tabCampo(x.dados)).join('<br>')); window.scrollTo(0, 0);
 }
 async function campoForm(tid, id) {
-  const r = id ? S.registros.find(x => x.id === id) : null, t = S.registros.find(x => x.id === tid), c = formCli(tid), risco = () => ({ risco: '', fonte: '', med: {}, outros: '', expo: '', medir: '' });
-  const d = r ? JSON.parse(JSON.stringify(r.dados)) : { tarefa: tid, setor: '', funcao: '', quant: '', data: hoje(), caract: '', riscos: [risco()], resp: '', ass: '' }, pode = t.dados.status === 'Em andamento' && (!r || podeEditar(r));
-  let assNova = '', assSrc = ''; if (d.ass) { busy(true, 'Abrindo…'); try { assSrc = (await obterMidias([d.ass]))[d.ass] || ''; } finally { busy(false); } }
+  const r = id ? S.registros.find(x => x.id === id) : null, t = S.registros.find(x => x.id === tid), c = formCli(tid);
+  const d = r ? JSON.parse(JSON.stringify(r.dados)) : { tarefa: tid, setor: '', funcao: '', quant: '', data: hoje(), caract: '', riscos: [], nao: {}, resp: '' }, pode = edTar() && t.dados.status === 'Em andamento' && (!r || podeEditar(r));
+  d.nao = d.nao || {}; delete d.ass; d.riscos.forEach(x => { if (!x.tipo) x.tipo = (AG_PGR.find(g => g[3].includes(x.risco)) || ['outro'])[0]; });
+  const src = {}, chs = d.riscos.map(x => x.foto).filter(Boolean); if (chs.length) { busy(true, 'Abrindo…'); try { Object.assign(src, await obterMidias(chs)); } finally { busy(false); } }
   VIEW = null; SUJO = false; const fs = c ? c.funcoes : [], op = l => [...new Set(l.filter(Boolean))].map(x => `<option value="${esc(x)}">`).join('');
   const cp = (k, l, cls, ex = '') => `<div class="f ${cls}"><label for="f_${k}">${l}</label><input id="f_${k}" data-k="${k}" value="${esc(d[k])}" ${ex}></div>`;
-  $('#view').innerHTML = topo(r ? d.setor + ' · ' + d.funcao : 'Novo setor / função') + `<div id="cfF"><datalist id="lS">${op(fs.map(x => x.setor).concat(camposPgr(tid).map(x => x.dados.setor)))}</datalist><datalist id="lF">${op(fs.map(x => x.funcao))}</datalist><datalist id="lR">${op(RISCOS_PGR)}</datalist>
-   <div class="sec"><h2>${esc(nomeEmp(empresa(t.empresa)))}</h2><div class="in">${cp('setor', 'Setor *', 'c6', 'list="lS" autocomplete="off"')}${cp('funcao', 'Função *', 'c6', 'list="lF" autocomplete="off"')}${cp('quant', 'Quantidade', 'c6', 'inputmode="numeric"')}${cp('data', 'Data', 'c6', 'type="date"')}
+  $('#view').innerHTML = topo(r ? d.setor + ' · ' + d.funcao : 'Novo setor / função') + `<div id="cfF"><datalist id="lS">${op(fs.map(x => x.setor).concat(camposPgr(tid).map(x => x.dados.setor)))}</datalist><datalist id="lF">${op(fs.map(x => x.funcao))}</datalist>
+   <div class="sec"><h2>${esc(nomeEmp(empresa(t.empresa)))}</h2><div class="in">${cp('setor', 'Setor *', 'c6', 'list="lS" autocomplete="off"')}${cp('funcao', 'Função *', 'c6', 'list="lF" autocomplete="off"')}${cp('quant', 'Quantidade', 'c4', 'inputmode="numeric"')}${cp('data', 'Data', 'c4', 'type="date"')}${cp('resp', 'Acompanhado por', 'c4', 'placeholder="Opcional"')}
     <div class="f c12"><label for="f_caract">Caracterização física das instalações</label><textarea id="f_caract" data-k="caract" rows="3" placeholder="Piso, paredes, cobertura, ventilação, iluminação, pé-direito…">${esc(d.caract)}</textarea></div></div></div>
-   <div class="grp">Riscos</div><div id="cR"></div>${pode ? '<button type="button" id="cA">+ Adicionar risco</button>' : ''}
-   <div class="sec" style="margin-top:24px"><h2>Responsável pela área</h2><div class="in">${cp('resp', 'Nome', 'c12')}<div class="f c12"><label>Assinatura</label><canvas class="sig" id="cS" style="height:150px"></canvas>${pode ? '<div><button type="button" class="sm" id="cL">Limpar assinatura</button></div>' : ''}</div></div></div>
-   <div class="formbar">${r && pode ? '<button class="dan" id="cD">Excluir</button>' : ''}<div style="flex:1"></div><button id="cV">Voltar</button>${pode ? '<button class="pri" id="cO">Salvar</button>' : ''}</div></div>`;
-  const pinta = () => { $('#cR').innerHTML = d.riscos.map((x, i) => `<div class="qcard"><div class="ocab"><b>Risco ${i + 1}</b>${pode ? `<button type="button" class="sm dan" data-rr="${i}">Remover</button>` : ''}</div><div class="ocor"><div class="in">
-      <div class="f c6"><label>Risco *</label><input data-r="${i}.risco" list="lR" autocomplete="off" value="${esc(x.risco)}"></div><div class="f c6"><label>Fonte geradora</label><input data-r="${i}.fonte" value="${esc(x.fonte)}"></div>
-      <div class="f c12"><label>Medidas existentes</label><div class="opts">${MED_PGR.map(([k, l]) => `<label><input type="checkbox" data-m="${i}.${k}" ${x.med[k] ? 'checked' : ''}>${l === 'Trei.' ? 'Treinamento' : l}</label>`).join('')}</div></div>
+   <p class="hint">Marque os agentes presentes nesta função. Cada agente marcado abre as perguntas. Se não houver nenhum na categoria, marque "Nenhum identificado".</p><div id="cR"></div>
+   <div class="formbar">${r && pode ? '<button class="dan" id="cD">Excluir</button>' : ''}<div style="flex:1"></div><button id="cV">Voltar</button>${r ? '<button id="cP">Gerar PDF</button>' : ''}${pode ? '<button class="pri" id="cO">Salvar</button>' : ''}</div></div>`;
+  const cartao = x => { const i = d.riscos.indexOf(x), im = x._src || src[x.foto]; return `<div class="qcard agc" data-ag="${i}"><div class="ocab"><b>${esc(x.risco)}</b>${pode ? `<button type="button" class="sm dan" data-rr="${i}">Remover</button>` : ''}</div><div class="ocor">
+     <div class="ofoto">${im || x.foto ? `${im ? `<img src="${im}" alt="Foto: ${esc(x.risco)}">` : '<span class="hint">Foto indisponível sem internet</span>'}${pode ? `<button type="button" class="sm dan" data-rf="${i}">Remover foto</button>` : ''}` : pode ? `<label class="btn"><em class="i i-camera"></em> Tirar foto<input type="file" accept="image/*" capture="environment" data-ft="${i}" hidden></label><label class="btn"><em class="i i-imagem"></em> Galeria<input type="file" accept="image/*" data-ft="${i}" hidden></label><span class="hint">Opcional · 1 foto</span>` : '<span class="hint">Sem foto</span>'}</div>
+     <div class="in"><div class="f c12"><label>Fonte geradora</label><input data-r="${i}.fonte" value="${esc(x.fonte)}"></div>
+      <div class="f c12"><label>Medidas de controle existentes</label><div class="opts">${MED_PGR.map(([k, l]) => `<label><input type="checkbox" data-m="${i}.${k}" ${x.med[k] ? 'checked' : ''}>${l === 'Trei.' ? 'Treinamento' : l}</label>`).join('')}</div></div>
       <div class="f c12"><label>Outras medidas</label><input data-r="${i}.outros" value="${esc(x.outros)}"></div>
-      <div class="f c8"><label>Exposição</label><select data-r="${i}.expo"><option value="">Escolha</option>${EXPO_PGR.map(([v, l]) => `<option value="${v}" ${x.expo === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-      <div class="f c4"><label>Precisa de medição?</label><select data-r="${i}.medir"><option value="">Escolha</option>${['Sim', 'Não'].map(v => `<option ${x.medir === v ? 'selected' : ''}>${v}</option>`).join('')}</select></div></div></div></div>`).join('');
-    $$('[data-r]').forEach(el => el.oninput = el.onchange = () => { const [i, k] = el.dataset.r.split('.'); d.riscos[+i][k] = el.value; SUJO = true; }); $$('[data-m]').forEach(el => el.onchange = () => { const [i, k] = el.dataset.m.split('.'); d.riscos[+i].med[k] = el.checked; SUJO = true; });
-    $$('[data-rr]').forEach(b => b.onclick = () => { d.riscos.splice(+b.dataset.rr, 1); SUJO = true; pinta(); }); if (!pode) $$('#cfF input,#cfF select,#cfF textarea').forEach(x => x.disabled = true); };
-  pinta(); if ($('#cA')) $('#cA').onclick = () => { d.riscos.push(risco()); SUJO = true; pinta(); $$('#cR .qcard').pop().scrollIntoView({ behavior: 'smooth' }); };
-  $$('#cfF [data-k]').forEach(el => el.oninput = () => { d[el.dataset.k] = el.value; SUJO = true; });
-  const cv = $('#cS'), b0 = cv.getBoundingClientRect(); cv.width = b0.width * 2; cv.height = b0.height * 2; const g = cv.getContext('2d'); g.scale(2, 2); g.lineWidth = 2; g.lineCap = 'round'; g.strokeStyle = '#0b2a4a';
-  if (assSrc) { const im = new Image(); im.onload = () => { const k = Math.min(b0.width / im.width, b0.height / im.height); g.drawImage(im, 0, 0, im.width * k, im.height * k); }; im.src = assSrc; }
-  if (pode) { let on = false; const pt = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
-    cv.onpointerdown = e => { on = true; cv.setPointerCapture(e.pointerId); g.beginPath(); g.moveTo(...pt(e)); }; cv.onpointermove = e => { if (on) { g.lineTo(...pt(e)); g.stroke(); } }; cv.onpointerup = cv.onpointercancel = () => { if (on) { on = false; assNova = cv.toDataURL('image/png'); SUJO = true; } };
-    $('#cL').onclick = () => { g.clearRect(0, 0, b0.width, b0.height); assNova = ''; d.ass = ''; SUJO = true; }; }
+      <div class="f c12"><label>Tempo de exposição</label><div class="opts">${EXPO_PGR.map(([v, l, q]) => `<label><input type="radio" name="ex${i}" data-r="${i}.expo" value="${v}" ${x.expo === v ? 'checked' : ''}>${l}: ${q}</label>`).join('')}</div></div>
+      <div class="f c12"><label>Precisa de medição?</label><div class="opts">${['Sim', 'Não'].map(v => `<label><input type="radio" name="md${i}" data-r="${i}.medir" value="${v}" ${x.medir === v ? 'checked' : ''}>${v}</label>`).join('')}</div></div></div></div></div>`; };
+  const pinta = () => { const y = window.scrollY, gs = d.riscos.some(x => x.tipo === 'outro') ? AG_PGR.concat([['outro', 'Outros', 'Outros agentes', []]]) : AG_PGR;
+    $('#cR').innerHTML = gs.map(([k, , tit, lista]) => { const meus = d.riscos.filter(x => x.tipo === k), extra = meus.filter(x => !lista.includes(x.risco)).map(x => x.risco);
+      return `<div class="sec agt" data-tp="${k}"><h2>${tit}</h2><div class="agi"><div class="opts">${lista.concat(extra).map(n => `<label><input type="checkbox" data-a="${k}" value="${esc(n)}" ${meus.some(x => x.risco === n) ? 'checked' : ''}>${esc(n)}</label>`).join('')}${k === 'outro' ? '' : `<label class="nen"><input type="checkbox" data-n="${k}" ${d.nao[k] ? 'checked' : ''}>Nenhum identificado</label>`}</div>
+       ${pode && k !== 'outro' ? `<div class="agn"><input data-o="${k}" placeholder="Outro agente" aria-label="Outro agente: ${tit}" maxlength="80"><button type="button" class="sm" data-ob="${k}">Adicionar</button></div>` : ''}${meus.map(cartao).join('')}</div></div>`; }).join('');
+    const novo = (k, n) => { d.riscos.push({ tipo: k, risco: n, fonte: '', med: {}, outros: '', expo: '', medir: '', foto: '' }); d.nao[k] = false; SUJO = true; };
+    const tira = async x => { if ((x.fonte || x.outros || x.expo || x.medir || x.foto || x._src || Object.values(x.med).some(Boolean)) && !(await confirma(`Remover "${x.risco}" e o que foi respondido?`, 'Remover'))) return pinta(); d.riscos.splice(d.riscos.indexOf(x), 1); SUJO = true; pinta(); };
+    $$('#cR [data-a]').forEach(el => el.onchange = () => { if (el.checked) { novo(el.dataset.a, el.value); pinta(); } else tira(d.riscos.find(x => x.tipo === el.dataset.a && x.risco === el.value)); });
+    $$('#cR [data-n]').forEach(el => el.onchange = () => { const k = el.dataset.n; if (el.checked && d.riscos.some(x => x.tipo === k)) { el.checked = false; return toast('Há agente marcado nesta categoria. Desmarque primeiro.'); } d.nao[k] = el.checked; SUJO = true; });
+    const outro = k => { const n = $(`#cR [data-o="${k}"]`).value.trim(); if (!n) return toast('Escreva o nome do agente.'); if (d.riscos.some(x => x.tipo === k && x.risco.toLowerCase() === n.toLowerCase())) return toast('Este agente já está marcado.'); novo(k, n); pinta(); };
+    $$('#cR [data-ob]').forEach(b => b.onclick = () => outro(b.dataset.ob)); $$('#cR [data-o]').forEach(el => el.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); outro(el.dataset.o); } });
+    $$('#cR [data-r]').forEach(el => el.oninput = el.onchange = () => { const [i, k] = el.dataset.r.split('.'); d.riscos[+i][k] = el.value; SUJO = true; }); $$('#cR [data-m]').forEach(el => el.onchange = () => { const [i, k] = el.dataset.m.split('.'); d.riscos[+i].med[k] = el.checked; SUJO = true; });
+    $$('#cR [data-rr]').forEach(b => b.onclick = () => tira(d.riscos[+b.dataset.rr]));
+    $$('#cR [data-ft]').forEach(el => el.onchange = async () => { const f = el.files[0], x = d.riscos[+el.dataset.ft]; el.value = ''; if (!f) return; busy(true, 'Preparando foto…'); try { x._src = 'data:image/jpeg;base64,' + await prepararFoto(f); x.foto = ''; SUJO = true; pinta(); } catch (e) { toast(e.message, 5000); } finally { busy(false); } });
+    $$('#cR [data-rf]').forEach(b => b.onclick = () => { const x = d.riscos[+b.dataset.rf]; x.foto = ''; delete x._src; SUJO = true; pinta(); });
+    if (!pode) $$('#cfF input,#cfF select,#cfF textarea').forEach(x => x.disabled = true); window.scrollTo(0, y); };
+  pinta(); $$('#cfF [data-k]').forEach(el => el.oninput = () => { d[el.dataset.k] = el.value; SUJO = true; });
   const volta = () => campoLista(tid); ligaVolta(volta); $('#cV').onclick = () => sairTela(volta);
+  if ($('#cP')) $('#cP').onclick = () => { if (SUJO) return toast('Salve a ficha antes de gerar o PDF.'); pdfCampo(t, [r]); };
   if ($('#cD')) $('#cD').onclick = async () => { if (!(await confirma('Excluir esta ficha?', 'Excluir'))) return; await excluirRegistro(r); SUJO = false; volta(); };
   if ($('#cO')) $('#cO').onclick = async () => {
-    if (!d.setor.trim() || !d.funcao.trim()) return toast('Informe o setor e a função.'); d.riscos = d.riscos.filter(x => x.risco.trim() || x.fonte.trim() || x.outros.trim());
-    const s = d.riscos.findIndex(x => !x.risco.trim()); if (s >= 0) { pinta(); return toast(`Informe o risco ${s + 1}.`); }
-    const nid = r ? r.id : uid(); if (assNova) d.ass = await guardarMidia(assNova.split(',')[1], 'image/png', nid);
-    await salvarRegistro('pgrcampo', nid, d.data || hoje(), d, t.empresa); SUJO = false; toast(navigator.onLine ? 'Ficha salva' : 'Salva no aparelho. Será enviada quando houver internet.', 4000); volta();
+    if (!d.setor.trim() || !d.funcao.trim()) return toast('Informe o setor e a função.');
+    const nid = r ? r.id : uid(); $('#cO').disabled = true;
+    for (const x of d.riscos) if (x._src) { x.foto = await guardarMidia(x._src.split(',')[1], 'image/jpeg', nid); delete x._src; }
+    await salvarRegistro('pgrcampo', nid, d.data || hoje(), d, t.empresa); SUJO = false; const n = faltaCampo(d);
+    toast((navigator.onLine ? 'Ficha salva' : 'Salva no aparelho. Será enviada quando houver internet') + (n.length ? `. Falta responder: ${n.slice(0, 3).join(', ')}${n.length > 3 ? '…' : ''}` : ''), 5000); volta();
   };
   window.scrollTo(0, 0);
 }
-/* tabela no formato do modelo da Romseg (PDF e cópia para o Word) */
-function tabCampo(d) {
-  const td = 'border:1px solid #333;padding:4px 6px', th = td + ';background:#d9d9d9;text-align:center;font-size:8pt', x = v => `<td style="${td};text-align:center">${v ? 'X' : ''}</td>`;
-  return `<table style="border-collapse:collapse;width:100%;font-size:9pt"><tbody><tr><td colspan="2" style="${td}"><b>SETOR:</b> ${esc(d.setor)}</td><td colspan="7" style="${td}"><b>FUNÇÃO:</b> ${esc(d.funcao)}</td><td colspan="2" style="${td}"><b>QUANT.:</b> ${esc(d.quant)}</td></tr>
-   <tr><td colspan="11" style="${td}"><b>CARACTERIZAÇÃO FÍSICA DAS INSTALAÇÕES:</b> ${esc(d.caract).replace(/\n/g, '<br>')}</td></tr>
-   <tr><td rowspan="2" style="${th}"><b>RISCOS</b></td><td rowspan="2" style="${th}"><b>FONTE GERADORA</b></td><td colspan="7" style="${th}"><b>MEDIDAS EXISTENTES</b></td><td rowspan="2" style="${th}"><b>EXPOSIÇÃO</b></td><td rowspan="2" style="${th}"><b>MEDIÇÃO?</b></td></tr>
+/* tabela no formato do modelo da Romseg (PDF e cópia para o Word); "nf" traz o número da foto de cada agente */
+function tabCampo(d, nf) {
+  const td = 'border:1px solid #333;padding:4px 6px', th = td + ';background:#d9d9d9;text-align:center;font-size:8pt', x = v => `<td style="${td};text-align:center">${v ? 'X' : ''}</td>`, n = nf ? 13 : 12, nao = AG_PGR.filter(t => (d.nao || {})[t[0]]).map(t => t[1].toLowerCase());
+  return `<table style="border-collapse:collapse;width:100%;font-size:9pt"><tbody><tr><td colspan="3" style="${td}"><b>SETOR:</b> ${esc(d.setor)}</td><td colspan="6" style="${td}"><b>FUNÇÃO:</b> ${esc(d.funcao)}</td><td colspan="${n - 9}" style="${td}"><b>QUANT.:</b> ${esc(d.quant)}</td></tr>
+   <tr><td colspan="${n}" style="${td}"><b>CARACTERIZAÇÃO FÍSICA DAS INSTALAÇÕES:</b> ${esc(d.caract).replace(/\n/g, '<br>')}</td></tr>
+   <tr><td rowspan="2" style="${th}"><b>TIPO</b></td><td rowspan="2" style="${th}"><b>AGENTE</b></td><td rowspan="2" style="${th}"><b>FONTE GERADORA</b></td><td colspan="7" style="${th}"><b>MEDIDAS DE CONTROLE EXISTENTES</b></td><td rowspan="2" style="${th}"><b>EXPOSIÇÃO</b></td><td rowspan="2" style="${th}"><b>MEDIÇÃO?</b></td>${nf ? `<td rowspan="2" style="${th}"><b>FOTO</b></td>` : ''}</tr>
    <tr>${MED_PGR.map(m => `<td style="${th}">${m[1]}</td>`).join('')}<td style="${th}">Outros</td></tr>
-   ${d.riscos.map(r => `<tr><td style="${td}">${esc(r.risco)}</td><td style="${td}">${esc(r.fonte)}</td>${MED_PGR.map(m => x(r.med[m[0]])).join('')}<td style="${td}">${esc(r.outros)}</td><td style="${td}">${esc(r.expo)}</td><td style="${td};text-align:center">${esc(r.medir)}</td></tr>`).join('') || `<tr><td colspan="11" style="${td}">Nenhum risco registrado.</td></tr>`}</tbody></table>`;
+   ${ordAg(d).map(r => `<tr><td style="${td}">${esc(nomeTipoAg(r.tipo))}</td><td style="${td}">${esc(r.risco)}</td><td style="${td}">${esc(r.fonte)}</td>${MED_PGR.map(m => x(r.med[m[0]])).join('')}<td style="${td}">${esc(r.outros)}</td><td style="${td}">${esc(r.expo)}</td><td style="${td};text-align:center">${esc(r.medir)}</td>${nf ? `<td style="${td};text-align:center">${nf.get(r) || ''}</td>` : ''}</tr>`).join('') || `<tr><td colspan="${n}" style="${td}">Nenhum agente registrado.</td></tr>`}
+   ${nao.length ? `<tr><td colspan="${n}" style="${td}"><b>Nenhum agente identificado nas categorias:</b> ${nao.join(', ')}</td></tr>` : ''}</tbody></table>`;
 }
 async function pdfCampo(t, l) {
-  const e = empresa(t.empresa) || {}; busy(true, 'Preparando…'); let m = {}; try { m = await obterMidias(l.map(x => x.dados.ass).filter(Boolean)); } finally { busy(false); }
-  await pdfHtml(`<div class="cdoc">${CSS_DOC}${l.map((x, i) => `<div class="${i ? 'quebra' : ''}"><div class="ch"><img src="img/logo.png"><div><b style="font-size:12pt;text-align:center">FORMULÁRIO DE CAMPO PARA ELABORAÇÃO DO PROGRAMA DE GERENCIAMENTO DE RISCOS - PGR</b></div><span>${fmtD(x.dados.data)}</span></div>
-    <table><tbody><tr><td style="width:26%"><b>EMPRESA</b></td><td>${esc(e.razao || nomeEmp(e))}</td></tr><tr><td><b>CNPJ</b></td><td>${esc(e.cnpj)}</td></tr><tr><td><b>ASSINATURA DO RESPONSÁVEL PELA ÁREA</b></td><td>${m[x.dados.ass] ? `<img src="${m[x.dados.ass]}" style="height:52px;vertical-align:middle"> ` : ''}${esc(x.dados.resp)}</td></tr></tbody></table>
-    <p style="font-size:8.5pt">Obs.: Visita em campo na avaliação qualitativa dos riscos ocupacionais e participação dos colaboradores quanto à percepção de riscos ocupacionais existentes.</p>${tabCampo(x.dados)}
-    <p style="font-size:8pt;margin-top:8px"><b>Legenda – Exposição:</b> Eventual: até 30 min · Intermitente: até 400 min · Permanente/contínua: acima de 400 min</p></div>`).join('')}</div>`, 'Formulario_de_campo_PGR_' + nomeEmp(e).replace(/[^\wÀ-ú]+/g, '_').slice(0, 30) + '.pdf', true);
+  const e = empresa(t.empresa) || {}; busy(true, 'Preparando…'); let m = {}; try { m = await obterMidias(l.flatMap(x => x.dados.riscos.map(y => y.foto)).filter(Boolean)); } finally { busy(false); }
+  const semFoto = l.some(x => x.dados.riscos.some(y => y.foto && !m[y.foto])); if (semFoto && !(await confirma('Algumas fotos só estão disponíveis com internet. Gerar o PDF sem elas?', 'Gerar'))) return;
+  await pdfHtml(`<div class="cdoc">${CSS_DOC}<style>.agf{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}.agf>div{width:31.8%;font-size:8.5pt}.agf img{width:100%;height:190px;object-fit:contain;background:#f3f6f5;display:block;margin-bottom:3px}</style>${l.map((x, i) => { const fo = ordAg(x.dados).filter(y => m[y.foto]), nf = new Map(fo.map((y, j) => [y, j + 1])), lin = []; for (let j = 0; j < fo.length; j += 3) lin.push(fo.slice(j, j + 3));
+    return `<div class="${i ? 'quebra' : ''}"><div class="ch"><img src="img/logo.png"><div><b style="font-size:12pt;text-align:center">FORMULÁRIO DE CAMPO PARA ELABORAÇÃO DO PROGRAMA DE GERENCIAMENTO DE RISCOS - PGR</b></div><span>${fmtD(x.dados.data)}</span></div>
+    <table><tbody><tr><td style="width:26%"><b>EMPRESA</b></td><td>${esc(e.razao || nomeEmp(e))}</td></tr><tr><td><b>CNPJ</b></td><td>${esc(e.cnpj)}</td></tr><tr><td><b>TÉCNICO RESPONSÁVEL</b></td><td>${esc(nomeUsr(x.criadoPorId || S.user.id))}</td></tr>${x.dados.resp ? `<tr><td><b>ACOMPANHADO POR</b></td><td>${esc(x.dados.resp)}</td></tr>` : ''}</tbody></table>
+    <p style="font-size:8.5pt">Obs.: Visita em campo na avaliação qualitativa dos riscos ocupacionais e participação dos colaboradores quanto à percepção de riscos ocupacionais existentes.</p>${tabCampo(x.dados, nf)}
+    <p style="font-size:8pt;margin-top:8px"><b>Legenda – Exposição:</b> Eventual: até 30 min · Intermitente: até 400 min · Permanente/contínua: acima de 400 min</p>
+    ${lin.map(g => `<div class="agf pq">${g.map(y => `<div><img src="${m[y.foto]}"><b>Foto ${nf.get(y)}</b> – ${esc(y.risco)}${y.fonte ? ' (' + esc(y.fonte) + ')' : ''}</div>`).join('')}</div>`).join('')}</div>`; }).join('')}</div>`, 'Formulario_de_campo_PGR_' + nomeEmp(e).replace(/[^\wÀ-ú]+/g, '_').slice(0, 30) + '.pdf', true);
 }
 
 /* ===================== SOLICITAÇÕES PARA O CRONOGRAMA =====================
@@ -2913,7 +2954,7 @@ function solForm(r, emp, tipoIni) {
    parte a técnica registra ao confirmar a visita ou na tela da empresa. Vale para administrador e técnicos. */
 const DIAS_PARADA = 15;   // sem prazo, fica em destaque depois de tantos dias parada
 const podePend = () => isAdm() || (S.user || {}).perfil === 'Técnico';
-const opRespPend = sel => S.usuarios.filter(u => u.ativo === 'Sim' && (u.perfil === 'Técnico' || u.perfil === 'Administrador')).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map(u => `<option value="${esc(u.id)}" ${u.id === (sel || S.user.id) ? 'selected' : ''}>${esc(u.nome)}</option>`).join('');
+const opRespPend = (sel, sec) => S.usuarios.filter(u => u.ativo === 'Sim' && (u.perfil === 'Técnico' || (sec && u.perfil === 'Secretária') || u.perfil === 'Administrador')).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map(u => `<option value="${esc(u.id)}" ${u.id === (sel || S.user.id) ? 'selected' : ''}>${esc(u.nome)}</option>`).join('');
 const diaLocal = iso => { if (!iso) return hoje(); const x = new Date(iso); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 10); };
 const ordPend = (a, b) => (b.dest - a.dest) || (b.atrasada - a.atrasada) || b.dias - a.dias;
 const haDias = n => n <= 0 ? 'hoje' : n === 1 ? 'há 1 dia' : `há ${n} dias`;
@@ -2958,11 +2999,11 @@ function ligaPend(volta) {
 }
 function pendForm(r, volta, pre) {
   const d = r ? r.dados : Object.assign({ texto: '', resp: S.user.id, prazo: '', status: 'Aberta' }, pre || {});
-  const dono = perm().pend && (!r || isAdm() || r.criadoPorId === S.user.id || d.resp === S.user.id), dis = dono ? '' : 'disabled';
-  dialogo(`<h3 style="margin-top:0">${r ? 'Pendência' : 'Registrar pendência'}</h3><p class="hint">${esc(nomeEmp(empresa(r ? r.empresa : S.empresaId)))}${r ? ` · aberta por ${esc(nomeUsr(r.criadoPorId))} em ${fmtD(d.aberta)}` : ''}</p>
-   <div class="in2"><div class="f"><label>O que falta fazer? *</label><textarea id="pT" ${dis}>${esc(d.texto)}</textarea></div><div class="f"><label>Responsável na Romseg</label><select id="pR" ${dis}>${opRespPend(d.resp)}</select></div><div class="f"><label>Está com alguém de fora? (opcional)</label><input id="pEx" value="${esc(d.externo)}" placeholder="Ex.: Maria, do RH do cliente" ${dis}></div><div class="f"><label>Prazo (opcional)</label><input type="date" id="pZ" value="${esc(d.prazo)}" ${dis}></div></div>
+  const pp = perm().pend || (perm().tar && d.tarefa), dono = pp && (!r || isAdm() || r.criadoPorId === S.user.id || d.resp === S.user.id), dis = dono ? '' : 'disabled';
+  dialogo(`<h3 style="margin-top:0">${r ? 'Pendência' : d.tarefa ? 'Direcionar tarefa' : 'Registrar pendência'}</h3><p class="hint">${esc(nomeEmp(empresa(r ? r.empresa : S.empresaId)))}${r ? ` · aberta por ${esc(nomeUsr(r.criadoPorId))} em ${fmtD(d.aberta)}` : ''}</p>
+   <div class="in2"><div class="f"><label>O que falta fazer? *</label><textarea id="pT" ${dis}>${esc(d.texto)}</textarea></div><div class="f"><label>Responsável na Romseg</label><select id="pR" ${dis}>${opRespPend(d.resp, !!d.tarefa)}</select></div><div class="f"><label>Está com alguém de fora? (opcional)</label><input id="pEx" value="${esc(d.externo)}" placeholder="Ex.: Maria, do RH do cliente" ${dis}></div><div class="f"><label>Prazo (opcional)</label><input type="date" id="pZ" value="${esc(d.prazo)}" ${dis}></div></div>
    ${d.status === 'Concluída' ? `<p><span class="tag s-ok">Concluída</span> por ${esc(d.concluidaPor || '—')} em ${fmtD(d.concluidaEm)}${d.solucao ? '<br>' + esc(d.solucao) : ''}</p>` : ''}
-   <div class="dlgbar">${r && perm().excluir ? '<button class="dan" id="pX">Excluir</button><div style="flex:1"></div>' : ''}<button id="pF">Fechar</button>${dono && r && d.status === 'Concluída' ? '<button id="pA">Reabrir</button>' : ''}${dono && d.status !== 'Concluída' ? `<button ${r ? '' : 'class="pri"'} id="pS">Salvar</button>` : ''}${r && perm().pend && d.status !== 'Concluída' ? '<button class="pri" id="pC">Concluir</button>' : ''}</div>`, fim => {
+   <div class="dlgbar">${r && perm().excluir ? '<button class="dan" id="pX">Excluir</button><div style="flex:1"></div>' : ''}<button id="pF">Fechar</button>${dono && r && d.status === 'Concluída' ? '<button id="pA">Reabrir</button>' : ''}${dono && d.status !== 'Concluída' ? `<button ${r ? '' : 'class="pri"'} id="pS">Salvar</button>` : ''}${r && pp && d.status !== 'Concluída' ? '<button class="pri" id="pC">Concluir</button>' : ''}</div>`, fim => {
     const grava = async x => { await salvarRegistro('pendencia', r && r.id, x.prazo, x, S.empresaId); fim(); toast(navigator.onLine ? 'Pendência salva' : 'Salva no aparelho. Será enviada quando houver internet.'); volta(); };
     $('#pF').onclick = () => fim();
     if ($('#pS')) $('#pS').onclick = () => { const t = $('#pT').value.trim(); if (!t) return toast('Escreva o que falta fazer.'); grava(Object.assign({ aberta: hoje() }, d, { texto: t, resp: $('#pR').value, externo: $('#pEx').value.trim(), prazo: $('#pZ').value })); };
@@ -3788,7 +3829,7 @@ function mural() {
   const nomes = ids => { const u = [...new Set(ids)].map(id => nomeEmp(empresa(id))); return esc(u.slice(0, 3).join(', ')) + (u.length > 3 ? ` e mais ${u.length - 3}` : ''); };
   const its = perm().interno ? itensInternos().filter(x => x.st === 'vencido' || x.st === 'avencer') : [], intU = its.filter(x => x.dias <= URG), intP = its.filter(x => x.dias > URG);
   const linhaInt = x => `<tr class="cl" data-int="${esc(x.r.id)}"><td><b>${esc(x.d.nome)}</b><br><span class="hint">${esc(INT_TIPOS[x.d.tipo].um)}${x.d.detalhe ? ' · ' + esc(x.d.detalhe) : ''}</span></td><td style="white-space:nowrap">${fmtD(x.d.vencimento)}</td><td>${tagVal(x)}</td></tr>`;
-  const tarM = perm().tar ? tarefas().filter(r => r.dados.status === 'Em andamento' && (isAdm() || r.dados.tecnico === S.user.id)).map(avisoTar).filter(Boolean) : [];
+  const tarM = perm().tar ? tarefas().flatMap(avisosTar) : [];
   // solicitações: o administrador vê as que faltam alocar; os outros acompanham as próprias (pendentes e respondidas nos últimos 7 dias)
   const solP = isAdm() ? solAbertas() : [], solM = perm().sol && !isAdm() ? solTodas().filter(r => r.criadoPorId === S.user.id && (stSol(r) === 'Pendente' || (r.dados.status !== 'Cancelada' && diaLocal(r.dados.decididoEm) >= addDias(h, -7)))) : [];
   const linhaSol = r => `<tr class="cl" data-sol="${esc(r.id)}"><td><b>${esc(nomeEmp(empresa(r.empresa)))}</b><br><span class="hint">${esc(txtSol(r))}${isAdm() ? ' · ' + esc(nomeUsr(r.criadoPorId)) : ''}</span></td><td>${isAdm() ? `<span class="tag ${r.dados.data < h ? 's-nc' : 's-ab'}">${fmtD(r.dados.data).slice(0, 5)} às ${esc(r.dados.hora)}</span>` : tagSol(r)}</td></tr>`;
@@ -3802,7 +3843,7 @@ function mural() {
     intU.length ? at(intU.some(x => x.dias < 0) ? 's-nc' : 's-ab', pl(intU.length, 'item', 'itens'), 'Controle interno Romseg', intU.filter(x => x.dias < 0).length ? pl(intU.filter(x => x.dias < 0).length, 'vencido', 'vencidos') : `vence em até ${URG} dias`, tab(intU.map(linhaInt).join(''))) : '',
     blocoTec || blocoGestao ? at('s-na', pl((veGestao() ? semConf : minhasConf).length, 'visita', 'visitas'), 'Visitas sem confirmação', `a mais antiga é de ${fmtD((veGestao() ? semConf : minhasConf)[0].dados.data)}`, blocoTec || blocoGestao) : '',
     solP.length ? at(solP.some(r => r.dados.data < h) ? 's-nc' : 's-ab', pl(solP.length, 'pedido', 'pedidos'), 'Solicitações para alocar', nomes(solP.map(r => r.empresa)), tab(solP.map(linhaSol).join(''))) : '',
-    tarM.length ? at(tarM.some(x => x.cor === 's-nc') ? 's-nc' : 's-ab', pl(tarM.length, 'tarefa', 'tarefas'), 'Tarefas com prazo ou aprovação', nomes(tarM.map(x => x.r.empresa)), tab(tarM.map(x => `<tr class="cl" data-tar="${esc(x.r.id)}"><td><b>${esc(nomeEmp(empresa(x.r.empresa)))}</b><br><span class="hint">${esc(MODELOS_TAR[x.r.dados.tipo].nome)} · ${esc(x.nome)}${isAdm() ? ' · ' + esc(nomeUsr(x.r.dados.tecnico)) : ''}</span></td><td><span class="tag ${x.cor}">${esc(x.txt)}</span></td></tr>`).join(''))) : '',
+    tarM.length ? at(tarM.some(x => x.cor === 's-nc') ? 's-nc' : 's-ab', pl(tarM.length, 'aviso', 'avisos'), 'Tarefas: prazos e avisos', nomes(tarM.map(x => x.r.empresa)), tab(tarM.map(x => `<tr class="cl" data-tar="${esc(x.r.id)}" data-tk="${esc(x.k)}"><td><b>${esc(nomeEmp(empresa(x.r.empresa)))}</b><br><span class="hint">${esc(MODELOS_TAR[x.r.dados.tipo].nome)} · ${esc(x.nome)}${isAdm() ? ' · ' + esc(nomeUsr(x.r.dados.tecnico)) : ''}</span></td><td><span class="tag ${x.cor}">${esc(x.txt)}</span></td></tr>`).join(''))) : '',
     pds.length ? at(pds.some(x => x.dest) ? 's-nc' : 's-ab', pl(pds.length, 'pendência', 'pendências'), isAdm() ? 'Pendências nos clientes' : 'Suas pendências nos clientes', pds.some(x => x.dest) ? pl(pds.filter(x => x.dest).length, 'em destaque', 'em destaque') : nomes(pds.map(x => x.emp)), tab(pds.map(x => `<tr class="cl" data-abre="${esc(x.emp)}"><td><b>${esc(nomeEmp(empresa(x.emp)))}</b><br><span class="hint">${esc(x.txt)}${isAdm() ? ' · ' + esc(x.quem) : ''}</span></td><td>${tagPend(x)}</td></tr>`).join(''))) : '',
     cAtr.length ? at('s-nc', pl(cAtr.length, 'aviso', 'avisos'), 'CIPA com pendência em atraso', nomes(cAtr.map(x => x.emp)), tab(cAtr.map(linhaCipa).join(''))) : '',
     nAtr ? at('s-nc', pl(nAtr, 'ação', 'ações'), 'Plano de ação atrasado', nomes(Object.keys(atrEmp)), tab(Object.keys(atrEmp).sort((a, b) => atrEmp[b] - atrEmp[a]).map(id => `<tr class="cl" data-emp="${esc(id)}" data-go="plano"><td>${esc(nomeEmp(empresa(id)))}</td><td><span class="tag s-nc">${atrEmp[id]} atrasada(s)</span></td></tr>`).join(''))) : ''
@@ -3830,7 +3871,7 @@ function mural() {
    ${solM.length ? `<div class="sec"><h2>Suas solicitações</h2>${tab(solM.map(linhaSol).join(''))}</div>` : ''}
    ${intP.length ? `<div class="sec"><h2>Controle interno Romseg · vence em até ${DIAS_AVISO} dias</h2>${tab(intP.map(linhaInt).join(''))}</div>` : ''}
    ${cProx.length ? `<div class="sec"><h2>CIPA · próximos prazos</h2>${tab(cProx.map(linhaCipa).join(''))}</div>` : ''}`;
-  $$('#view [data-tar]').forEach(t => t.onclick = () => tarVer(t.dataset.tar));
+  $$('#view [data-tar]').forEach(t => t.onclick = () => { TABERTA = { id: t.dataset.tar, k: t.dataset.tk }; tarVer(t.dataset.tar); });
   $$('#view [data-sol]').forEach(t => t.onclick = () => solDet(S.registros.find(r => r.id === t.dataset.sol)));
   $$('#view [data-int]').forEach(t => t.onclick = () => internoForm(t.dataset.int, null, mural));
   $('#mEmp').onclick = telaEmpresas; if ($('#mCro')) $('#mCro').onclick = e => { e.preventDefault(); CW = segunda(hoje()); cronograma(); };
