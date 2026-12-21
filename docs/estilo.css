@@ -451,4 +451,4 @@ table.ctl .tag{white-space:normal}table.ctl td.tot{border-left:1px solid var(--b
 .fcli .cont{font-size:12.5px;color:var(--mut);text-align:right}.fcli .falta{border-color:var(--red)}
 @media (max-width:720px){.tcol{grid-template-columns:1fr}.fcli .formbar{bottom:0;margin:0 -20px -60px}}
 /* check list de agentes */
-.agi{padding:10px 20px 20px}.agn{display:flex;gap:8px;margin-top:10px;max-width:420px}.agn input{flex:1;min-width:0}.agi .agc{margin:16px 0 0;background:#fafcfb}.opts label.nen{border-style:dashed;color:var(--mut)}
+.agi{padding:10px 20px 20px}.agn{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:4px}.agn>input{flex:1 1 200px;min-width:0;max-width:380px}.agi .agc{margin:16px 0 0;background:#fafcfb}.opts label.nen{border-style:dashed;color:var(--mut)}

@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.13.0';
+const VERSAO_APP = '0.13.1';
 const VERSAO_SERVIDOR = 11;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -2790,12 +2790,9 @@ function respCli(id) {
 /* ---------- check list de campo (um registro por setor e função) ---------- */
 const MED_PGR = [['trei', 'Trei.'], ['pop', 'POP'], ['epis', 'EPIs'], ['pca', 'PCA'], ['epc', 'EPC'], ['insp', 'Inspeção / manutenção']];
 const EXPO_PGR = [['Eventual', 'Eventual', 'até 30 min'], ['Intermitente', 'Intermitente', 'até 400 min'], ['Permanente', 'Permanente / contínua', 'acima de 400 min']];
-const AG_PGR = [
-  ['fisico', 'Físico', 'Agentes físicos', ['Ruído', 'Calor', 'Frio', 'Vibração', 'Radiação não ionizante', 'Radiação ionizante', 'Umidade', 'Pressões anormais']],
-  ['quimico', 'Químico', 'Agentes químicos', ['Poeiras', 'Fumos metálicos', 'Névoas', 'Neblinas', 'Gases', 'Vapores', 'Produtos químicos']],
-  ['biologico', 'Biológico', 'Agentes biológicos', ['Vírus', 'Bactérias', 'Fungos', 'Parasitas', 'Protozoários']],
-  ['ergonomico', 'Ergonômico', 'Agentes ergonômicos', ['Postura inadequada', 'Levantamento e transporte de peso', 'Movimentos repetitivos', 'Trabalho em pé prolongado', 'Trabalho sentado prolongado', 'Esforço físico intenso', 'Mobiliário inadequado', 'Iluminação inadequada']],
-  ['psicossocial', 'Psicossocial', 'Agentes psicossociais', ['Excesso de demandas', 'Pressão por prazo ou meta', 'Baixa autonomia', 'Falta de apoio', 'Falta de clareza da função', 'Conflitos no trabalho', 'Assédio', 'Trabalho isolado', 'Trabalho em turnos ou noturno']]];
+const AG_PGR = [   // o técnico escreve os agentes encontrados na visita
+  ['fisico', 'Físico', 'Agentes físicos'], ['quimico', 'Químico', 'Agentes químicos'], ['biologico', 'Biológico', 'Agentes biológicos'],
+  ['ergonomico', 'Ergonômico', 'Agentes ergonômicos'], ['psicossocial', 'Psicossocial', 'Agentes psicossociais'], ['acidente', 'Acidente', 'Agentes de acidente']];
 const nomeTipoAg = t => (AG_PGR.find(x => x[0] === t) || ['', '—'])[1];
 const ordAg = d => AG_PGR.flatMap(t => d.riscos.filter(x => x.tipo === t[0])).concat(d.riscos.filter(x => !AG_PGR.some(t => t[0] === x.tipo)));
 /* o que ainda falta responder na ficha */
@@ -2811,14 +2808,14 @@ function campoLista(id) {
 async function campoForm(tid, id) {
   const r = id ? S.registros.find(x => x.id === id) : null, t = S.registros.find(x => x.id === tid), c = formCli(tid);
   const d = r ? JSON.parse(JSON.stringify(r.dados)) : { tarefa: tid, setor: '', funcao: '', quant: '', data: hoje(), caract: '', riscos: [], nao: {}, resp: '' }, pode = edTar() && t.dados.status === 'Em andamento' && (!r || podeEditar(r));
-  d.nao = d.nao || {}; delete d.ass; d.riscos.forEach(x => { if (!x.tipo) x.tipo = (AG_PGR.find(g => g[3].includes(x.risco)) || ['outro'])[0]; });
+  d.nao = d.nao || {}; delete d.ass; d.riscos.forEach(x => { if (!x.tipo) x.tipo = 'outro'; });
   const src = {}, chs = d.riscos.map(x => x.foto).filter(Boolean); if (chs.length) { busy(true, 'Abrindo…'); try { Object.assign(src, await obterMidias(chs)); } finally { busy(false); } }
   VIEW = null; SUJO = false; const fs = c ? c.funcoes : [], op = l => [...new Set(l.filter(Boolean))].map(x => `<option value="${esc(x)}">`).join('');
   const cp = (k, l, cls, ex = '') => `<div class="f ${cls}"><label for="f_${k}">${l}</label><input id="f_${k}" data-k="${k}" value="${esc(d[k])}" ${ex}></div>`;
   $('#view').innerHTML = topo(r ? d.setor + ' · ' + d.funcao : 'Novo setor / função') + `<div id="cfF"><datalist id="lS">${op(fs.map(x => x.setor).concat(camposPgr(tid).map(x => x.dados.setor)))}</datalist><datalist id="lF">${op(fs.map(x => x.funcao))}</datalist>
    <div class="sec"><h2>${esc(nomeEmp(empresa(t.empresa)))}</h2><div class="in">${cp('setor', 'Setor *', 'c6', 'list="lS" autocomplete="off"')}${cp('funcao', 'Função *', 'c6', 'list="lF" autocomplete="off"')}${cp('quant', 'Quantidade', 'c4', 'inputmode="numeric"')}${cp('data', 'Data', 'c4', 'type="date"')}${cp('resp', 'Acompanhado por', 'c4', 'placeholder="Opcional"')}
     <div class="f c12"><label for="f_caract">Caracterização física das instalações</label><textarea id="f_caract" data-k="caract" rows="3" placeholder="Piso, paredes, cobertura, ventilação, iluminação, pé-direito…">${esc(d.caract)}</textarea></div></div></div>
-   <p class="hint">Marque os agentes presentes nesta função. Cada agente marcado abre as perguntas. Se não houver nenhum na categoria, marque "Nenhum identificado".</p><div id="cR"></div>
+   <p class="hint">Escreva os agentes encontrados nesta função e toque em Adicionar. Cada agente abre as perguntas. Se não houver nenhum na categoria, marque "Nenhum identificado".</p><div id="cR"></div>
    <div class="formbar">${r && pode ? '<button class="dan" id="cD">Excluir</button>' : ''}<div style="flex:1"></div><button id="cV">Voltar</button>${r ? '<button id="cP">Gerar PDF</button>' : ''}${pode ? '<button class="pri" id="cO">Salvar</button>' : ''}</div></div>`;
   const cartao = x => { const i = d.riscos.indexOf(x), im = x._src || src[x.foto]; return `<div class="qcard agc" data-ag="${i}"><div class="ocab"><b>${esc(x.risco)}</b>${pode ? `<button type="button" class="sm dan" data-rr="${i}">Remover</button>` : ''}</div><div class="ocor">
      <div class="ofoto">${im || x.foto ? `${im ? `<img src="${im}" alt="Foto: ${esc(x.risco)}">` : '<span class="hint">Foto indisponível sem internet</span>'}${pode ? `<button type="button" class="sm dan" data-rf="${i}">Remover foto</button>` : ''}` : pode ? `<label class="btn"><em class="i i-camera"></em> Tirar foto<input type="file" accept="image/*" capture="environment" data-ft="${i}" hidden></label><label class="btn"><em class="i i-imagem"></em> Galeria<input type="file" accept="image/*" data-ft="${i}" hidden></label><span class="hint">Opcional · 1 foto</span>` : '<span class="hint">Sem foto</span>'}</div>
@@ -2827,15 +2824,13 @@ async function campoForm(tid, id) {
       <div class="f c12"><label>Outras medidas</label><input data-r="${i}.outros" value="${esc(x.outros)}"></div>
       <div class="f c12"><label>Tempo de exposição</label><div class="opts">${EXPO_PGR.map(([v, l, q]) => `<label><input type="radio" name="ex${i}" data-r="${i}.expo" value="${v}" ${x.expo === v ? 'checked' : ''}>${l}: ${q}</label>`).join('')}</div></div>
       <div class="f c12"><label>Precisa de medição?</label><div class="opts">${['Sim', 'Não'].map(v => `<label><input type="radio" name="md${i}" data-r="${i}.medir" value="${v}" ${x.medir === v ? 'checked' : ''}>${v}</label>`).join('')}</div></div></div></div></div>`; };
-  const pinta = () => { const y = window.scrollY, gs = d.riscos.some(x => x.tipo === 'outro') ? AG_PGR.concat([['outro', 'Outros', 'Outros agentes', []]]) : AG_PGR;
-    $('#cR').innerHTML = gs.map(([k, , tit, lista]) => { const meus = d.riscos.filter(x => x.tipo === k), extra = meus.filter(x => !lista.includes(x.risco)).map(x => x.risco);
-      return `<div class="sec agt" data-tp="${k}"><h2>${tit}</h2><div class="agi"><div class="opts">${lista.concat(extra).map(n => `<label><input type="checkbox" data-a="${k}" value="${esc(n)}" ${meus.some(x => x.risco === n) ? 'checked' : ''}>${esc(n)}</label>`).join('')}${k === 'outro' ? '' : `<label class="nen"><input type="checkbox" data-n="${k}" ${d.nao[k] ? 'checked' : ''}>Nenhum identificado</label>`}</div>
-       ${pode && k !== 'outro' ? `<div class="agn"><input data-o="${k}" placeholder="Outro agente" aria-label="Outro agente: ${tit}" maxlength="80"><button type="button" class="sm" data-ob="${k}">Adicionar</button></div>` : ''}${meus.map(cartao).join('')}</div></div>`; }).join('');
+  const pinta = () => { const y = window.scrollY, gs = d.riscos.some(x => x.tipo === 'outro') ? AG_PGR.concat([['outro', 'Outros', 'Outros agentes']]) : AG_PGR;
+    $('#cR').innerHTML = gs.map(([k, , tit]) => { const meus = d.riscos.filter(x => x.tipo === k);
+      return `<div class="sec agt" data-tp="${k}"><h2>${tit}</h2><div class="agi">${k === 'outro' ? '' : `<div class="agn">${pode ? `<input data-o="${k}" placeholder="Escreva o agente encontrado" aria-label="${tit}: escreva o agente" maxlength="80"><button type="button" class="sm" data-ob="${k}">Adicionar</button>` : ''}${meus.length ? '' : `<div class="opts"><label class="nen"><input type="checkbox" data-n="${k}" ${d.nao[k] ? 'checked' : ''}>Nenhum identificado</label></div>`}</div>`}${meus.map(cartao).join('')}</div></div>`; }).join('');
     const novo = (k, n) => { d.riscos.push({ tipo: k, risco: n, fonte: '', med: {}, outros: '', expo: '', medir: '', foto: '' }); d.nao[k] = false; SUJO = true; };
     const tira = async x => { if ((x.fonte || x.outros || x.expo || x.medir || x.foto || x._src || Object.values(x.med).some(Boolean)) && !(await confirma(`Remover "${x.risco}" e o que foi respondido?`, 'Remover'))) return pinta(); d.riscos.splice(d.riscos.indexOf(x), 1); SUJO = true; pinta(); };
-    $$('#cR [data-a]').forEach(el => el.onchange = () => { if (el.checked) { novo(el.dataset.a, el.value); pinta(); } else tira(d.riscos.find(x => x.tipo === el.dataset.a && x.risco === el.value)); });
-    $$('#cR [data-n]').forEach(el => el.onchange = () => { const k = el.dataset.n; if (el.checked && d.riscos.some(x => x.tipo === k)) { el.checked = false; return toast('Há agente marcado nesta categoria. Desmarque primeiro.'); } d.nao[k] = el.checked; SUJO = true; });
-    const outro = k => { const n = $(`#cR [data-o="${k}"]`).value.trim(); if (!n) return toast('Escreva o nome do agente.'); if (d.riscos.some(x => x.tipo === k && x.risco.toLowerCase() === n.toLowerCase())) return toast('Este agente já está marcado.'); novo(k, n); pinta(); };
+    $$('#cR [data-n]').forEach(el => el.onchange = () => { d.nao[el.dataset.n] = el.checked; SUJO = true; });
+    const outro = k => { const n = $(`#cR [data-o="${k}"]`).value.trim(); if (!n) return toast('Escreva o nome do agente.'); if (d.riscos.some(x => x.tipo === k && x.risco.toLowerCase() === n.toLowerCase())) return toast('Este agente já foi adicionado.'); novo(k, n); pinta(); const f = $(`#cR [data-r="${d.riscos.length - 1}.fonte"]`); if (f) f.focus(); };
     $$('#cR [data-ob]').forEach(b => b.onclick = () => outro(b.dataset.ob)); $$('#cR [data-o]').forEach(el => el.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); outro(el.dataset.o); } });
     $$('#cR [data-r]').forEach(el => el.oninput = el.onchange = () => { const [i, k] = el.dataset.r.split('.'); d.riscos[+i][k] = el.value; SUJO = true; }); $$('#cR [data-m]').forEach(el => el.onchange = () => { const [i, k] = el.dataset.m.split('.'); d.riscos[+i].med[k] = el.checked; SUJO = true; });
     $$('#cR [data-rr]').forEach(b => b.onclick = () => tira(d.riscos[+b.dataset.rr]));
