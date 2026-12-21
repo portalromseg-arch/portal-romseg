@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.8.2';
+const VERSAO_APP = '0.8.3';
 const VERSAO_SERVIDOR = 6;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -281,6 +281,7 @@ function menu(qual) {
   const mob = ehCliente() ? AREA : AREA === 'graf' ? 'cal' : AREA === 'ajuste' ? 'mais' : AREA, pend = isAdm() ? pendUsr() : 0;
   $('#menuI').classList.toggle('dois', itens.length === 2);
   $('#menuI').innerHTML = itens.map(([k, l, , c]) => `<button class="${c} ${k === AREA || (k === 'mais' && k === mob) ? 'on' : k === mob ? 'on-m' : ''}" ${k === AREA ? 'aria-current="page"' : ''} data-ir="${k}"><em class="i i-${k}"></em><span>${l}</span>${pend && (k === 'ajuste' || k === 'mais') ? `<span class="n">${pend}</span>` : ''}</button>`).join('');
+  $('#topoNome').textContent = (S.user || {}).nome || '';
   $('#bQuem').innerHTML = `<b>${esc((S.user || {}).nome)}</b><span>${esc((S.user || {}).perfil)}</span>`;
   const ir = { mural, empresa: telaEmpresas, cal: () => { CW = segunda(hoje()); cronograma(); }, graf: ehCliente() ? indLista : controleVisitas, ajuste: administracao, mais: telaMais };
   $$('[data-ir]').forEach(b => b.onclick = () => sairTela(ir[b.dataset.ir]));
@@ -3549,6 +3550,7 @@ async function iniciar() {
   S.cfg = (await kv.get('cfg')) || {};
   await carregarMemoria(); status();
   $$('[data-sync]').forEach(b => b.onclick = () => S.token ? sairTela(telaSync) : null);
+  $('#bSair').onclick = () => S.token ? sairTela(sair) : null;
   $('#bQuem').onclick = () => S.token ? sairTela(telaMais) : null;
   window.addEventListener('online', () => { status(); sincronizar(); });
   window.addEventListener('offline', status);

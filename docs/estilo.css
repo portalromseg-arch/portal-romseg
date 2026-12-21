@@ -423,3 +423,8 @@ table.ctl .tag{white-space:normal}table.ctl td.tot{border-left:1px solid var(--b
 @media (max-width:720px){.ocor{flex-direction:column}.ofoto{width:100%}.ocor .in{width:100%}.desv{grid-template-columns:1fr 1fr}.desv button{grid-column:span 2}}
 .itens .sub{padding-left:44px;min-height:38px;margin-top:-4px;font-size:13.5px}.itens .sub .i{display:none}
 @media (max-width:900px){.itens button.on-m{color:var(--gd);font-weight:600}.aten>details>summary{flex-wrap:wrap}.aten>details>summary p{order:3;flex-basis:100%}.aten>details>summary .i{margin-left:auto}}
+/* barra do topo: Sair sempre à vista, em qualquer tela e para todos os perfis */
+.topoSair{display:inline-flex;align-items:center;gap:8px;flex:none}.topoSair .i{vertical-align:0}
+.topoNome{color:var(--mut);font-size:13.5px}
+@media (min-width:901px){header.top{display:flex;padding:8px 40px;gap:16px}header.top .marca,header.top .sync{display:none}.tit{text-align:left}main{padding-top:28px}}
+@media (max-width:900px){.topoNome,header.top .tit{display:none}header.top .marca{flex:1}header.top button{padding:8px 12px;font-size:13px}}
