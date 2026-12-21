@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 8;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 9;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 90;              // sessão longa: permite abrir o app offline
 
@@ -40,16 +40,17 @@ const PERFIS = ['Administrador', 'Técnico', 'Secretária', 'Cliente'];
 /* O que cada perfil pode fazer. Vamos ajustando aos poucos.
    editar: true = qualquer registro | 'proprios' = só os que ele criou
    interno: controle de validades da própria Romseg (ASO, equipamentos, contratos, treinamentos); os técnicos nem recebem esses dados
+   sol: pede visita, treinamento, PGR ou medição; quem aloca no cronograma (ou recusa) é o administrador
    pend: pendências deixadas nos clientes (administrador e técnicos; a secretária não recebe)
    Cliente: pessoa da empresa atendida. Só enxerga a(s) empresa(s) dela e só lança os dados mensais de indicadores.
    agenda (cronograma): true = monta e altera tudo | 'atribuidas' = só as visitas dela */
 const PERM = {
-  'Administrador': { lancar: true, editar: true, excluir: true, admin: true, agenda: true, interno: true, pend: true },
-  'Técnico': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: 'atribuidas', pend: true },
-  'Secretária': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: true, interno: true },
+  'Administrador': { lancar: true, editar: true, excluir: true, admin: true, agenda: true, interno: true, pend: true, sol: true },
+  'Técnico': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: 'atribuidas', pend: true, sol: true },
+  'Secretária': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: true, interno: true, sol: true },
   'Cliente': { lancar: false, editar: false, excluir: false, admin: false, agenda: false, cliente: true }
 };
-const MODULOS = ['rio', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao', 'indicador', 'interno', 'pendencia'];
+const MODULOS = ['rio', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao', 'indicador', 'interno', 'pendencia', 'solicitacao'];
 
 /* ===================== INSTALAÇÃO ===================== */
 function instalar() {
@@ -405,6 +406,7 @@ function salvarRegistro_(u, o, todos) {
   if (o.modulo === 'indicador') return salvarIndicador_(u, o, ex, todos);
   if (o.modulo === 'interno') return salvarInterno_(u, o, ex, todos);
   if (o.modulo === 'pendencia') return salvarPendencia_(u, o, ex, todos);
+  if (o.modulo === 'solicitacao') return salvarSolicitacao_(u, o, ex, todos);
   if (o.modulo === 'rio') {
     const d = o.dados || {};
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data || '')) throw Error('RIO sem data da ocorrência.');
@@ -445,6 +447,26 @@ function salvarIndicador_(u, o, ex, todos) {
   return { obj: regPub_(r) };
 }
 
+/* Solicitação para o cronograma. Quem pediu altera ou cancela enquanto está pendente; alocar e recusar, só o administrador. */
+function salvarSolicitacao_(u, o, ex, todos) {
+  const adm = PERM[u.perfil].admin, dia = x => /^\d{4}-\d{2}-\d{2}$/.test(x || '');
+  if (!PERM[u.perfil].sol) throw Error('Sem permissão.');
+  if (ex && (o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
+  const d = o.dados || {}; let ant = {};
+  if (ex) { try { ant = JSON.parse(ex.json || '{}'); } catch (e) { } }
+  if (ex && !adm && (ex.criadoPorId !== u.id || ant.status !== 'Pendente')) throw Error('Esta solicitação não pode mais ser alterada por você.');
+  if (['Visita', 'Treinamento', 'Levantamento de PGR', 'Medições'].indexOf(d.tipo) < 0) throw Error('Tipo de solicitação inválido.');
+  if (!dia(d.data) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(d.hora || '')) throw Error('Informe a data e o horário sugeridos.');
+  if ((adm ? ['Pendente', 'Cancelada', 'Alocada', 'Recusada'] : ['Pendente', 'Cancelada']).indexOf(d.status) < 0) throw Error('Só o administrador aloca ou recusa.');
+  if (d.status !== (ant.status || 'Pendente')) { d.decididoPor = u.nome; d.decididoEm = agora_(); }
+  else { d.decididoPor = ant.decididoPor || ''; d.decididoEm = ant.decididoEm || ''; }
+  const json = JSON.stringify(d);
+  if (json.length > 20000) throw Error('Registro grande demais. Reduza os textos.');
+  const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, criadoPorId: u.id, excluido: '' };
+  r.empresa = String(o.empresa); r.modulo = 'solicitacao'; r.data = d.data; r.json = json; r.atualizado = agora_(); r.atualizadoPor = u.login;
+  if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
+  return { obj: regPub_(r) };
+}
 /* Pendência num cliente. Qualquer técnico conclui a de outro (fica registrado quem e quando);
    mudar o texto, o responsável ou o prazo, ou reabrir, só quem criou, o responsável ou o administrador. */
 function salvarPendencia_(u, o, ex, todos) {
