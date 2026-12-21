@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 11;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 12;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 90;              // sessão longa: permite abrir o app offline
 
@@ -40,6 +40,7 @@ const PERFIS = ['Administrador', 'Técnico', 'Secretária', 'Cliente'];
 /* O que cada perfil pode fazer. Vamos ajustando aos poucos.
    editar: true = qualquer registro | 'proprios' = só os que ele criou
    interno: controle de validades da própria Romseg (ASO, equipamentos, contratos, treinamentos); os técnicos nem recebem esses dados
+   trei: treinamentos (turmas, participantes, validades); os técnicos só consultam
    tar: 'psico' = a secretária acompanha as tarefas, dá o ok no questionário psicossocial, comenta, anexa e recebe só as pendências ligadas a tarefas
    tar: tarefas por etapas (PGR), com o formulário de campo e o que o cliente responde pelo link
    sol: pede visita, treinamento, PGR ou medição; quem aloca no cronograma (ou recusa) é o administrador
@@ -47,14 +48,14 @@ const PERFIS = ['Administrador', 'Técnico', 'Secretária', 'Cliente'];
    Cliente: pessoa da empresa atendida. Só enxerga a(s) empresa(s) dela e só lança os dados mensais de indicadores.
    agenda (cronograma): true = monta e altera tudo | 'atribuidas' = só confirma as visitas dela | 'ver' = só consulta */
 const PERM = {
-  'Administrador': { lancar: true, editar: true, excluir: true, admin: true, agenda: true, interno: true, pend: true, sol: true, tar: true },
-  'Técnico': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: 'atribuidas', pend: true, sol: true, tar: true },
-  'Secretária': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: 'ver', interno: true, sol: true, tar: 'psico' },
+  'Administrador': { lancar: true, editar: true, excluir: true, admin: true, agenda: true, interno: true, pend: true, sol: true, tar: true, trei: true },
+  'Técnico': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: 'atribuidas', pend: true, sol: true, tar: true, trei: 'ver' },
+  'Secretária': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: 'ver', interno: true, sol: true, tar: 'psico', trei: true },
   'Cliente': { lancar: false, editar: false, excluir: false, admin: false, agenda: false, cliente: true }
 };
 const MODULOS = ['rio', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao', 'indicador', 'interno', 'pendencia', 'solicitacao', 'tarefa', 'pgrcampo', 'pgrcliente'];
 /* módulos que só vão para quem tem a permissão indicada */
-const RESTRITOS = { interno: 'interno', pendencia: 'pend', solicitacao: 'sol', tarefa: 'tar', pgrcampo: 'tar', pgrcliente: 'tar' };
+const RESTRITOS = { treinamento: 'trei', interno: 'interno', pendencia: 'pend', solicitacao: 'sol', tarefa: 'tar', pgrcampo: 'tar', pgrcliente: 'tar' };
 /* quem pode receber/alterar cada registro restrito; a secretária só alcança pendência ligada a tarefa */
 function podeVer_(u, modulo, dados) {
   const p = PERM[u.perfil]; if (!RESTRITOS[modulo] || p[RESTRITOS[modulo]]) return true;
@@ -104,7 +105,7 @@ function limparLancamentosDeTeste() {
   lock_(() => {
     const p = PropertiesService.getScriptProperties(), quando = agora_();
     const regs = rows_('Registros'), mids = rows_('Midias');
-    const fica = regs.filter(r => r.modulo === 'agenda' || r.modulo === 'interno'), ficaM = mids.filter(m => /^assinatura:/.test(m.registro));
+    const fica = regs.filter(r => r.modulo === 'agenda' || r.modulo === 'interno' || (r.modulo === 'treinamento' && r.empresa === '*')), ficaM = mids.filter(m => /^assinatura:/.test(m.registro));
     // 1. cópia de segurança: se falhar aqui, nada é apagado
     const pasta = pastaRaiz_().createFolder('Backup antes da limpeza ' + quando.slice(0, 16).replace('T', ' ').replace(':', 'h'));
     const copia = db_().copy('Portal ROMSEG – Banco de dados (backup ' + quando.slice(0, 10) + ')');
@@ -118,7 +119,7 @@ function limparLancamentosDeTeste() {
     p.setProperty('LIMPEZA', quando);
     log_(null, 'limpeza dos testes', (regs.length - fica.length) + ' lançamentos apagados');
     Logger.log('PRONTO. Apagados: ' + (regs.length - fica.length) + ' lançamentos e ' + (mids.length - ficaM.length) + ' fotos/arquivos.');
-    Logger.log('Mantidos: ' + fica.length + ' itens do cronograma e do controle interno, ' + rows_('Usuarios').length + ' usuários e ' + rows_('Empresas').length + ' empresas.');
+    Logger.log('Mantidos: ' + fica.length + ' itens do cronograma, do controle interno e dos cadastros de cursos e instrutores, ' + rows_('Usuarios').length + ' usuários e ' + rows_('Empresas').length + ' empresas.');
     Logger.log('Backup: ' + pasta.getUrl());
   });
 }
@@ -420,7 +421,7 @@ function salvarRegistro_(u, o, todos) {
   if (!/^[\w-]{8,80}$/.test(String(o.id || ''))) throw Error('Identificador inválido.');
   if (MODULOS.indexOf(o.modulo) < 0) throw Error('Módulo inválido.');
   if (!o.empresa) throw Error('Registro sem empresa.');
-  if (o.empresa === '*' && o.modulo !== 'agenda' && o.modulo !== 'interno') throw Error('Registro sem empresa.');
+  if (o.empresa === '*' && ['agenda', 'interno', 'treinamento'].indexOf(o.modulo) < 0) throw Error('Registro sem empresa.');
   const ex = todos.find(x => x.id === o.id);
   if (ex && (ex.modulo !== o.modulo || (o.modulo !== 'agenda' && ex.empresa !== String(o.empresa)))) throw Error('Identificador já usado em outro registro.');
   if (ex && !podeVer_(u, ex.modulo, ex.json)) throw Error('Sem permissão.');
@@ -429,6 +430,7 @@ function salvarRegistro_(u, o, todos) {
   if (o.modulo === 'interno') return salvarInterno_(u, o, ex, todos);
   if (o.modulo === 'pendencia') return salvarPendencia_(u, o, ex, todos);
   if (o.modulo === 'solicitacao') return salvarSolicitacao_(u, o, ex, todos);
+  if (o.modulo === 'treinamento') return salvarTreinamento_(u, o, ex, todos);
   if (o.modulo === 'tarefa') return salvarTarefa_(u, o, ex, todos);
   if (o.modulo === 'pgrcliente') return reabrirForm_(u, o, ex);
   if (o.modulo === 'rio') {
@@ -467,6 +469,40 @@ function salvarIndicador_(u, o, ex, todos) {
   if (json.length > 45000) throw Error('Registro grande demais. Reduza os textos.');
   const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, criadoPorId: u.id, excluido: '' };
   r.empresa = emp; r.modulo = 'indicador'; r.data = d.mes + '-01'; r.json = json; r.excluido = ''; r.atualizado = agora_(); r.atualizadoPor = u.login;
+  if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
+  return { obj: regPub_(r) };
+}
+
+/* ===================== TREINAMENTOS =====================
+   dados.k: turma | hist (feito antes do portal) | cfg (como a empresa é acompanhada) | curso e instrutor (empresa '*').
+   Administrador e secretária lançam; técnicos consultam; clientes não recebem. */
+function salvarTreinamento_(u, o, ex, todos) {
+  if (PERM[u.perfil].trei !== true) throw Error('Sem permissão.');
+  if (ex && (o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
+  const d = o.dados || {}, dia = x => /^\d{4}-\d{2}-\d{2}$/.test(x || ''), geral = d.k === 'curso' || d.k === 'instrutor'; let ant = {};
+  if (ex) { try { ant = JSON.parse(ex.json || '{}'); } catch (e) { } }
+  if (['turma', 'hist', 'cfg', 'curso', 'instrutor'].indexOf(d.k) < 0 || (ex && ant.k !== d.k)) throw Error('Tipo de registro inválido.');
+  if (geral !== (o.empresa === '*')) throw Error('Empresa inválida.');
+  if (geral && !String(d.nome || '').trim()) throw Error('Informe o nome.');
+  if (d.k === 'curso' && !(Number(d.carga) > 0)) throw Error('Informe a carga horária.');
+  if (d.k === 'cfg' && (['func', 'curso'].indexOf(d.modo) < 0 || !Array.isArray(d.fora))) throw Error('Acompanhamento inválido.');
+  if (d.k === 'turma' || d.k === 'hist') {
+    if (!d.cursoId || !String(d.curso || '').trim()) throw Error('Escolha o treinamento.');
+    if (!Array.isArray(d.participantes) || d.participantes.some(p => !p || !String(p.nome || '').trim())) throw Error('Há participante sem nome.');
+    if (!/^\d{1,3}$/.test(String(d.meses || 0))) throw Error('Validade inválida.');
+    if ((d.k === 'hist' || d.confirmadaEm) && !dia(d.data)) throw Error('Informe a data do treinamento.');
+    if (d.dataFim && (!dia(d.dataFim) || d.dataFim < d.data)) throw Error('O término não pode ser antes do início.');
+  }
+  if (d.k === 'turma') {
+    if (['Em andamento', 'Concluída', 'Cancelada'].indexOf(d.status) < 0) throw Error('Situação inválida.');
+    if (d.presOkEm && !d.confirmadaEm) throw Error('Confirme a data antes das presenças.');
+    if (d.presOkEm && !d.participantes.some(p => p.ok)) throw Error('Marque pelo menos um presente.');
+    [['confirmadaEm', 'confirmadaPor'], ['presOkEm', 'presPor'], ['certEm', 'certPor']].forEach(c => { if (d[c[0]] && !ant[c[0]]) d[c[1]] = u.nome; });
+  }
+  const json = JSON.stringify(d);
+  if (json.length > 45000) throw Error('Lista grande demais. Divida em mais de uma turma.');
+  const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, criadoPorId: u.id, excluido: '' };
+  r.empresa = String(o.empresa); r.modulo = 'treinamento'; r.data = String(d.data || o.data || '').slice(0, 10); r.json = json; r.atualizado = agora_(); r.atualizadoPor = u.login;
   if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
   return { obj: regPub_(r) };
 }

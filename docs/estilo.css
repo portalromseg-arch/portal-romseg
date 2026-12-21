@@ -452,3 +452,8 @@ table.ctl .tag{white-space:normal}table.ctl td.tot{border-left:1px solid var(--b
 @media (max-width:720px){.tcol{grid-template-columns:1fr}.fcli .formbar{bottom:0;margin:0 -20px -60px}}
 /* check list de agentes */
 .agi{padding:10px 20px 20px}.agn{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:4px}.agn>input{flex:1 1 200px;min-width:0;max-width:380px}.agi .agc{margin:16px 0 0;background:#fafcfb}.opts label.nen{border-style:dashed;color:var(--mut)}
+/* treinamentos */
+.tile .prox{font-weight:600;color:var(--gd);font-size:13px}
+.tpart{padding:8px 16px}.tpl{display:grid;grid-template-columns:28px 2.4fr 1.1fr 1fr 1.4fr 28px;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid #edf1ef}.tpl:last-child{border:0}.tpl>b{color:var(--mut);font-weight:400;text-align:right}.tpl input.falta{border-color:var(--red)}
+.tesc{max-height:46vh;overflow:auto;border:1px solid var(--bd);border-radius:10px}.tesc label{display:flex;align-items:center;gap:12px;padding:11px 14px;border-bottom:1px solid #edf1ef;cursor:pointer;font-size:14.5px;color:var(--ink)}.tesc label:last-child{border:0}.tesc label>span:nth-child(2){flex:1}.tesc small{display:block;color:var(--mut)}.tesc input{width:18px;height:18px;margin:0;flex:none}
+@media (max-width:720px){.tpl{grid-template-columns:24px 1fr 1fr 24px}.tpl [data-p$=nome]{grid-column:2/4}.tpl .dan{grid-column:4;grid-row:1}.tpl [data-p$=cpf]{grid-column:2}.tpl [data-p$=rg]{grid-column:3}.tpl [data-p$=funcao]{grid-column:2/4}}

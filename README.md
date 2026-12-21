@@ -93,7 +93,7 @@ As regras ficam em `PERM`, no início do `Codigo.gs`.
 - [ ] Indicadores (relatório)
 - [x] Controle de validades – prazos por documento (Administração › Documentos e prazos), alerta 60 dias antes
 - [x] Mural de avisos e cronograma semanal das técnicas
-- [ ] Treinamentos
+- [x] Treinamentos
 
 ## Inspeções (check lists)
 
@@ -145,7 +145,7 @@ O mural mostra prazos do processo eleitoral, reuniões sem ata e mandatos termin
 - Cada pessoa da equipe cadastra a própria em **seu nome › Minha assinatura**. A imagem fica no Drive (`Assinaturas dos usuários`), nunca neste repositório, e o servidor só a entrega ao dono.
 - Sai nos documentos em que o nome de quem assina é igual ao nome do usuário que está gerando.
 
-Requer o Código.gs versão 11.
+Requer o Código.gs versão 12.
 
 ## Limpeza dos lançamentos de teste
 
@@ -172,3 +172,11 @@ Menu **Tarefas** (administrador, técnicos e secretária; `PERM.tar`). A secret�
 - **Avisos no mural**: formulário recebido do cliente, questionário aguardando o ok, documento para aprovar, tarefa direcionada à pessoa e prazos.
 - **Link do cliente** (`formulario.html#código`): sem senha, vale só para uma tarefa e para de funcionar quando ela é encerrada ou quando se gera outro link. Depois de enviado, o link não mostra mais os dados. O rascunho fica no servidor, nada no aparelho do cliente.
 - **Questionário psicossocial**: por enquanto, o técnico informa o link do questionário e o cliente avisa quando todos responderem; a etapa só conclui com o ok da secretária ou do administrador.
+
+## Treinamentos
+
+Módulo `treinamento` (`PERM.trei`): administrador e secretária lançam, técnicos consultam, clientes não recebem. Tipos de registro em `dados.k`: `turma`, `hist` (feito antes do portal), `cfg` (acompanhamento da empresa), `curso` e `instrutor` (empresa `*`).
+
+- **Fluxo da turma**: proposta aprovada, data e instrutor, lista de participantes, lista de presença, confirmação das presenças e certificados. O mural mostra a próxima providência (`acaoTr`). A confirmação da data gera uma solicitação para o administrador alocar no cronograma.
+- **Certificado**: PDF desenhado em `pdfCert`, frente e verso por participante, com os fundos `img/cert-frente.jpg` e `img/cert-verso.jpg`. A assinatura só sai quando o próprio instrutor (usuário vinculado ao cadastro) emite. Dados do instrutor ficam só no banco, nunca no repositório.
+- **Validade**: por funcionário ou pela última data de cada curso, escolhida por empresa. Só entram os presentes confirmados. Alerta com `DIAS_AVISO` dias.
