@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.8.0';
+const VERSAO_APP = '0.8.1';
 const VERSAO_SERVIDOR = 5;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -1648,7 +1648,7 @@ const pdfAud = d => pdfHtml(montaAud(d), 'Auditoria_' + (d.data || hoje()) + '_'
    Campo vazio = ainda não informado; zero = informado que não houve. */
 const mesExt = m => /^\d{4}-\d{2}$/.test(m || '') ? MESES_EXT[+m.slice(5) - 1].replace(/^./, c => c.toUpperCase()) + ' de ' + m.slice(0, 4) : '';
 const IND_SECOES = [
-  ['Acidentes e incidentes', [['comAfast', 'Acidentes com afastamento'], ['semAfast', 'Acidentes sem afastamento'], ['incidentes', 'Incidentes']]],
+  ['Acidentes e incidentes', [['comAfast', 'Acidentes com afastamento'], ['diasPerdidos', 'Dias perdidos no mês (afastamentos)'], ['semAfast', 'Acidentes sem afastamento'], ['incidentes', 'Incidentes']]],
   ['Não conformidades das inspeções', [['conformes', 'Itens conformes'], ['naoConformes', 'Itens não conformes']]],
   ['Horas e custos', [['horasTrab', 'Horas trabalhadas no mês', 1], ['horasTreino', 'Horas de treinamento no mês', 1], ['custoEpi', 'Custo dos EPIs no mês (R$)', 2]]]];
 const IND_CAMPOS = IND_SECOES.flatMap(x => x[1]);

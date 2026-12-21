@@ -138,7 +138,7 @@ O mural mostra prazos do processo eleitoral, reuniões sem ata e mandatos termin
 
 - Em **Usuários e perfis**, escolha o perfil *Cliente* e a(s) empresa(s) que a pessoa acessa.
 - O cliente só recebe do servidor os dados da empresa dele e do módulo `indicador`; a regra está no `Codigo.gs` (`sincronizar`, `salvarRegistro_`, `midias`).
-- Um registro por empresa e mês (`ind-<empresa>-<AAAA-MM>`): acidentes com e sem afastamento, incidentes, desvios (setor, categoria, EPI, quantidade), conformes e não conformes, horas de treinamento, custo dos EPIs e horas trabalhadas.
+- Um registro por empresa e mês (`ind-<empresa>-<AAAA-MM>`): acidentes com e sem afastamento, dias perdidos, incidentes, desvios (setor, categoria, EPI, quantidade), conformes e não conformes, horas de treinamento, custo dos EPIs e horas trabalhadas.
 
 ## Assinatura
 
