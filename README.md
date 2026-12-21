@@ -145,7 +145,7 @@ O mural mostra prazos do processo eleitoral, reuniões sem ata e mandatos termin
 - Cada pessoa da equipe cadastra a própria em **seu nome › Minha assinatura**. A imagem fica no Drive (`Assinaturas dos usuários`), nunca neste repositório, e o servidor só a entrega ao dono.
 - Sai nos documentos em que o nome de quem assina é igual ao nome do usuário que está gerando.
 
-Requer o Código.gs versão 7.
+Requer o Código.gs versão 8.
 
 ## Limpeza dos lançamentos de teste
 
@@ -154,3 +154,7 @@ No editor do Apps Script, execute **limparLancamentosDeTeste**. Mantém usuário
 ## Controle interno da Romseg
 
 Validades da própria Romseg (módulo `interno`): ASOs da equipe, equipamentos de medição, contratos e treinamentos. Só Administrador e Secretária recebem esses dados do servidor (`PERM.interno`). Alerta 60 dias antes no mural; **Renovar** guarda a data anterior no histórico. A limpeza dos testes não apaga este módulo.
+
+## Pendências do cliente
+
+Aviso no topo da tela da empresa com o que ficou começado e não terminado. O portal detecta inspeções e auditorias não finalizadas, RIOs com ações em aberto, CIPA atrasada ou parada e visitas sem confirmação; a técnica registra o resto ao confirmar a visita ("Ficou algo pendente?") ou na tela da empresa. Sem prazo, a pendência fica em destaque após 15 dias parada (`DIAS_PARADA`). Qualquer técnico conclui a de outro (o servidor grava quem e quando); a secretária não recebe esses dados (`PERM.pend`).

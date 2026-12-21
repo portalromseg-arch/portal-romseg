@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 7;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 8;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 90;              // sessão longa: permite abrir o app offline
 
@@ -40,15 +40,16 @@ const PERFIS = ['Administrador', 'Técnico', 'Secretária', 'Cliente'];
 /* O que cada perfil pode fazer. Vamos ajustando aos poucos.
    editar: true = qualquer registro | 'proprios' = só os que ele criou
    interno: controle de validades da própria Romseg (ASO, equipamentos, contratos, treinamentos); os técnicos nem recebem esses dados
+   pend: pendências deixadas nos clientes (administrador e técnicos; a secretária não recebe)
    Cliente: pessoa da empresa atendida. Só enxerga a(s) empresa(s) dela e só lança os dados mensais de indicadores.
    agenda (cronograma): true = monta e altera tudo | 'atribuidas' = só as visitas dela */
 const PERM = {
-  'Administrador': { lancar: true, editar: true, excluir: true, admin: true, agenda: true, interno: true },
-  'Técnico': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: 'atribuidas' },
+  'Administrador': { lancar: true, editar: true, excluir: true, admin: true, agenda: true, interno: true, pend: true },
+  'Técnico': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: 'atribuidas', pend: true },
   'Secretária': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: true, interno: true },
   'Cliente': { lancar: false, editar: false, excluir: false, admin: false, agenda: false, cliente: true }
 };
-const MODULOS = ['rio', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao', 'indicador', 'interno'];
+const MODULOS = ['rio', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao', 'indicador', 'interno', 'pendencia'];
 
 /* ===================== INSTALAÇÃO ===================== */
 function instalar() {
@@ -403,6 +404,7 @@ function salvarRegistro_(u, o, todos) {
   if (o.modulo === 'agenda') return salvarAgenda_(u, o, ex, todos);
   if (o.modulo === 'indicador') return salvarIndicador_(u, o, ex, todos);
   if (o.modulo === 'interno') return salvarInterno_(u, o, ex, todos);
+  if (o.modulo === 'pendencia') return salvarPendencia_(u, o, ex, todos);
   if (o.modulo === 'rio') {
     const d = o.dados || {};
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data || '')) throw Error('RIO sem data da ocorrência.');
@@ -443,6 +445,31 @@ function salvarIndicador_(u, o, ex, todos) {
   return { obj: regPub_(r) };
 }
 
+/* Pendência num cliente. Qualquer técnico conclui a de outro (fica registrado quem e quando);
+   mudar o texto, o responsável ou o prazo, ou reabrir, só quem criou, o responsável ou o administrador. */
+function salvarPendencia_(u, o, ex, todos) {
+  if (!PERM[u.perfil].pend) throw Error('Sem permissão.');
+  if (ex && (o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
+  let d = o.dados || {}, ant = {};
+  if (ex) { try { ant = JSON.parse(ex.json || '{}'); } catch (e) { } }
+  const dono = !ex || PERM[u.perfil].admin || ex.criadoPorId === u.id || ant.resp === u.id, dia = x => /^\d{4}-\d{2}-\d{2}$/.test(x || '');
+  if (!dono) {
+    if (d.status !== 'Concluída' || ant.status === 'Concluída') throw Error('Só quem abriu, o responsável ou o administrador altera esta pendência.');
+    d = Object.assign({}, ant, { status: 'Concluída', concluidaEm: d.concluidaEm, solucao: d.solucao });
+  }
+  if (!String(d.texto || '').trim()) throw Error('Descreva a pendência.');
+  if (d.prazo && !dia(d.prazo)) throw Error('Prazo inválido.');
+  if (d.status === 'Concluída') {
+    if (ant.status === 'Concluída') { d.concluidaPor = ant.concluidaPor; d.concluidaPorId = ant.concluidaPorId; d.concluidaEm = ant.concluidaEm; }
+    else { d.concluidaPor = u.nome; d.concluidaPorId = u.id; if (!dia(d.concluidaEm)) d.concluidaEm = agora_().slice(0, 10); }
+  } else { d.status = 'Aberta'; d.concluidaPor = ''; d.concluidaPorId = ''; d.concluidaEm = ''; d.solucao = ''; }
+  const json = JSON.stringify(d);
+  if (json.length > 20000) throw Error('Registro grande demais. Reduza os textos.');
+  const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, criadoPorId: u.id, excluido: '' };
+  r.empresa = String(o.empresa); r.modulo = 'pendencia'; r.data = String(d.prazo || ''); r.json = json; r.atualizado = agora_(); r.atualizadoPor = u.login;
+  if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
+  return { obj: regPub_(r) };
+}
 /* Controle interno da Romseg: só administrador e secretária */
 function salvarInterno_(u, o, ex, todos) {
   const d = o.dados || {};
@@ -671,7 +698,7 @@ function sincronizar(token, req) {
       cfg: cfg_(),
       resultados: resultados,
       empresas: rows_('Empresas').filter(novos).map(e => limpa_(e)),
-      registros: todos.filter(novos).filter(x => x.modulo !== 'interno' || PERM[u.perfil].interno).map(regPub_),
+      registros: todos.filter(novos).filter(x => (x.modulo !== 'interno' || PERM[u.perfil].interno) && (x.modulo !== 'pendencia' || PERM[u.perfil].pend)).map(regPub_),
       // o administrador recebe o cadastro completo; os demais, só nome e perfil (para o cronograma)
       usuarios: rows_('Usuarios').filter(novos).map(x => PERM[u.perfil].admin ? pubUser_(x) : { id: x.id, nome: x.nome, perfil: x.perfil, ativo: x.ativo })
     };
