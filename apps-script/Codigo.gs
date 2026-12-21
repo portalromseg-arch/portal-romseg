@@ -12,9 +12,11 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 13;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 14;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
-const DIAS_SESSAO = 90;              // sessão longa: permite abrir o app offline
+const DIAS_SESSAO = 30;              // sem usar por 30 dias, precisa entrar de novo; cada uso renova
+const TENTATIVAS = 5, MIN_BLOQUEIO = 15;   // senha errada: 5 tentativas e o usuário fica 15 minutos bloqueado
+const BACKUPS = 30;                  // cópias diárias guardadas; além delas, fica a primeira de cada mês por 12 meses
 
 const ABAS = {
   Usuarios: ['id', 'nome', 'login', 'perfil', 'ativo', 'salt', 'hash', 'atualizado', 'atualizadoPor', 'email', 'empresas', 'assinatura'],
@@ -23,7 +25,7 @@ const ABAS = {
     'cep', 'logradouro', 'numero', 'bairro', 'cidade', 'uf', 'matriz', 'situacao', 'ativo', 'atualizado', 'atualizadoPor',
     'periodicidade', 'tecnicoResp', 'contrato', 'localVisita', 'histVisitas'],
   Registros: ['id', 'empresa', 'modulo', 'data', 'json', 'criado', 'criadoPor', 'atualizado', 'atualizadoPor', 'excluido', 'criadoPorId'],
-  Midias: ['chave', 'arquivo', 'registro', 'mime', 'criado', 'criadoPor'],
+  Midias: ['chave', 'arquivo', 'registro', 'mime', 'criado', 'criadoPor', 'copia'],
   Config: ['chave', 'valor'],
   Log: ['quando', 'usuario', 'acao', 'detalhe']
 };
@@ -203,6 +205,7 @@ const API = {
   importarEmpresas: importarEmpresas,
   midias: midias,
   salvarConfig: salvarConfig,
+  encerrarAcessos: encerrarAcessos,
   salvarAssinatura: salvarAssinatura, salvarAssinaturaInstrutor: salvarAssinaturaInstrutor, assinaturaInstrutor: assinaturaInstrutor,
   anexar: anexar,
   baixarAnexo: baixarAnexo,
@@ -223,8 +226,10 @@ function pubUser_(u) { return { id: u.id, nome: u.nome, login: u.login, email: u
 
 function login(loginTxt, senha) {
   loginTxt = normUser_(loginTxt);   // entra pelo nome de usuário (ou pelo e-mail, se cadastrado)
-  const u = rows_('Usuarios').filter(x => x.ativo !== 'Recusado').find(x => normUser_(x.login) === loginTxt || (x.email && normUser_(x.email) === loginTxt));
+  const u = rows_('Usuarios').filter(x => x.ativo !== 'Recusado').find(x => normUser_(x.login) === loginTxt || (x.email && normUser_(x.email) === loginTxt)), quem = u ? u.id : loginTxt;
+  bloqueado_(quem);
   if (!u || hash_(String(senha || ''), u.salt) !== u.hash) {
+    errou_(quem, u, loginTxt);
     Utilities.sleep(800);
     throw Error('Usuário ou senha incorretos.');
   }
@@ -236,16 +241,95 @@ function login(loginTxt, senha) {
     const agora = agora_();
     // limpa sessões vencidas
     const sh = aba_('Sessoes');
-    rows_('Sessoes').filter(s => s.expira < agora).map(s => s._row).sort((a, b) => b - a).forEach(r => sh.deleteRow(r));
+    rows_('Sessoes').filter(s => s.expira === 'limpar' ? Date.parse(s.criado) < Date.now() - 200 * 864e5 : s.expira < agora).map(s => s._row).sort((a, b) => b - a).forEach(r => sh.deleteRow(r));
     append_('Sessoes', { token: token, usuario: u.id, criado: agora, expira: exp });
   });
-  log_(u, 'login', '');
-  return { token: token, usuario: meuUser_(u), expira: exp };
+  CacheService.getScriptCache().remove(chFalha_(quem)); log_(u, 'login', '');
+  return { token: token, usuario: meuUser_(u), expira: exp, fraca: !!senhaFraca_(senha, u.login) };
 }
 
+/* ===================== SENHAS E ACESSOS ===================== */
+const chFalha_ = q => 'falha:' + String(q).slice(0, 200);
+function bloqueado_(q) { if (Number(CacheService.getScriptCache().get(chFalha_(q)) || 0) >= TENTATIVAS) throw Error('Muitas tentativas com senha errada. Espere ' + MIN_BLOQUEIO + ' minutos ou peça ao administrador para definir uma senha nova.'); }
+function errou_(q, u, txt) {
+  const c = CacheService.getScriptCache(), n = Number(c.get(chFalha_(q)) || 0) + 1; c.put(chFalha_(q), String(n), MIN_BLOQUEIO * 60);
+  if (n === TENTATIVAS) log_(u, 'acesso bloqueado por tentativas', txt);
+}
+/* devolve o motivo se a senha for fraca; vazio se estiver boa */
+function senhaFraca_(s, lg) {
+  s = String(s || '');
+  if (s.length < 8) return 'A senha precisa ter pelo menos 8 caracteres.';
+  if (!/[A-Za-zÀ-ú]/.test(s) || !/\d/.test(s)) return 'A senha precisa ter letras e números.';
+  const n = normUser_(s); if (lg && lg.length > 2 && n.indexOf(lg) >= 0) return 'A senha não pode conter o nome de usuário.';
+  if (/romseg/.test(n) || /^(senha|mudar|teste|abc|qwerty|admin)[^a-z]*\d+$/.test(n) || /^(.)\1+$/.test(s)) return 'Esta senha é muito fácil de adivinhar. Escolha outra.';
+  return '';
+}
+function exigeSenha_(s, lg) { const m = senhaFraca_(s, lg); if (m) throw Error(m); }
+/* derruba os acessos de um usuário em todos os aparelhos, menos o da sessão informada */
+function derrubar_(id, menos) { const sh = aba_('Sessoes'); rows_('Sessoes').filter(s => s.usuario === id && s.token !== menos && s.expira !== 'limpar').map(s => s._row).sort((a, b) => b - a).forEach(r => sh.deleteRow(r)); }
+/* Celular perdido ou saída da equipe: na próxima conexão, cada aparelho desse usuário apaga a cópia local */
+function encerrarAcessos(token, id) {
+  const adm = auth_(token, true);
+  if (id === adm.id) throw Error('Para o seu próprio acesso, troque a senha: isso encerra os outros aparelhos.');
+  return lock_(() => {
+    const u = rows_('Usuarios').find(x => x.id === String(id)); if (!u) throw Error('Usuário não encontrado.');
+    let n = 0; rows_('Sessoes').filter(s => s.usuario === u.id && s.expira !== 'limpar').forEach(s => { s.expira = 'limpar'; write_('Sessoes', s._row, s); n++; });
+    log_(adm, 'encerrou acessos', u.login + ' (' + n + ')'); return n;
+  });
+}
+/* ===================== BACKUP NOTURNO =====================
+   Roda sozinho entre 22h e 6h (HORAS_BACKUP), sem ninguém com o portal aberto. Para ligar, execute "ativarBackup" uma vez no editor.
+   Vai para Portal ROMSEG / Backups: uma cópia do banco por noite e, em "Fotos e documentos", uma cópia de cada arquivo novo. */
+const HORAS_BACKUP = [22, 0, 2, 4], FUSO = 'America/Bahia';   // o Google inicia em algum minuto dentro da hora marcada
+function ativarBackup() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'backupNoturno').forEach(t => ScriptApp.deleteTrigger(t));
+  HORAS_BACKUP.forEach(h => ScriptApp.newTrigger('backupNoturno').timeBased().everyDays(1).atHour(h).inTimezone(FUSO).create());
+  const p = PropertiesService.getScriptProperties(); p.setProperty('BACKUP_ATIVO', agora_()); p.deleteProperty('BACKUP_ULT');
+  backupNoturno();   // já faz a primeira cópia, para conferir
+  const erro = p.getProperty('BACKUP_ERRO');
+  if (erro) throw Error('O backup foi programado, mas a primeira cópia falhou: ' + erro);
+  Logger.log('PRONTO. Backup programado para todas as noites, entre 22h e 6h. Primeira cópia feita em Portal ROMSEG / Backups.');
+  Logger.log('Fotos e documentos aguardando cópia: ' + (p.getProperty('BACKUP_FOTOS_FALTA') || '0'));
+}
+function backupNoturno() {
+  const ini = Date.now(), p = PropertiesService.getScriptProperties();
+  try { backupBanco_(p); backupFotos_(p, ini + 270000); p.deleteProperty('BACKUP_ERRO'); }   // o Google encerra em 6 minutos: para antes e continua na próxima hora marcada
+  catch (e) { p.setProperty('BACKUP_ERRO', String(e && e.message || e).slice(0, 200)); }
+}
+function backupBanco_(p) {
+  const noite = Utilities.formatDate(new Date(Date.now() - 12 * 36e5), FUSO, 'yyyy-MM-dd');   // das 22h às 6h conta como a mesma noite
+  if (p.getProperty('BACKUP_ULT') && p.getProperty('BACKUP_NOITE') === noite) return;
+  const pasta = subPasta_(pastaRaiz_(), 'Backups'), copia = lock_(() => db_().copy('Portal ROMSEG – Backup ' + noite));
+  DriveApp.getFileById(copia.getId()).moveTo(pasta);
+  const s = copia.getSheetByName('Sessoes'); if (s && s.getLastRow() > 1) s.getRange(2, 1, s.getLastRow() - 1, ABAS.Sessoes.length).clearContent();   // a cópia não leva acessos abertos
+  p.setProperty('BACKUP_ULT', agora_()); p.setProperty('BACKUP_NOITE', noite);
+  const l = [], it = pasta.getFiles(); while (it.hasNext()) { const f = it.next(), m = String(f.getName()).match(/^Portal ROMSEG – Backup (\d{4}-\d{2}-\d{2})$/); if (m) l.push({ f: f, d: m[1] }); }
+  backupsVelhos_(l.map(x => x.d).filter((d, i, a) => a.indexOf(d) === i)).forEach(d => l.filter(x => x.d === d).forEach(x => x.f.setTrashed(true)));
+}
+function backupsVelhos_(dias) {
+  const o = dias.slice().sort(), fica = {}; o.slice(-BACKUPS).forEach(d => fica[d] = 1);
+  const mes = {}; o.forEach(d => { if (!mes[d.slice(0, 7)]) mes[d.slice(0, 7)] = d; }); Object.keys(mes).sort().slice(-12).forEach(m => fica[mes[m]] = 1);
+  return o.filter(d => !fica[d]);
+}
+function backupFotos_(p, ate) {
+  const l = rows_('Midias').filter(m => m.arquivo && !m.copia); let n = 0, feitas = {};
+  const grava = () => { if (Object.keys(feitas).length) lock_(() => rows_('Midias').forEach(m => { if (feitas[m.chave] && !m.copia) { m.copia = feitas[m.chave]; write_('Midias', m._row, m); } })); feitas = {}; };
+  if (l.length) {
+    const pasta = subPasta_(subPasta_(pastaRaiz_(), 'Backups'), 'Fotos e documentos');
+    for (let i = 0; i < l.length && Date.now() < ate; i++) {
+      try { const f = DriveApp.getFileById(l[i].arquivo); feitas[l[i].chave] = f.makeCopy(limpaNome_(l[i].chave + ' - ' + f.getName()), pasta).getId(); n++; } catch (e) { }
+      if (i % 25 === 24) grava();
+    }
+    grava();
+  }
+  p.setProperty('BACKUP_FOTOS_FALTA', String(l.length - n));
+}
+/* abre o arquivo original; se ele foi apagado do Drive, usa a cópia do backup */
+function blobMidia_(m) { try { return DriveApp.getFileById(m.arquivo).getBlob(); } catch (e) { if (!m.copia) throw e; return DriveApp.getFileById(m.copia).getBlob(); } }
 function auth_(token, soAdmin) {
   if (!token) throw Error('SESSAO|Faça login novamente.');
   const s = rows_('Sessoes').find(x => x.token === token);
+  if (s && s.expira === 'limpar') throw Error('SESSAO|Acesso encerrado pelo administrador.');   // o aparelho apaga a cópia local
   if (!s || s.expira < agora_()) throw Error('SESSAO|Sua sessão expirou. Faça login novamente.');
   const u = rows_('Usuarios').find(x => x.id === s.usuario);
   if (!u || u.ativo !== 'Sim') throw Error('SESSAO|Acesso desativado.');
@@ -260,12 +344,14 @@ function sair(token) {
 
 function trocarSenha(token, atual, nova) {
   const u = auth_(token);
-  if (hash_(String(atual || ''), u.salt) !== u.hash) throw Error('Senha atual incorreta.');
-  if (String(nova || '').length < 6) throw Error('A nova senha precisa ter pelo menos 6 caracteres.');
+  bloqueado_(u.id);
+  if (hash_(String(atual || ''), u.salt) !== u.hash) { errou_(u.id, u, u.login); throw Error('Senha atual incorreta.'); }
+  exigeSenha_(nova, u.login);
+  if (String(nova) === String(atual)) throw Error('A nova senha precisa ser diferente da atual.');
   return lock_(() => {
     const x = rows_('Usuarios').find(y => y.id === u.id);
     x.salt = Utilities.getUuid(); x.hash = hash_(nova, x.salt); x.atualizado = agora_(); x.atualizadoPor = u.login;
-    write_('Usuarios', x._row, x); return true;
+    write_('Usuarios', x._row, x); derrubar_(u.id, token); log_(u, 'trocou a senha', ''); return true;
   });
 }
 
@@ -286,7 +372,7 @@ function duplicado_(todos, id, lg, em) {
 function cadastrar(d) {
   d = d || {};
   const v = validaUsuario_(d);
-  if (String(d.senha || '').length < 6) throw Error('A senha precisa ter pelo menos 6 caracteres.');
+  exigeSenha_(d.senha, v.lg);
   return lock_(() => {
     const todos = rows_('Usuarios');
     if (todos.filter(x => x.ativo === 'Pendente').length >= 30) throw Error('Há muitos cadastros aguardando aprovação. Fale com o administrador.');
@@ -335,8 +421,9 @@ function salvarUsuario(token, d) {
     if (novo) u = { id: Utilities.getUuid() };
     u.nome = nome; u.login = lg; u.email = em; u.perfil = d.perfil; u.empresas = emps.join(','); u.ativo = d.ativo === 'Não' ? 'Não' : d.ativo === 'Pendente' ? 'Pendente' : 'Sim';
     if (d.senha) {
-      if (String(d.senha).length < 6) throw Error('A senha precisa ter pelo menos 6 caracteres.');
+      exigeSenha_(d.senha, lg);
       u.salt = Utilities.getUuid(); u.hash = hash_(d.senha, u.salt);
+      if (!novo) derrubar_(u.id, token); CacheService.getScriptCache().remove(chFalha_(u.id));
     } else if (novo) throw Error('Informe uma senha provisória para o novo usuário.');
     u.atualizado = agora_(); u.atualizadoPor = adm.login;
     if (novo) append_('Usuarios', u); else write_('Usuarios', u._row, u);
@@ -547,7 +634,7 @@ function assinaturaInstrutor(token, a) {
   const chave = i.usuario ? (rows_('Usuarios').find(x => x.id === i.usuario && x.ativo === 'Sim') || {}).assinatura : i.ass, m = chave && rows_('Midias').find(x => x.chave === chave && /^assinatura:/.test(x.registro));
   if (!m) return '';
   if (t) log_(u, 'emitiu certificados com a assinatura de ' + i.nome, t.curso + ' ' + a.turma);
-  return Utilities.base64Encode(DriveApp.getFileById(m.arquivo).getBlob().getBytes());
+  return Utilities.base64Encode(blobMidia_(m).getBytes());
 }
 
 /* ===================== TAREFAS (PGR) =====================
@@ -615,7 +702,7 @@ function baixarAnexo(token, chave) {
   const m = rows_('Midias').find(x => x.chave === String(chave)); if (!m || !/^anx-/.test(m.chave)) throw Error('Arquivo não encontrado.');
   const dono = rows_('Registros').find(x => x.id === m.registro);
   if (!PERM[u.perfil][dono && dono.modulo === 'treinamento' ? 'trei' : 'tar']) throw Error('Sem permissão.');
-  const b = DriveApp.getFileById(m.arquivo).getBlob();
+  const b = blobMidia_(m);
   return { mime: m.mime, b64: Utilities.base64Encode(b.getBytes()) };
 }
 function pastaTarefa_(t) {
@@ -880,7 +967,7 @@ function midias(token, chaves) {
   chaves.slice(0, 20).forEach(k => {
     const m = mapa[k]; if (!m) return;
     if (/^assinatura:/.test(m.registro) && m.registro !== 'assinatura:' + u.id) return;   // assinatura: só para o dono
-    try { out[k] = { mime: m.mime, b64: Utilities.base64Encode(DriveApp.getFileById(m.arquivo).getBlob().getBytes()) }; } catch (e) { }
+    try { out[k] = { mime: m.mime, b64: Utilities.base64Encode(blobMidia_(m).getBytes()) }; } catch (e) { }
   });
   return out;
 }
@@ -935,7 +1022,9 @@ function excluirRegistro_(u, id, todos) {
 function sincronizar(token, req) {
   const u = auth_(token);
   req = req || {};
-  return lock_(() => {
+  const saida = lock_(() => {
+    const se = rows_('Sessoes').find(s => s.token === token), fim = new Date(Date.now() + DIAS_SESSAO * 864e5).toISOString();
+    if (se && Date.parse(fim) - Date.parse(se.expira) > 2 * 864e5) { se.expira = fim; write_('Sessoes', se._row, se); }   // quem usa continua conectado
     // depois de uma limpeza, o aparelho apaga a cópia local antes de enviar ou receber qualquer coisa
     const limpeza = PropertiesService.getScriptProperties().getProperty('LIMPEZA') || '';
     if (limpeza && req.limpeza === undefined) throw Error('Há uma versão nova do portal. Recarregue a página para atualizar.');
@@ -975,4 +1064,6 @@ function sincronizar(token, req) {
       usuarios: rows_('Usuarios').filter(novos).map(x => PERM[u.perfil].admin ? pubUser_(x) : { id: x.id, nome: x.nome, perfil: x.perfil, ativo: x.ativo })
     };
   });
+  if (PERM[u.perfil].admin && !saida.limpar) { const p = PropertiesService.getScriptProperties(); saida.backup = { em: p.getProperty('BACKUP_ULT') || '', erro: p.getProperty('BACKUP_ERRO') || '', fotos: p.getProperty('BACKUP_FOTOS_FALTA') || '', ativo: !!p.getProperty('BACKUP_ATIVO') }; }
+  return saida;
 }

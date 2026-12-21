@@ -3,8 +3,8 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.15.1';
-const VERSAO_SERVIDOR = 13;   // versão do Codigo.gs que este app espera
+const VERSAO_APP = '0.16.0';
+const VERSAO_SERVIDOR = 14;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -167,7 +167,7 @@ async function sincronizar(manual) {
   if (S.sync.rodando) { S.sync.denovo = true; return; }
   if (!navigator.onLine) { if (manual) toast('Sem internet. Os dados ficam guardados no aparelho e serão enviados quando conectar.', 5000); status(); return; }
   S.sync.rodando = true; S.sync.erro = ''; status();
-  let mudou = false;
+  let mudou = false; const tk = S.token;
   try {
     for (let volta = 0; volta < 20; volta++) {
       const fila = (await DB.all('fila')).filter(f => !f.erro);
@@ -184,6 +184,8 @@ async function sincronizar(manual) {
         }
       });
       const res = await api('sincronizar', S.token, { desde, limpeza: (await kv.get('limpeza')) || '', ops: lote.map(f => { const c = Object.assign({}, f); delete c.enviados; return c; }) });
+      if (S.token !== tk) return;   // saiu enquanto esperava a resposta: não grava nada no aparelho
+      if (res.backup) await kv.set('backup', S.backup = res.backup);
       if (res.limpar) { await umPorVez(() => limpaAparelho(res.limpar)); await carregarMemoria(); mudou = true; continue; }
       await umPorVez(async () => {
       for (const r of res.resultados) {
@@ -244,7 +246,7 @@ async function sincronizar(manual) {
     }
   } catch (e) {
     S.sync.erro = e.message;
-    if (/^SESSAO\|/.test(e.message)) { S.sync.erro = e.message.split('|')[1]; sessaoExpirada(); }
+    if (/^SESSAO\|/.test(e.message)) { S.sync.erro = e.message.split('|')[1]; if (S.token === tk) sessaoExpirada(S.sync.erro); }
   } finally {
     S.sync.rodando = false;
     await carregarMemoria();
@@ -307,7 +309,22 @@ function telaMais() {
   $$('[data-k]').forEach(b => b.onclick = () => M[b.dataset.k]());
   window.scrollTo(0, 0);
 }
-async function sessaoExpirada() {
+/* Apaga tudo o que o portal guardou neste aparelho. Só ficam o endereço do servidor e os votos de uma eleição da CIPA em curso. */
+async function apagaAparelho() {
+  S.token = ''; await esperarSync();
+  await umPorVez(async () => {
+    const fica = (await DB.all('kv')).filter(x => ['api', 'limpeza'].includes(x.k) || /^votos:/.test(x.k));
+    for (const s of ['empresas', 'registros', 'usuarios', 'fila', 'midias', 'kv']) await DB.limpar(s);
+    for (const x of fica) await DB.put('kv', x);
+  });
+  try { localStorage.removeItem('romseg_formvisto'); } catch (e) { }
+  S.user = null; S.empresaId = ''; S.assSrc = ''; S.cfg = {}; S.vistoCli = null; S.backup = null; S.sync.ultima = ''; IDX_EMP = null; $('#print').innerHTML = ''; await carregarMemoria(); status();
+}
+/* urna da CIPA aberta neste aparelho: apagar agora perderia a eleição */
+const temUrna = () => S.registros.some(r => { try { return r.modulo === 'cipa' && !r.excluido && !r.dados.resultado && localStorage.getItem('urna:' + r.id); } catch (e) { return false; } });
+async function sessaoExpirada(msg) {
+  const obriga = /desativado|encerrado/.test(msg || '');
+  if (obriga || (!S.fila.length && !temUrna())) { S.token = ''; setTimeout(async () => { await apagaAparelho(); toast(obriga ? msg + ' Os dados foram apagados deste aparelho.' : 'Sua sessão expirou. Entre novamente.', 7000); telaLogin(); }, 0); return; }
   S.token = ''; await kv.set('token', '');
   toast('Sua sessão expirou. Entre novamente; os dados não enviados continuam guardados.', 6000);
   telaLogin();
@@ -360,7 +377,7 @@ function telaLogin() {
     if (outro) { await kv.set('empresa', ''); S.empresaId = ''; }
     busy(true, 'Baixando dados…'); await sincronizar(); busy(false);
     if (S.sync.erro) toast(S.sync.erro, 5000);
-    carregaAssinatura(); mural();
+    carregaAssinatura(); mural(); if (r.fraca) trocarSenha(d.senha);
   };
 }
 
@@ -372,7 +389,7 @@ function telaCadastro() {
    <div class="f"><label>Nome completo</label><input name="nome" required autocomplete="name"></div>
    <div class="f"><label>Usuário (para entrar no portal)</label><input name="login" required autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Ex.: maria.silva"></div>
    <div class="f"><label>E-mail (opcional)</label><input name="email" type="email" autocomplete="email"></div>
-   <div class="f"><label>Senha (mínimo 6 caracteres)</label><input name="senha" type="password" required autocomplete="new-password"></div>
+   <div class="f"><label>Senha (8 ou mais, com letras e números)</label><input name="senha" type="password" required autocomplete="new-password"></div>
    <div class="f"><label>Repita a senha</label><input name="senha2" type="password" required autocomplete="new-password"></div>
    <button class="pri" style="width:100%">Enviar cadastro</button>
    <p style="text-align:center;margin:14px 0 0"><a href="#" id="lVolta"><em class="i i-volta"></em> Voltar para o login</a></p></form>`;
@@ -381,7 +398,7 @@ function telaCadastro() {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target));
     if (d.senha !== d.senha2) return toast('As senhas não conferem.');
-    if (d.senha.length < 6) return toast('A senha precisa ter pelo menos 6 caracteres.');
+    if (!senhaBoa(d.senha)) return toast('A senha precisa ter 8 ou mais caracteres, com letras e números.', 5000);
     delete d.senha2;
     let r; try { r = await call('Enviando…', 'cadastrar', d); } catch (x) { return; }
     $('#view').innerHTML = `<div class="box">${MARCA}<h2>Cadastro enviado</h2><p>Seu usuário é <b>${esc(r.login)}</b>.</p>
@@ -392,10 +409,14 @@ function telaCadastro() {
 }
 
 async function sair() {
-  const n = S.fila.length;
-  if (n && !(await confirma(`Há ${n} alteração(ões) ainda não enviadas. Se sair, elas continuam guardadas e serão enviadas no próximo login neste aparelho. Sair mesmo assim?`, 'Sair'))) return;
+  if (S.fila.length && navigator.onLine) { busy(true, 'Enviando o que falta…'); try { await sincronizar(); await esperarSync(); } finally { busy(false); } if (!S.token) return; }
+  const n = S.fila.length, urna = temUrna();
+  // com algo ainda não enviado, a cópia fica no aparelho para não perder trabalho; sem pendências, sai limpo
+  if (n || urna) { if (!(await confirma(`${urna ? 'Há uma eleição da CIPA aberta neste aparelho.' : `Há ${n} alteração(ões) ainda não enviadas.`} Para não perder nada, os dados continuam guardados neste aparelho até o próximo login. Sair mesmo assim?`, 'Sair'))) return; }
+  else if (!(await confirma(navigator.onLine ? 'Sair do portal? Os dados guardados neste aparelho serão apagados e baixados de novo no próximo acesso.' : 'Você está sem internet. Se sair, os dados deste aparelho são apagados e só dá para entrar de novo com conexão. Sair mesmo assim?', 'Sair'))) return;
   if (navigator.onLine) api('sair', S.token).catch(() => { });
-  S.token = ''; await kv.set('token', ''); telaLogin();
+  if (n || urna) { S.token = ''; await kv.set('token', ''); } else { busy(true, 'Saindo…'); try { await apagaAparelho(); } finally { busy(false); } }
+  telaLogin();
 }
 
 /* ===================== ESCOLHA DA EMPRESA ===================== */
@@ -4320,6 +4341,7 @@ function mural() {
    <div class="cab"><div><small>${(t => t[0].toUpperCase() + t.slice(1))(new Date(h + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }))}</small><h1>${hr < 12 ? 'Bom dia' : hr < 18 ? 'Boa tarde' : 'Boa noite'}, ${esc(String(S.user.nome).split(' ')[0])}</h1></div><button class="pri" id="mEmp">Escolher empresa</button></div>
    ${isAdm() && S.versaoServ && S.versaoServ < VERSAO_SERVIDOR ? `<div class="erro"><b>O servidor (Apps Script) está desatualizado</b> – versão ${S.versaoServ}, o portal precisa da ${VERSAO_SERVIDOR}. Cole o Código.gs mais recente do GitHub e faça Implantar › Gerenciar implantações › Nova versão. Até lá, periodicidades e outros dados novos não são gravados.</div>` : ''}
    ${isAdm() && pendUsr() ? `<div class="aviso">${pendUsr()} cadastro(s) aguardando sua aprovação. <a href="#" id="lUsr">Ver</a></div>` : ''}
+   ${isAdm() && S.backup && sitBk()[0] !== 's-ok' ? `<div class="aviso"><b>${sitBk()[1]}.</b> ${sitBk()[2]}</div>` : ''}
    ${S.fila.some(f => f.erro) ? '<div class="erro">Há alterações que não puderam ser enviadas. <a href="#" id="lPend">Ver detalhes</a></div>' : ''}
    ${avisos.length ? `<div class="mural av"><em class="i i-aviso"></em><div>${avisos.map(r => `<div><b>${esc(SEMANA[difDias(seg, r.dados.data)] || fmtD(r.dados.data))}:</b> ${esc(r.dados.obs || r.dados.local)}</div>`).join('')}</div></div>` : ''}
    ${meusHoje.length ? `<div class="sec"><h2>Sua agenda de hoje</h2><div style="padding:4px 20px 8px">${meusHoje.map(r => { const d = r.dados; if (ehFolga(d)) return `<div class="hoje"><div><span class="tag s-na">${esc(d.turno)}</span> <b>Folga</b>${d.obs ? `<br><span class="hint">${esc(d.obs)}</span>` : ''}</div></div>`; return `<div class="hoje">
@@ -4347,6 +4369,14 @@ function mural() {
   $$('#view [data-emp]').forEach(tr => tr.onclick = async e => { e.preventDefault(); await escolher(tr.dataset.emp, true); tr.dataset.go === 'val' ? validades() : tr.dataset.go === 'cipa' ? cipaLista() : plano(); });
   window.scrollTo(0, 0);
 }
+/* situação do backup noturno: [cor, etiqueta, explicação] */
+function sitBk() {
+  const b = S.backup || {}, em = b.em ? new Date(b.em).toLocaleString('pt-BR') : '';
+  if (!b.ativo) return ['s-ab', 'Backup não programado', 'No editor do Apps Script, execute a função <b>ativarBackup</b> uma vez. Ele passa a rodar todas as noites, entre 22h e 6h.'];
+  if (b.erro) return ['s-nc', 'Backup com erro', esc(b.erro) + (em ? ` · última cópia em ${em}` : '')];
+  if (Date.now() - Date.parse(b.em || 0) > 2 * 864e5) return ['s-nc', 'Backup atrasado', em ? `Última cópia em ${em}. Execute <b>ativarBackup</b> de novo no Apps Script.` : 'Nenhuma cópia ainda.'];
+  return ['s-ok', 'Backup em dia', `Roda todas as noites, entre 22h e 6h. Última cópia: ${em}, no Drive, em Portal ROMSEG › Backups. Fotos e documentos: ${+b.fotos ? esc(b.fotos) + ' aguardando cópia' : 'todos copiados'}.`];
+}
 function administracao() {
   if (!isAdm()) return mural();
   VIEW = administracao; menu('ajuste');
@@ -4354,7 +4384,8 @@ function administracao() {
    <button class="tile adm" data-a="usr"><div class="ic"><em class="i i-user"></em></div><div><b>Usuários e perfis</b><span>Acessos, aprovações e senhas</span></div>${pendUsr() ? `<i class="badge">${pendUsr()}</i>` : ''}</button>
    <button class="tile adm" data-a="docs"><div class="ic"><em class="i i-cal"></em></div><div><b>Documentos e prazos</b><span>Lista do controle de validades</span></div></button>
    <button class="tile adm" data-a="cfg"><div class="ic"><em class="i i-ajuste"></em></div><div><b>Configurações do RIO</b><span>Documento de referência e revisão</span></div></button>
-   <button class="tile adm" data-a="imp"><div class="ic"><em class="i i-empresa"></em></div><div><b>Importar empresas</b><span>Planilha de cadastro (.xlsx)</span></div></button></div>`;
+   <button class="tile adm" data-a="imp"><div class="ic"><em class="i i-empresa"></em></div><div><b>Importar empresas</b><span>Planilha de cadastro (.xlsx)</span></div></button></div>
+   <p class="hint" style="margin-top:18px">${sitBk()[0] ? `<span class="tag ${sitBk()[0]}">${sitBk()[1]}</span> ` : ''}${sitBk()[2]}</p>`;
   ligaVolta(mural);
   const A = { usr: abrirUsuarios, docs: docsConfig, cfg: cfgRio, imp: telaImportar, vis: telaImportarVisitas };
   $$('[data-a]').forEach(b => b.onclick = () => A[b.dataset.a]());
@@ -4401,18 +4432,21 @@ async function telaSync() {
 }
 
 /* ===================== MINHA SENHA ===================== */
-function trocarSenha() {
+const senhaBoa = s => s.length >= 8 && /[A-Za-zÀ-ú]/.test(s) && /\d/.test(s);
+function trocarSenha(atual) {
+  atual = typeof atual === 'string' ? atual : '';   // veio do login com senha fraca: não pede de novo a que acabou de digitar
   if (!navigator.onLine) return toast('Para trocar a senha é preciso estar conectado.');
-  dialogo(`<h3 style="margin-top:0">Trocar minha senha</h3>
-   <div class="f" style="margin-bottom:10px"><label>Senha atual</label><input type="password" id="pA"></div>
-   <div class="f" style="margin-bottom:10px"><label>Nova senha (mínimo 6 caracteres)</label><input type="password" id="pN"></div>
-   <div class="f"><label>Repita a nova senha</label><input type="password" id="pR"></div>
-   <div class="dlgbar"><button id="pC">Cancelar</button><button class="pri" id="pS">Salvar</button></div>`, fim => {
+  dialogo(`<h3 style="margin-top:0">${atual ? 'Crie uma senha mais forte' : 'Trocar minha senha'}</h3>
+   <p class="hint">${atual ? 'A sua senha atual é fácil de adivinhar. ' : ''}Use 8 ou mais caracteres, com letras e números. Os outros aparelhos em que você entrou serão desconectados.</p>
+   <div class="f" style="margin-bottom:10px" ${atual ? 'hidden' : ''}><label>Senha atual</label><input type="password" id="pA" autocomplete="current-password"></div>
+   <div class="f" style="margin-bottom:10px"><label>Nova senha</label><input type="password" id="pN" autocomplete="new-password"></div>
+   <div class="f"><label>Repita a nova senha</label><input type="password" id="pR" autocomplete="new-password"></div>
+   <div class="dlgbar"><button id="pC">${atual ? 'Agora não' : 'Cancelar'}</button><button class="pri" id="pS">Salvar</button></div>`, fim => {
     $('#pC').onclick = () => fim();
     $('#pS').onclick = async () => {
-      if ($('#pN').value !== $('#pR').value) return toast('As senhas não conferem.');
-      try { await call('Salvando…', 'trocarSenha', S.token, $('#pA').value, $('#pN').value); } catch (e) { return; }
-      fim(); toast('Senha alterada');
+      if ($('#pN').value !== $('#pR').value) return toast('As senhas não conferem.'); if (!senhaBoa($('#pN').value)) return toast('Use 8 ou mais caracteres, com letras e números.', 5000);
+      try { await call('Salvando…', 'trocarSenha', S.token, atual || $('#pA').value, $('#pN').value); } catch (e) { return; }
+      fim(); toast('Senha alterada. Os outros aparelhos foram desconectados.', 5000);
     };
   });
 }
@@ -4439,9 +4473,9 @@ function usuarios(u) {
     <div class="f c12"><label>E-mail (opcional)</label><input name="email" type="email" value="${esc(u.email)}"></div>
     <div class="f c4"><label>Perfil</label><select name="perfil" id="uP">${PERFIS.map(p => `<option ${(u.perfil || 'Técnico') === p ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
     <div class="f c4"><label>Ativo</label><select name="ativo">${(u.ativo === 'Pendente' ? ['Pendente', 'Sim', 'Não'] : ['Sim', 'Não']).map(p => `<option ${(u.ativo || 'Sim') === p ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
-    <div class="f c4"><label>${u.id ? 'Nova senha (deixe em branco para manter)' : 'Senha provisória'}</label><input name="senha" type="text" autocomplete="off" ${u.id ? '' : 'required'}></div>
+    <div class="f c4"><label>${u.id ? 'Nova senha (deixe em branco para manter)' : 'Senha provisória (8 ou mais, com letras e números)'}</label><input name="senha" type="text" autocomplete="off" ${u.id ? '' : 'required'}></div>
     <div class="c12" id="uE" hidden><label class="lbl">Empresa(s) que este cliente acessa *</label><div id="uEl"></div><input id="uEq" placeholder="Buscar empresa para incluir…" autocomplete="off" aria-label="Buscar empresa"><div id="uEr"></div></div>
-    <div class="c12" style="display:flex;gap:8px;justify-content:flex-end">${u.id ? '<button type="button" id="uN">Cancelar edição</button>' : ''}<button class="pri">Salvar</button></div>
+    <div class="c12" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">${u.id && u.id !== S.user.id ? '<button type="button" class="dan" id="uZ">Desconectar e limpar aparelhos</button><div style="flex:1"></div>' : ''}${u.id ? '<button type="button" id="uN">Cancelar edição</button>' : ''}<button class="pri">Salvar</button></div>
    </div></div></form>
    <p class="hint"><b>Administrador</b>: tudo · <b>Técnico</b>: lança e consulta (edita só o que lançou) · <b>Secretária</b>: por enquanto igual ao técnico — vamos definindo · <b>Cliente</b>: pessoa da empresa atendida; só vê a própria empresa e só lança os dados mensais de indicadores.</p>
    <table class="list"><thead><tr><th>Nome</th><th>Usuário</th><th>Perfil</th><th>Ativo</th></tr></thead><tbody>
@@ -4449,6 +4483,7 @@ function usuarios(u) {
    </tbody></table>`;
   ligaVolta(administracao);
   if ($('#uN')) $('#uN').onclick = () => usuarios();
+  if ($('#uZ')) $('#uZ').onclick = async () => { if (!(await confirma(`Use em caso de celular perdido ou saída da equipe. Todos os aparelhos de ${u.nome} saem do portal e apagam os dados na próxima vez que se conectarem, inclusive o que ainda não foi enviado. Se foi perda ou roubo, defina também uma senha nova. Continuar?`, 'Desconectar'))) return; let n; try { n = await call('Desconectando…', 'encerrarAcessos', S.token, u.id); } catch (e) { return; } toast(n ? `${n} acesso(s) encerrado(s)` : 'Não havia aparelho conectado', 5000); };
   const emps = (u.empresas || []).slice(), pinta = () => {
     $('#uE').hidden = $('#uP').value !== 'Cliente';
     $('#uEl').innerHTML = emps.map((id, i) => `<span class="chip">${esc(nomeEmp(empresa(id)))} <a href="#" data-x="${i}" aria-label="Remover">✕</a></span>`).join('');
@@ -4486,7 +4521,7 @@ const MAPA_EMP = {
 };
 function carregaXlsx() {
   return window.XLSX ? Promise.resolve() : new Promise((ok, no) => {
-    const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+    const s = document.createElement('script'); s.src = 'lib/xlsx.full.min.js';   // guardado no próprio portal: funciona sem internet e não depende de outro site
     s.onload = ok; s.onerror = () => no(Error('Não foi possível carregar o leitor de planilhas. Verifique a internet.')); document.head.appendChild(s);
   });
 }
@@ -4545,7 +4580,7 @@ async function iniciar() {
   S.user = (await kv.get('user')) || null;
   S.empresaId = (await kv.get('empresa')) || '';
   S.sync.ultima = (await kv.get('ultimaSync')) || '';
-  S.cfg = (await kv.get('cfg')) || {};
+  S.cfg = (await kv.get('cfg')) || {}; S.backup = await kv.get('backup');
   await carregarMemoria(); status();
   $$('[data-sync]').forEach(b => b.onclick = () => S.token ? sairTela(telaSync) : null);
   $('#bSair').onclick = () => S.token ? sairTela(sair) : null;
@@ -4556,6 +4591,8 @@ async function iniciar() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizar(); });
   setInterval(() => sincronizar(), 120000);
   if (!S.api) return telaServidor();
+  // aparelho parado há mais de 30 dias, sem nada a enviar: apaga a cópia mesmo sem internet
+  if (S.user && S.sync.ultima && Date.now() - Date.parse(S.sync.ultima) > 30 * 864e5 && !S.fila.length && !temUrna()) { await apagaAparelho(); telaLogin(); return toast('Este aparelho ficou mais de 30 dias sem se conectar. Os dados foram apagados; entre de novo.', 7000); }
   if (!S.token || !S.user) return telaLogin();
   carregaAssinatura();
   mural();            // abre no mural com os dados do aparelho, mesmo sem internet

@@ -145,7 +145,7 @@ O mural mostra prazos do processo eleitoral, reuniões sem ata e mandatos termin
 - Cada pessoa da equipe cadastra a própria em **seu nome › Minha assinatura**. A imagem fica no Drive (`Assinaturas dos usuários`), nunca neste repositório, e o servidor só a entrega ao dono.
 - Sai nos documentos em que o nome de quem assina é igual ao nome do usuário que está gerando.
 
-Requer o Código.gs versão 13.
+Requer o Código.gs versão 14.
 
 ## Limpeza dos lançamentos de teste
 
@@ -183,3 +183,10 @@ Módulo `treinamento` (`PERM.trei`): administrador e secretária lançam, técni
 - **Reimpressão**: a turma guarda uma cópia do texto, conteúdo e instrutor emitidos (`snap`); reimprimir sai igual mesmo que o cadastro mude.
 - **Lista assinada e protocolo de entrega**: arquivos da turma (`anexos`), guardados no Drive. A turma só fica concluída com a lista assinada anexada. O protocolo (`pdfProt`) traz o mini relatório do curso e a ciência do recebimento.
 - **Matriz** (`matriz` e `pessoas`): obrigatórios para todos, por cargo ou por pessoa. Importa e exporta planilha com a data de cada treinamento. Cursos com validade em branco pedem definição; 0 significa que não vence.
+
+## Segurança dos dados
+
+- **Onde ficam**: planilha e pastas no Drive da conta do portal; uma cópia de trabalho em cada aparelho conectado (sem criptografia própria: exija bloqueio de tela). Este repositório é público e nunca deve ter dados de clientes, documentos pessoais ou assinaturas.
+- **Senhas**: 8 ou mais caracteres, com letras e números (`senhaFraca_`). Cinco erros bloqueiam o usuário por 15 minutos. Trocar a senha encerra os outros acessos.
+- **Acessos**: expiram após 30 dias sem uso. Sair apaga a cópia do aparelho, exceto se houver algo não enviado ou eleição da CIPA aberta. Em **Usuários**, "Desconectar e limpar aparelhos" apaga a cópia na próxima conexão; desativar o usuário também.
+- **Backup**: todas as noites, entre 22h e 6h (`backupNoturno`, horários em `HORAS_BACKUP`), em `Portal ROMSEG / Backups`: 30 cópias diárias do banco e a primeira de cada mês por 12 meses. Fotos, anexos e assinaturas são copiados um a um para `Fotos e documentos`; se o original for apagado, o portal usa a cópia. Ligar: executar `ativarBackup` uma vez no editor, **antes** de implantar a versão (o Google pede uma autorização nova). A situação aparece em Administração e, se houver problema, no mural do administrador.
