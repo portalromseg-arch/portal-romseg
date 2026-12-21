@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 6;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 7;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 90;              // sessão longa: permite abrir o app offline
 
@@ -39,15 +39,16 @@ const CONFIG_PADRAO = { rio_doc: '', rio_rev: '0', validade_docs: JSON.stringify
 const PERFIS = ['Administrador', 'Técnico', 'Secretária', 'Cliente'];
 /* O que cada perfil pode fazer. Vamos ajustando aos poucos.
    editar: true = qualquer registro | 'proprios' = só os que ele criou
+   interno: controle de validades da própria Romseg (ASO, equipamentos, contratos, treinamentos); os técnicos nem recebem esses dados
    Cliente: pessoa da empresa atendida. Só enxerga a(s) empresa(s) dela e só lança os dados mensais de indicadores.
    agenda (cronograma): true = monta e altera tudo | 'atribuidas' = só as visitas dela */
 const PERM = {
-  'Administrador': { lancar: true, editar: true, excluir: true, admin: true, agenda: true },
+  'Administrador': { lancar: true, editar: true, excluir: true, admin: true, agenda: true, interno: true },
   'Técnico': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: 'atribuidas' },
-  'Secretária': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: true },
+  'Secretária': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: true, interno: true },
   'Cliente': { lancar: false, editar: false, excluir: false, admin: false, agenda: false, cliente: true }
 };
-const MODULOS = ['rio', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao', 'indicador'];
+const MODULOS = ['rio', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao', 'indicador', 'interno'];
 
 /* ===================== INSTALAÇÃO ===================== */
 function instalar() {
@@ -83,13 +84,13 @@ function redefinirSenhaAdmin() {
 
 /* LIMPEZA DOS TESTES – execute uma vez pelo editor, antes de começar o uso oficial.
    Apaga os lançamentos (RIO, CIPA, inspeções, auditorias, validades, plano de ação e dados mensais) e as fotos deles.
-   MANTÉM: usuários e assinaturas, empresas, cronograma/visitas e configurações.
+   MANTÉM: usuários e assinaturas, empresas, cronograma/visitas, controle interno da Romseg e configurações.
    Antes de apagar, guarda uma cópia da planilha e as fotos numa pasta "Backup antes da limpeza" no Drive. */
 function limparLancamentosDeTeste() {
   lock_(() => {
     const p = PropertiesService.getScriptProperties(), quando = agora_();
     const regs = rows_('Registros'), mids = rows_('Midias');
-    const fica = regs.filter(r => r.modulo === 'agenda'), ficaM = mids.filter(m => /^assinatura:/.test(m.registro));
+    const fica = regs.filter(r => r.modulo === 'agenda' || r.modulo === 'interno'), ficaM = mids.filter(m => /^assinatura:/.test(m.registro));
     // 1. cópia de segurança: se falhar aqui, nada é apagado
     const pasta = pastaRaiz_().createFolder('Backup antes da limpeza ' + quando.slice(0, 16).replace('T', ' ').replace(':', 'h'));
     const copia = db_().copy('Portal ROMSEG – Banco de dados (backup ' + quando.slice(0, 10) + ')');
@@ -103,7 +104,7 @@ function limparLancamentosDeTeste() {
     p.setProperty('LIMPEZA', quando);
     log_(null, 'limpeza dos testes', (regs.length - fica.length) + ' lançamentos apagados');
     Logger.log('PRONTO. Apagados: ' + (regs.length - fica.length) + ' lançamentos e ' + (mids.length - ficaM.length) + ' fotos/arquivos.');
-    Logger.log('Mantidos: ' + fica.length + ' itens do cronograma, ' + rows_('Usuarios').length + ' usuários e ' + rows_('Empresas').length + ' empresas.');
+    Logger.log('Mantidos: ' + fica.length + ' itens do cronograma e do controle interno, ' + rows_('Usuarios').length + ' usuários e ' + rows_('Empresas').length + ' empresas.');
     Logger.log('Backup: ' + pasta.getUrl());
   });
 }
@@ -396,11 +397,12 @@ function salvarRegistro_(u, o, todos) {
   if (!/^[\w-]{8,80}$/.test(String(o.id || ''))) throw Error('Identificador inválido.');
   if (MODULOS.indexOf(o.modulo) < 0) throw Error('Módulo inválido.');
   if (!o.empresa) throw Error('Registro sem empresa.');
-  if (o.empresa === '*' && o.modulo !== 'agenda') throw Error('Registro sem empresa.');
+  if (o.empresa === '*' && o.modulo !== 'agenda' && o.modulo !== 'interno') throw Error('Registro sem empresa.');
   const ex = todos.find(x => x.id === o.id);
   if (ex && (ex.modulo !== o.modulo || (o.modulo !== 'agenda' && ex.empresa !== String(o.empresa)))) throw Error('Identificador já usado em outro registro.');
   if (o.modulo === 'agenda') return salvarAgenda_(u, o, ex, todos);
   if (o.modulo === 'indicador') return salvarIndicador_(u, o, ex, todos);
+  if (o.modulo === 'interno') return salvarInterno_(u, o, ex, todos);
   if (o.modulo === 'rio') {
     const d = o.dados || {};
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data || '')) throw Error('RIO sem data da ocorrência.');
@@ -437,6 +439,22 @@ function salvarIndicador_(u, o, ex, todos) {
   if (json.length > 45000) throw Error('Registro grande demais. Reduza os textos.');
   const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, criadoPorId: u.id, excluido: '' };
   r.empresa = emp; r.modulo = 'indicador'; r.data = d.mes + '-01'; r.json = json; r.excluido = ''; r.atualizado = agora_(); r.atualizadoPor = u.login;
+  if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
+  return { obj: regPub_(r) };
+}
+
+/* Controle interno da Romseg: só administrador e secretária */
+function salvarInterno_(u, o, ex, todos) {
+  const d = o.dados || {};
+  if (!PERM[u.perfil].interno) throw Error('Sem permissão.');
+  if (['aso', 'equip', 'contrato', 'treino'].indexOf(d.tipo) < 0) throw Error('Tipo inválido.');
+  if (!String(d.nome || '').trim()) throw Error('Informe o nome.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data || '') || (d.vencimento && !/^\d{4}-\d{2}-\d{2}$/.test(d.vencimento))) throw Error('Data inválida.');
+  if (ex && (o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
+  const json = JSON.stringify(d);
+  if (json.length > 20000) throw Error('Registro grande demais. Reduza os textos.');
+  const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, criadoPorId: u.id, excluido: '' };
+  r.empresa = '*'; r.modulo = 'interno'; r.data = d.vencimento || ''; r.json = json; r.atualizado = agora_(); r.atualizadoPor = u.login;
   if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
   return { obj: regPub_(r) };
 }
@@ -604,7 +622,7 @@ function excluirRegistro_(u, id, todos) {
   if (ehCliente_(u)) throw Error('Sem permissão para excluir.');
   const ex = todos.find(x => x.id === id);
   if (!ex) return { obj: null };
-  if (!(PERM[u.perfil].excluir || (ex.modulo === 'agenda' && PERM[u.perfil].agenda === true))) throw Error('Sem permissão para excluir.');
+  if (!(PERM[u.perfil].excluir || (ex.modulo === 'agenda' && PERM[u.perfil].agenda === true) || (ex.modulo === 'interno' && PERM[u.perfil].interno))) throw Error('Sem permissão para excluir.');
   ex.excluido = 'Sim'; ex.atualizado = agora_(); ex.atualizadoPor = u.login;
   write_('Registros', ex._row, ex);
   log_(u, 'excluiu registro', ex.modulo + ' ' + id);
@@ -653,7 +671,7 @@ function sincronizar(token, req) {
       cfg: cfg_(),
       resultados: resultados,
       empresas: rows_('Empresas').filter(novos).map(e => limpa_(e)),
-      registros: todos.filter(novos).map(regPub_),
+      registros: todos.filter(novos).filter(x => x.modulo !== 'interno' || PERM[u.perfil].interno).map(regPub_),
       // o administrador recebe o cadastro completo; os demais, só nome e perfil (para o cronograma)
       usuarios: rows_('Usuarios').filter(novos).map(x => PERM[u.perfil].admin ? pubUser_(x) : { id: x.id, nome: x.nome, perfil: x.perfil, ativo: x.ativo })
     };

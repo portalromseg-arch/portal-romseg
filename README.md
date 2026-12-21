@@ -145,8 +145,12 @@ O mural mostra prazos do processo eleitoral, reuniões sem ata e mandatos termin
 - Cada pessoa da equipe cadastra a própria em **seu nome › Minha assinatura**. A imagem fica no Drive (`Assinaturas dos usuários`), nunca neste repositório, e o servidor só a entrega ao dono.
 - Sai nos documentos em que o nome de quem assina é igual ao nome do usuário que está gerando.
 
-Requer o Código.gs versão 6.
+Requer o Código.gs versão 7.
 
 ## Limpeza dos lançamentos de teste
 
-No editor do Apps Script, execute **limparLancamentosDeTeste**. Mantém usuários, assinaturas, empresas, cronograma e configurações; apaga os demais lançamentos. Antes, guarda a planilha e as fotos em `Portal ROMSEG / Backup antes da limpeza …`. Cada aparelho apaga a cópia local na sincronização seguinte.
+No editor do Apps Script, execute **limparLancamentosDeTeste**. Mantém usuários, assinaturas, empresas, cronograma, controle interno e configurações; apaga os demais lançamentos. Antes, guarda a planilha e as fotos em `Portal ROMSEG / Backup antes da limpeza …`. Cada aparelho apaga a cópia local na sincronização seguinte.
+
+## Controle interno da Romseg
+
+Validades da própria Romseg (módulo `interno`): ASOs da equipe, equipamentos de medição, contratos e treinamentos. Só Administrador e Secretária recebem esses dados do servidor (`PERM.interno`). Alerta 60 dias antes no mural; **Renovar** guarda a data anterior no histórico. A limpeza dos testes não apaga este módulo.

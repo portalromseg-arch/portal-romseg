@@ -3,8 +3,8 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.8.3';
-const VERSAO_SERVIDOR = 6;   // versão do Codigo.gs que este app espera
+const VERSAO_APP = '0.9.0';
+const VERSAO_SERVIDOR = 7;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -227,11 +227,13 @@ async function sincronizar(manual) {
       const regs = res.registros.filter(r => !pend.has(r.id));
       if (regs.length) { await DB.putMany('registros', regs); mudou = true; }
       if (res.usuarios.length) { await DB.putMany('usuarios', res.usuarios); mudou = true; }
+      const perfilAntes = (S.user || {}).perfil;
       S.user = res.usuario; await kv.set('user', S.user);
+      if (!perm().interno) for (const x of await DB.all('registros')) if (x.modulo === 'interno') await DB.del('registros', x.id);
       if (ehCliente()) await limpaCliente();
       if (res.cfg) { S.cfg = res.cfg; await kv.set('cfg', S.cfg); }
       S.versaoServ = res.versao || 1;
-      await kv.set('desde', res.agora);
+      await kv.set('desde', perfilAntes && perfilAntes !== S.user.perfil ? '' : res.agora);   // mudou de perfil: baixa tudo de novo
       S.sync.ultima = new Date().toISOString(); await kv.set('ultimaSync', S.sync.ultima);
       });
       if (fila.length <= lote.length) break;
@@ -259,8 +261,8 @@ function status() {
    Ficam o cronograma, as empresas, os usuários e a assinatura; depois baixa tudo de novo. */
 async function limpaAparelho(marca) {
   const ag = {};
-  for (const x of await DB.all('registros')) if (x.modulo === 'agenda') ag[x.id] = 1; else await DB.del('registros', x.id);
-  for (const f of await DB.all('fila')) if (!(f.tipo === 'empresa' || (f.tipo === 'registro' && f.obj.modulo === 'agenda') || (f.tipo === 'excluir' && ag[f.id]))) await DB.del('fila', f.opId);
+  for (const x of await DB.all('registros')) if (x.modulo === 'agenda' || x.modulo === 'interno') ag[x.id] = 1; else await DB.del('registros', x.id);
+  for (const f of await DB.all('fila')) if (!(f.tipo === 'empresa' || (f.tipo === 'registro' && (f.obj.modulo === 'agenda' || f.obj.modulo === 'interno')) || (f.tipo === 'excluir' && ag[f.id]))) await DB.del('fila', f.opId);
   for (const m of await DB.all('midias')) if (m.chave !== (S.user || {}).assinatura) await DB.del('midias', m.chave);
   await kv.set('conflitos', []); await kv.set('desde', ''); await kv.set('limpeza', marca);
 }
@@ -277,13 +279,13 @@ function menu(qual) {
   if (qual) AREA = qual;
   document.body.classList.remove('entrada');
   const itens = ehCliente() ? [['graf', 'Dados mensais', 1, ''], ['mais', 'Mais', 1, '']] : [['mural', 'Mural', 1, ''], ['empresa', 'Empresas', 1, ''], ['cal', 'Cronograma', 1, ''],
-    ['graf', 'Controle de visitas', perm().agenda === true, 'so-d sub'], ['ajuste', 'Administração', isAdm(), 'so-d'], ['mais', 'Mais', 1, 'so-m']].filter(x => x[2]);
-  const mob = ehCliente() ? AREA : AREA === 'graf' ? 'cal' : AREA === 'ajuste' ? 'mais' : AREA, pend = isAdm() ? pendUsr() : 0;
+    ['graf', 'Controle de visitas', perm().agenda === true, 'so-d sub'], ['escudo', 'Controle interno', perm().interno, 'so-d'], ['ajuste', 'Administração', isAdm(), 'so-d'], ['mais', 'Mais', 1, 'so-m']].filter(x => x[2]);
+  const mob = ehCliente() ? AREA : AREA === 'graf' ? 'cal' : AREA === 'ajuste' || AREA === 'escudo' ? 'mais' : AREA, pend = isAdm() ? pendUsr() : 0;
   $('#menuI').classList.toggle('dois', itens.length === 2);
   $('#menuI').innerHTML = itens.map(([k, l, , c]) => `<button class="${c} ${k === AREA || (k === 'mais' && k === mob) ? 'on' : k === mob ? 'on-m' : ''}" ${k === AREA ? 'aria-current="page"' : ''} data-ir="${k}"><em class="i i-${k}"></em><span>${l}</span>${pend && (k === 'ajuste' || k === 'mais') ? `<span class="n">${pend}</span>` : ''}</button>`).join('');
   $('#topoNome').textContent = (S.user || {}).nome || '';
   $('#bQuem').innerHTML = `<b>${esc((S.user || {}).nome)}</b><span>${esc((S.user || {}).perfil)}</span>`;
-  const ir = { mural, empresa: telaEmpresas, cal: () => { CW = segunda(hoje()); cronograma(); }, graf: ehCliente() ? indLista : controleVisitas, ajuste: administracao, mais: telaMais };
+  const ir = { mural, empresa: telaEmpresas, cal: () => { CW = segunda(hoje()); cronograma(); }, graf: ehCliente() ? indLista : controleVisitas, ajuste: administracao, escudo: interno, mais: telaMais };
   $$('[data-ir]').forEach(b => b.onclick = () => sairTela(ir[b.dataset.ir]));
 }
 function semMenu() { document.body.classList.add('entrada'); }
@@ -294,10 +296,10 @@ function telaMais() {
   VIEW = telaMais; menu('mais'); $('#empTopo').textContent = 'Mais opções';
   const it = (k, ic, t, d) => `<button class="tile" data-k="${k}"><div class="ic"><em class="i i-${ic}"></em></div><div><b>${t}</b><span>${d}</span></div>${SETA}</button>`;
   $('#view').innerHTML = `<div class="cab"><div><small>${esc(S.user.perfil)}</small><h1>${esc(S.user.nome)}</h1></div></div><div class="tiles">
-   ${isAdm() ? it('adm', 'ajuste', 'Administração', 'Usuários, documentos e configurações') : ''}
+   ${perm().interno ? it('int', 'escudo', 'Controle interno Romseg', 'ASOs, equipamentos, contratos e treinamentos') : ''}${isAdm() ? it('adm', 'ajuste', 'Administração', 'Usuários, documentos e configurações') : ''}
    ${ehCliente() ? '' : it('ass', 'lapis', 'Minha assinatura', S.user.assinatura ? 'Cadastrada: sai nos documentos que você assina' : 'Cadastre a imagem para sair nos documentos que você assina')}
    ${it('sync', 'sync', 'Sincronização', 'O que falta enviar e conflitos')}${it('senha', 'chave', 'Trocar senha', 'Altere a sua senha de acesso')}${it('sair', 'sair', 'Sair', 'Encerrar o acesso neste aparelho')}</div>`;
-  const M = { ass: telaAssinatura, adm: administracao, sync: telaSync, senha: trocarSenha, sair };
+  const M = { int: interno, ass: telaAssinatura, adm: administracao, sync: telaSync, senha: trocarSenha, sair };
   $$('[data-k]').forEach(b => b.onclick = () => M[b.dataset.k]());
   window.scrollTo(0, 0);
 }
@@ -471,7 +473,7 @@ function home() {
 function topo(t) { return `<div class="ttl"><button id="bVolta"><em class="i i-volta"></em> Voltar</button><h2>${esc(t)}</h2></div>`; }
 async function sairTela(fn) { if (SUJO && !(await confirma('Há alterações não salvas. Sair mesmo assim?', 'Sair'))) return; SUJO = false; fn(); }
 function ligaVolta(fn) { const b = $('#bVolta'); if (b) b.onclick = () => sairTela(fn || home); }
-function tituloReg(r) { if (!r) return ''; const d = r.dados || {}; return r.modulo === 'agenda' ? 'Cronograma – ' + fmtD(d.data) + ' – ' + ondeVisita(d) : r.modulo === 'indicador' ? 'Dados mensais – ' + mesExt(d.mes) : r.modulo === 'auditoria' ? 'Auditoria – ' + fmtD(d.data) : r.modulo === 'validade' ? 'Validade – ' + (d.doc || '') : r.modulo === 'cipa' ? (d.tipo === 'reuniao' ? 'CIPA – reunião ' + fmtD(d.data) : d.tipo === 'urna' ? 'CIPA – ' + (d.nome || 'urna') : 'CIPA – Gestão ' + (d.gestao || '')) : r.modulo === 'inspecao' ? 'Inspeção – ' + fmtD(d.data) + ' – ' + ((CHECKLISTS[d.modelo] || {}).nome || '') : r.modulo === 'rio' ? 'RIO ' + numStr(d) + ' – ' + (d.tipoOcorr || '') + (d.local ? ' – ' + d.local : '') : d.acao || d.titulo || d.descricao || r.modulo; }
+function tituloReg(r) { if (!r) return ''; const d = r.dados || {}; return r.modulo === 'agenda' ? 'Cronograma – ' + fmtD(d.data) + ' – ' + ondeVisita(d) : r.modulo === 'interno' ? 'Controle interno – ' + (d.nome || '') : r.modulo === 'indicador' ? 'Dados mensais – ' + mesExt(d.mes) : r.modulo === 'auditoria' ? 'Auditoria – ' + fmtD(d.data) : r.modulo === 'validade' ? 'Validade – ' + (d.doc || '') : r.modulo === 'cipa' ? (d.tipo === 'reuniao' ? 'CIPA – reunião ' + fmtD(d.data) : d.tipo === 'urna' ? 'CIPA – ' + (d.nome || 'urna') : 'CIPA – Gestão ' + (d.gestao || '')) : r.modulo === 'inspecao' ? 'Inspeção – ' + fmtD(d.data) + ' – ' + ((CHECKLISTS[d.modelo] || {}).nome || '') : r.modulo === 'rio' ? 'RIO ' + numStr(d) + ' – ' + (d.tipoOcorr || '') + (d.local ? ' – ' + d.local : '') : d.acao || d.titulo || d.descricao || r.modulo; }
 
 /* ===================== PLANO DE AÇÃO INTEGRADO ===================== */
 const ST_PLANO = ['Aberta', 'Em andamento', 'Concluída'];
@@ -2607,6 +2609,79 @@ function docsConfig() {
   draw();
 }
 
+/* ===================== CONTROLE INTERNO DA ROMSEG =====================
+   Validades da própria Romseg: ASO da equipe, calibração de equipamentos, contratos e treinamentos.
+   Só administrador e secretária recebem e enxergam. Do ASO ficam só o tipo e as datas, nada do resultado. */
+const INT_TIPOS = {
+  aso: { um: 'ASO', varios: 'ASOs', nome: 'Colaborador', det: 'Tipo de exame', ops: ['Admissional', 'Periódico', 'Retorno ao trabalho', 'Mudança de riscos ocupacionais', 'Demissional'], data: 'Data do exame', meses: 12 },
+  equip: { um: 'Equipamento de medição', varios: 'Equipamentos', nome: 'Equipamento (marca e modelo)', det: 'Medição', ops: ['Calor (IBUTG)', 'Ruído – dosímetro', 'Ruído – decibelímetro', 'Ruído – calibrador acústico', 'Iluminância (lux)', 'Outro'], ref: 'Nº de série', ref2: 'Nº do certificado de calibração', data: 'Data da calibração', meses: 12 },
+  contrato: { um: 'Contrato', varios: 'Contratos', nome: 'Contratante / contratado', det: 'Objeto do contrato', ref: 'Nº do contrato', data: 'Início da vigência', meses: 12, emp: 1 },
+  treino: { um: 'Treinamento', varios: 'Treinamentos', nome: 'Colaborador', det: 'Treinamento', sug: ['NR-05 CIPA', 'NR-06 EPI', 'NR-10 Segurança em eletricidade', 'NR-20 Inflamáveis e combustíveis', 'NR-33 Espaço confinado', 'NR-35 Trabalho em altura', 'Brigada de incêndio', 'Primeiros socorros', 'Direção defensiva'], ref: 'Instituição / instrutor', data: 'Data do treinamento', meses: 24 }
+};
+const itensInternos = () => S.registros.filter(r => r.modulo === 'interno' && !r.excluido && INT_TIPOS[r.dados.tipo]).map(r => {
+  const d = r.dados, dias = d.vencimento ? difDias(hoje(), d.vencimento) : null;
+  return { r, d, dias, st: dias == null ? 'indet' : dias < 0 ? 'vencido' : dias <= DIAS_AVISO ? 'avencer' : 'ok' };
+}).sort((a, b) => (a.d.vencimento || '9').localeCompare(b.d.vencimento || '9') || a.d.nome.localeCompare(b.d.nome, 'pt-BR'));
+let INTA = 'tudo', INTQ = '';
+function interno() {
+  if (!perm().interno) return mural();
+  VIEW = interno; SUJO = false; menu('escudo'); $('#empTopo').textContent = 'Controle interno Romseg';
+  const todos = itensInternos(), n = st => todos.filter(x => x.st === st).length, q = norm(INTQ).trim();
+  const lista = todos.filter(x => (INTA === 'tudo' || x.d.tipo === INTA) && (!q || norm([x.d.nome, x.d.detalhe, x.d.ref, x.d.ref2, x.d.obs].join(' ')).includes(q)));
+  const alerta = t => todos.filter(x => x.d.tipo === t && (x.st === 'vencido' || x.st === 'avencer')).length;
+  $('#view').innerHTML = `<div class="cab"><div><small>Validades da própria Romseg</small><h1>Controle interno</h1></div><button class="pri" id="nI">+ ${INTA === 'tudo' ? 'Novo item' : 'Novo: ' + INT_TIPOS[INTA].um.toLowerCase().replace('aso', 'ASO')}</button></div>
+   <div class="cards">${[['vencido', 'Vencidos', 1], ['avencer', `A vencer (${DIAS_AVISO} dias)`, 1], ['ok', 'Em dia'], ['indet', 'Sem vencimento']].map(([k, l, a]) => `<div class="card ${a && n(k) ? 'alert' : ''}"><b>${n(k)}</b><span>${l}</span></div>`).join('')}</div>
+   <div class="abas">${[['tudo', 'Tudo'], ...Object.entries(INT_TIPOS).map(([k, t]) => [k, t.varios])].map(([k, l]) => `<button class="${INTA === k ? 'on' : ''}" data-ti="${k}">${l}${k !== 'tudo' && alerta(k) ? ` <span class="nab">${alerta(k)}</span>` : ''}</button>`).join('')}</div>
+   <div class="toolbar"><input id="q" placeholder="Buscar por nome, treinamento, nº de série…" value="${esc(INTQ)}"></div>
+   ${lista.length ? `<div style="overflow:auto"><table class="list"><thead><tr><th>Item</th><th class="hide-m">Detalhe</th><th class="hide-m">Data</th><th>Vencimento</th><th>Situação</th></tr></thead><tbody>${lista.map(x => `<tr class="cl" data-id="${esc(x.r.id)}"><td><b>${esc(x.d.nome)}</b><br><span class="hint">${INTA === 'tudo' ? esc(INT_TIPOS[x.d.tipo].um) : esc(x.d.ref)}</span>${x.r._pendente ? ' <em class="i i-relogio" title="Ainda não enviado"></em>' : ''}</td><td class="hide-m">${esc(x.d.detalhe)}</td><td class="hide-m" style="white-space:nowrap">${fmtD(x.d.data)}</td><td style="white-space:nowrap">${fmtD(x.d.vencimento) || '—'}</td><td>${x.st === 'indet' ? '<span class="tag s-na">Sem vencimento</span>' : tagVal(x)}</td></tr>`).join('')}</tbody></table></div>`
+      : `<div class="empty">${todos.length ? 'Nenhum item neste filtro.' : 'Nada cadastrado ainda. Comece pelos ASOs da equipe ou pelos equipamentos de medição.'}</div>`}`;
+  $$('[data-ti]').forEach(b => b.onclick = () => { INTA = b.dataset.ti; interno(); });
+  $('#q').oninput = e => { INTQ = e.target.value; const p = e.target.selectionStart; interno(); $('#q').focus(); $('#q').setSelectionRange(p, p); };
+  $$('tr[data-id]').forEach(t => t.onclick = () => internoForm(t.dataset.id));
+  $('#nI').onclick = () => { if (INTA !== 'tudo') return internoForm(null, INTA);
+    dialogo(`<h3 style="margin-top:0">O que você quer cadastrar?</h3><div class="tiles">${Object.entries(INT_TIPOS).map(([k, t]) => `<button class="tile" data-nt="${k}"><div class="ic"><em class="i i-${{ aso: 'user', equip: 'graf', contrato: 'doc', treino: 'cap' }[k]}"></em></div><div><b>${t.um}</b></div>${SETA}</button>`).join('')}</div><div class="dlgbar"><button id="xF">Cancelar</button></div>`, fim => {
+      $('#xF').onclick = () => fim(); $$('[data-nt]').forEach(b => b.onclick = () => { fim(); internoForm(null, b.dataset.nt); }); }); };
+  window.scrollTo(0, 0);
+}
+function internoForm(id, tipo, volta) {
+  const r = id ? S.registros.find(x => x.id === id) : null; if (id && !r) return interno();
+  VIEW = null; SUJO = false; menu('escudo');
+  const d = r ? JSON.parse(JSON.stringify(r.dados)) : { tipo, nome: '', detalhe: '', ref: '', ref2: '', data: '', vencimento: '', obs: '', historico: [] }, t = INT_TIPOS[d.tipo];
+  let meses = d.meses || t.meses, renova = false; volta = volta || interno;
+  const cp = (k, rot, cls, extra = '') => `<div class="f ${cls}"><label for="n_${k}">${rot}</label><input id="n_${k}" data-k="${k}" value="${esc(d[k])}" ${extra}></div>`;
+  $('#view').innerHTML = topo(r ? d.nome : 'Novo: ' + t.um) + `<div id="ntF"><div class="sec"><h2>${t.um}</h2><div class="in">
+    ${cp('nome', t.nome + ' *', 'c6', d.tipo === 'aso' || d.tipo === 'treino' ? 'list="lsN" autocomplete="off"' : 'autocomplete="off"')}
+    ${t.ops ? `<div class="f c6"><label for="n_detalhe">${t.det} *</label><select id="n_detalhe" data-k="detalhe"><option value="">Escolha</option>${t.ops.map(o => `<option ${d.detalhe === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>` : cp('detalhe', t.det + ' *', 'c6', t.sug ? 'list="lsT" autocomplete="off"' : '')}
+    <datalist id="lsN">${[...new Set(S.usuarios.filter(u => u.perfil !== 'Cliente' && u.ativo === 'Sim').map(u => u.nome).concat(itensInternos().filter(x => x.d.tipo === 'aso' || x.d.tipo === 'treino').map(x => x.d.nome)))].map(x => `<option value="${esc(x)}">`).join('')}</datalist>
+    <datalist id="lsT">${(t.sug || []).map(x => `<option value="${esc(x)}">`).join('')}</datalist>
+    ${t.ref ? cp('ref', t.ref, 'c6') : ''}${t.ref2 ? cp('ref2', t.ref2, 'c6') : ''}
+    ${cp('data', t.data + ' *', 'c4', 'type="date"')}
+    <div class="f c4"><label for="nM">Validade (meses)</label><input id="nM" inputmode="numeric" value="${d.semVenc ? '' : meses}"></div>
+    ${cp('vencimento', 'Vencimento', 'c4', 'type="date"')}
+    <div class="c12 hint">O vencimento é calculado pela data e pelos meses, e você pode corrigir. Deixe em branco se não vence.</div>
+    <div class="f c12"><label for="n_obs">Observações</label><textarea id="n_obs" data-k="obs" rows="2">${esc(d.obs)}</textarea></div>
+    ${d.tipo === 'aso' ? '<div class="c12 hint">Registre só as datas. Não escreva aqui resultado de exame nem informação de saúde.</div>' : ''}</div></div>
+   ${(d.historico || []).length ? `<div class="sec"><h2>Anteriores</h2><table class="list"><tbody>${d.historico.slice().reverse().map(x => `<tr><td>${fmtD(x.data)}${x.ref2 ? ' · ' + esc(x.ref2) : ''}</td><td>venceu em ${fmtD(x.vencimento) || '—'}</td></tr>`).join('')}</tbody></table></div>` : ''}
+   <div class="formbar">${r ? '<button class="dan" id="nD">Excluir</button><div style="flex:1"></div><button id="nR">Renovar</button>' : '<div style="flex:1"></div>'}<button id="nV">Voltar</button><button class="pri" id="nS">Salvar</button></div></div>`;
+  const calc = () => { const m = $('#nM').value.trim(), dt = $('#n_data').value; if (/^\d{1,3}$/.test(m) && +m && dt) { $('#n_vencimento').value = addMeses(dt, +m); } else if (!m) $('#n_vencimento').value = ''; };
+  $$('#ntF [data-k]').forEach(el => el.addEventListener('input', () => { SUJO = true; }));
+  $('#n_data').addEventListener('change', calc); $('#nM').oninput = () => { SUJO = true; calc(); };
+  ligaVolta(volta); $('#nV').onclick = () => sairTela(volta);
+  if ($('#nR')) $('#nR').onclick = () => { renova = true; SUJO = true; $('#n_data').value = hoje(); if ($('#n_ref2')) $('#n_ref2').value = ''; if (!$('#nM').value) $('#nM').value = meses; calc(); $('#nR').disabled = true; $('#n_data').focus(); toast('Informe a nova data e salve. A anterior vai para o histórico.', 5000); };
+  if ($('#nD')) $('#nD').onclick = async () => { if (!(await confirma(`Excluir "${d.nome}" do controle interno?`, 'Excluir'))) return; await excluirRegistro(r); SUJO = false; toast('Excluído'); volta(); };
+  $('#nS').onclick = async () => {
+    const n = Object.assign({}, d); $$('#ntF [data-k]').forEach(el => { n[el.dataset.k] = el.value.trim(); });
+    if (!n.nome) return toast('Preencha: ' + t.nome + '.'); if (!n.detalhe) return toast('Preencha: ' + t.det + '.'); if (!n.data) return toast('Preencha: ' + t.data + '.');
+    if (n.vencimento && n.vencimento < n.data) return toast('O vencimento não pode ser antes da data.');
+    const m = $('#nM').value.trim(); if (m && !/^[1-9]\d{0,2}$/.test(m)) return toast('Validade: informe o número de meses.');
+    n.meses = +m || ''; n.semVenc = !n.vencimento;
+    if (renova) n.historico = (d.historico || []).concat([{ data: d.data, vencimento: d.vencimento, ref2: d.ref2 || '' }]).slice(-20);
+    await salvarRegistro('interno', r && r.id, n.vencimento || '', n, '*'); SUJO = false;
+    toast(navigator.onLine ? 'Salvo' : 'Salvo no aparelho. Será enviado quando houver internet.', 4000); volta();
+  };
+  window.scrollTo(0, 0);
+}
+
 /* ===================== CRONOGRAMA SEMANAL ===================== */
 const ATIVIDADES = ['DDS', 'Treinamento', 'Check list inspeção semestral', 'Check list mensal posto', 'Levantamento/atualização de PGR', 'GRO', 'Auditoria',
   'Eleição CIPA', 'Investigação de acidente', 'Reunião com o cliente', 'Acompanhamento de Plano de Ação', 'Outros'];
@@ -3311,10 +3386,13 @@ function mural() {
   const tab = l => `<table class="list"><tbody>${l}</tbody></table>`;
   const at = (cor, tag, tit, quem, corpo) => `<details><summary><span class="tag ${cor}">${tag}</span><p><b>${tit}</b>${quem ? ' · ' + quem : ''}</p><em class="i i-vai"></em></summary><div class="atc">${corpo}</div></details>`;
   const nomes = ids => { const u = [...new Set(ids)].map(id => nomeEmp(empresa(id))); return esc(u.slice(0, 3).join(', ')) + (u.length > 3 ? ` e mais ${u.length - 3}` : ''); };
+  const its = perm().interno ? itensInternos().filter(x => x.st === 'vencido' || x.st === 'avencer') : [], intU = its.filter(x => x.dias <= URG), intP = its.filter(x => x.dias > URG);
+  const linhaInt = x => `<tr class="cl" data-int="${esc(x.r.id)}"><td><b>${esc(x.d.nome)}</b><br><span class="hint">${esc(INT_TIPOS[x.d.tipo].um)}${x.d.detalhe ? ' · ' + esc(x.d.detalhe) : ''}</span></td><td style="white-space:nowrap">${fmtD(x.d.vencimento)}</td><td>${tagVal(x)}</td></tr>`;
   const linhaCipa = x => `<tr class="cl" data-emp="${esc(x.emp)}" data-go="cipa"><td><b>${esc(nomeEmp(empresa(x.emp)))}</b><br><span class="hint">${esc(x.txt)}</span></td><td><span class="tag ${x.atr ? 's-nc' : 's-ab'}">${x.atr ? 'Atrasado' : 'Próximo'}</span></td></tr>`;
   const atencao = [
     venc.length ? at('s-nc', pl(venc.length, 'vencido', 'vencidos'), 'Documentos vencidos', nomes(venc.map(x => x.empresa)), tab(venc.map(linhaVal).join(''))) : '',
     urg.length ? at('s-ab', pl(urg.length, 'documento', 'documentos'), urg.every(x => !x.dias) ? 'Vence hoje' : `Vencem em até ${URG} dias`, nomes(urg.map(x => x.empresa)), tab(urg.map(linhaVal).join(''))) : '',
+    intU.length ? at(intU.some(x => x.dias < 0) ? 's-nc' : 's-ab', pl(intU.length, 'item', 'itens'), 'Controle interno Romseg', intU.filter(x => x.dias < 0).length ? pl(intU.filter(x => x.dias < 0).length, 'vencido', 'vencidos') : `vence em até ${URG} dias`, tab(intU.map(linhaInt).join(''))) : '',
     blocoTec || blocoGestao ? at('s-na', pl((perm().agenda === true ? semConf : minhasConf).length, 'visita', 'visitas'), 'Visitas sem confirmação', `a mais antiga é de ${fmtD((perm().agenda === true ? semConf : minhasConf)[0].dados.data)}`, blocoTec || blocoGestao) : '',
     cAtr.length ? at('s-nc', pl(cAtr.length, 'aviso', 'avisos'), 'CIPA com pendência em atraso', nomes(cAtr.map(x => x.emp)), tab(cAtr.map(linhaCipa).join(''))) : '',
     nAtr ? at('s-nc', pl(nAtr, 'ação', 'ações'), 'Plano de ação atrasado', nomes(Object.keys(atrEmp)), tab(Object.keys(atrEmp).sort((a, b) => atrEmp[b] - atrEmp[a]).map(id => `<tr class="cl" data-emp="${esc(id)}" data-go="plano"><td>${esc(nomeEmp(empresa(id)))}</td><td><span class="tag s-nc">${atrEmp[id]} atrasada(s)</span></td></tr>`).join(''))) : ''
@@ -3339,7 +3417,9 @@ function mural() {
     <div class="semanaw"><table class="semana"><thead><tr><th scope="col">Técnica</th>${diasSem.map(d => `<th scope="col" class="${d.iso === h ? 'hj' : ''}">${d.n} ${d.iso.slice(8)}${d.iso === h ? ' · hoje' : ''}</th>`).join('')}</tr></thead><tbody>
     ${idsSem.map(id => `<tr><th scope="row"><i class="pto" style="background:${corTec(id)}"></i>${esc(String(nomeUsr(id)).split(' ')[0])}</th>${diasSem.map(d => `<td class="${d.iso === h ? 'hj' : ''}">${celSem(id, d.iso)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>` : ''}
    <div class="sec"><h2>Próximos vencimentos · até ${DIAS_AVISO} dias</h2>${prox.length ? tab(prox.map(linhaVal).join('')) : `<p class="hint" style="padding:4px 20px 16px;margin:0">Nenhum outro documento vence nos próximos ${DIAS_AVISO} dias.</p>`}</div>
+   ${intP.length ? `<div class="sec"><h2>Controle interno Romseg · vence em até ${DIAS_AVISO} dias</h2>${tab(intP.map(linhaInt).join(''))}</div>` : ''}
    ${cProx.length ? `<div class="sec"><h2>CIPA · próximos prazos</h2>${tab(cProx.map(linhaCipa).join(''))}</div>` : ''}`;
+  $$('#view [data-int]').forEach(t => t.onclick = () => internoForm(t.dataset.int, null, mural));
   $('#mEmp').onclick = telaEmpresas; if ($('#mCro')) $('#mCro').onclick = e => { e.preventDefault(); CW = segunda(hoje()); cronograma(); };
   if ($('#lUsr')) $('#lUsr').onclick = e => { e.preventDefault(); abrirUsuarios(); };
   if ($('#lPend')) $('#lPend').onclick = e => { e.preventDefault(); telaSync(); };

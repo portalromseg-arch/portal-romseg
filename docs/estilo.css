@@ -428,3 +428,4 @@ table.ctl .tag{white-space:normal}table.ctl td.tot{border-left:1px solid var(--b
 .topoNome{color:var(--mut);font-size:13.5px}
 @media (min-width:901px){header.top{display:flex;padding:8px 40px;gap:16px}header.top .marca,header.top .sync{display:none}.tit{text-align:left}main{padding-top:28px}}
 @media (max-width:900px){.topoNome,header.top .tit{display:none}header.top .marca{flex:1}header.top button{padding:8px 12px;font-size:13px}}
+.abas{overflow-x:auto}.abas button{flex:none}.nab{display:inline-block;background:#fbe6e4;color:#96201a;border-radius:6px;padding:0 7px;font-size:12px;font-weight:600}
