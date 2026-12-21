@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 12;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 13;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 90;              // sessão longa: permite abrir o app offline
 
@@ -203,7 +203,7 @@ const API = {
   importarEmpresas: importarEmpresas,
   midias: midias,
   salvarConfig: salvarConfig,
-  salvarAssinatura: salvarAssinatura,
+  salvarAssinatura: salvarAssinatura, salvarAssinaturaInstrutor: salvarAssinaturaInstrutor, assinaturaInstrutor: assinaturaInstrutor,
   anexar: anexar,
   baixarAnexo: baixarAnexo,
   // abertas pelo link enviado ao cliente (sem login: valem só com o código do link)
@@ -474,6 +474,7 @@ function salvarIndicador_(u, o, ex, todos) {
 }
 
 /* ===================== TREINAMENTOS =====================
+   matriz e pessoas = quadro de treinamentos obrigatórios por funcionário.
    dados.k: turma | hist (feito antes do portal) | cfg (como a empresa é acompanhada) | curso e instrutor (empresa '*').
    Administrador e secretária lançam; técnicos consultam; clientes não recebem. */
 function salvarTreinamento_(u, o, ex, todos) {
@@ -481,10 +482,18 @@ function salvarTreinamento_(u, o, ex, todos) {
   if (ex && (o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
   const d = o.dados || {}, dia = x => /^\d{4}-\d{2}-\d{2}$/.test(x || ''), geral = d.k === 'curso' || d.k === 'instrutor'; let ant = {};
   if (ex) { try { ant = JSON.parse(ex.json || '{}'); } catch (e) { } }
-  if (['turma', 'hist', 'cfg', 'curso', 'instrutor'].indexOf(d.k) < 0 || (ex && ant.k !== d.k)) throw Error('Tipo de registro inválido.');
+  if (['turma', 'hist', 'cfg', 'curso', 'instrutor', 'matriz', 'pessoas'].indexOf(d.k) < 0 || (ex && ant.k !== d.k)) throw Error('Tipo de registro inválido.');
   if (geral !== (o.empresa === '*')) throw Error('Empresa inválida.');
   if (geral && !String(d.nome || '').trim()) throw Error('Informe o nome.');
-  if (d.k === 'curso' && !(Number(d.carga) > 0)) throw Error('Informe a carga horária.');
+  if (d.k === 'curso' && d.carga && !(Number(d.carga) > 0)) throw Error('Carga horária inválida.');
+  if (d.k === 'instrutor') {   // a assinatura entra só por salvarAssinaturaInstrutor; quem liga o instrutor a um usuário é o administrador
+    const adm = PERM[u.perfil].admin;
+    if (!adm && ant.usuario) throw Error('Só o administrador altera um instrutor que usa o portal.');
+    if (!adm) d.usuario = '';
+    d.ass = ant.ass || '';
+  }
+  if (d.k === 'matriz' && (!Array.isArray(d.cursos) || !Array.isArray(d.todos) || !d.cargos || typeof d.cargos !== 'object')) throw Error('Matriz inválida.');
+  if (d.k === 'pessoas' && (!Array.isArray(d.l) || d.l.some(p => !p || !String(p.nome || '').trim() || Object.keys(p.d || {}).some(c => !dia(p.d[c]))))) throw Error('Há funcionário sem nome ou com data inválida.');
   if (d.k === 'cfg' && (['func', 'curso'].indexOf(d.modo) < 0 || !Array.isArray(d.fora))) throw Error('Acompanhamento inválido.');
   if (d.k === 'turma' || d.k === 'hist') {
     if (!d.cursoId || !String(d.curso || '').trim()) throw Error('Escolha o treinamento.');
@@ -505,6 +514,40 @@ function salvarTreinamento_(u, o, ex, todos) {
   r.empresa = String(o.empresa); r.modulo = 'treinamento'; r.data = String(d.data || o.data || '').slice(0, 10); r.json = json; r.atualizado = agora_(); r.atualizadoPor = u.login;
   if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
   return { obj: regPub_(r) };
+}
+
+/* Assinatura de instrutor que não usa o portal: cadastrada pela secretária ou pelo administrador */
+function salvarAssinaturaInstrutor(token, id, b64) {
+  const u = auth_(token); b64 = String(b64 || '');
+  if (PERM[u.perfil].trei !== true) throw Error('Sem permissão.');
+  if (b64 && (b64.length > 300000 || !/^iVBOR[A-Za-z0-9+\/]+={0,2}$/.test(b64))) throw Error('Imagem da assinatura inválida ou muito grande.');
+  return lock_(() => {
+    const r = rows_('Registros').find(x => x.id === String(id) && x.modulo === 'treinamento' && x.excluido !== 'Sim'), d = r ? JSON.parse(r.json || '{}') : {};
+    if (d.k !== 'instrutor') throw Error('Instrutor não encontrado. Sincronize e tente de novo.');
+    if (d.usuario) throw Error('Este instrutor usa o portal: a assinatura é a que ele mesmo cadastra em Minha assinatura.');
+    let chave = '';
+    if (b64) {
+      chave = 'ass-' + Utilities.getUuid();
+      const arq = subPasta_(pastaRaiz_(), 'Assinaturas dos usuários').createFile(Utilities.newBlob(Utilities.base64Decode(b64), 'image/png', 'Assinatura - ' + limpaNome_(d.nome) + '.png'));
+      append_('Midias', { chave: chave, arquivo: arq.getId(), registro: 'assinatura:instrutor-' + r.id, mime: 'image/png', criado: agora_(), criadoPor: u.login });
+    }
+    d.ass = chave; r.json = JSON.stringify(d); r.atualizado = agora_(); r.atualizadoPor = u.login; write_('Registros', r._row, r);
+    log_(u, (b64 ? 'cadastrou' : 'removeu') + ' assinatura de instrutor', d.nome);
+    return regPub_(r);
+  });
+}
+/* Entrega a assinatura do instrutor para emitir os certificados de uma turma. Só administrador e secretária; cada uso fica no log. */
+function assinaturaInstrutor(token, a) {
+  const u = auth_(token); a = a || {}; if (PERM[u.perfil].trei !== true) throw Error('Sem permissão.');
+  const regs = rows_('Registros').filter(x => x.modulo === 'treinamento'), le = id => { const r = regs.find(x => x.id === String(id)); return r ? JSON.parse(r.json || '{}') : {}; };
+  let id = a.instrutor, t = null;
+  if (a.turma) { t = le(a.turma); if (t.k !== 'turma' || regs.some(x => x.id === String(a.turma) && x.excluido === 'Sim') || !t.confirmadaEm || t.status === 'Cancelada') throw Error('Turma sem data confirmada. Sincronize e tente de novo.'); id = t.instrutor; }
+  const i = le(id); if (i.k !== 'instrutor') throw Error('Instrutor não encontrado.');
+  if (!t && i.usuario && i.usuario !== u.id) throw Error('Sem permissão.');
+  const chave = i.usuario ? (rows_('Usuarios').find(x => x.id === i.usuario && x.ativo === 'Sim') || {}).assinatura : i.ass, m = chave && rows_('Midias').find(x => x.chave === chave && /^assinatura:/.test(x.registro));
+  if (!m) return '';
+  if (t) log_(u, 'emitiu certificados com a assinatura de ' + i.nome, t.curso + ' ' + a.turma);
+  return Utilities.base64Encode(DriveApp.getFileById(m.arquivo).getBlob().getBytes());
 }
 
 /* ===================== TAREFAS (PGR) =====================
@@ -556,26 +599,28 @@ const ANEXOS_ = { pdf: 'application/pdf', doc: 'application/msword', docx: 'appl
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png' };
 function anexar(token, a) {
   const u = auth_(token); a = a || {};
-  if (!PERM[u.perfil].tar) throw Error('Sem permissão.');
+  if (a.turma ? PERM[u.perfil].trei !== true : !PERM[u.perfil].tar) throw Error('Sem permissão.');
   const nome = limpaNome_(a.nome), mime = ANEXOS_[(nome.split('.').pop() || '').toLowerCase()], b64 = String(a.b64 || '');
   if (!mime) throw Error('Tipo de arquivo não aceito. Use PDF, Word, Excel, JPG ou PNG.');
   if (!b64 || b64.length > 14000000) throw Error('O arquivo precisa ter até 10 MB.');
-  const t = rows_('Registros').find(x => x.id === a.tarefa && x.modulo === 'tarefa' && x.excluido !== 'Sim');
-  if (!t) throw Error('Tarefa não encontrada. Sincronize e tente de novo.');
+  const t = rows_('Registros').find(x => (a.turma ? x.id === a.turma && x.modulo === 'treinamento' : x.id === a.tarefa && x.modulo === 'tarefa') && x.excluido !== 'Sim');
+  if (!t) throw Error('Registro não encontrado. Sincronize e tente de novo.');
   const chave = 'anx-' + Utilities.getUuid();
   const arq = pastaTarefa_(t).createFile(Utilities.newBlob(Utilities.base64Decode(b64), mime, nome));
   lock_(() => append_('Midias', { chave: chave, arquivo: arq.getId(), registro: t.id, mime: mime, criado: agora_(), criadoPor: u.login }));
   return { chave: chave, nome: nome, mime: mime };
 }
 function baixarAnexo(token, chave) {
-  const u = auth_(token); if (!PERM[u.perfil].tar) throw Error('Sem permissão.');
+  const u = auth_(token); if (ehCliente_(u)) throw Error('Sem permissão.');
   const m = rows_('Midias').find(x => x.chave === String(chave)); if (!m || !/^anx-/.test(m.chave)) throw Error('Arquivo não encontrado.');
+  const dono = rows_('Registros').find(x => x.id === m.registro);
+  if (!PERM[u.perfil][dono && dono.modulo === 'treinamento' ? 'trei' : 'tar']) throw Error('Sem permissão.');
   const b = DriveApp.getFileById(m.arquivo).getBlob();
   return { mime: m.mime, b64: Utilities.base64Encode(b.getBytes()) };
 }
 function pastaTarefa_(t) {
   const e = rows_('Empresas').find(x => x.id === t.empresa) || {};
-  return subPasta_(subPasta_(pastaMidias_(), limpaNome_((e.fantasia || e.razao || 'Sem empresa') + (e.codigo ? ' (cód. ' + e.codigo + ')' : ''))), 'PGR ' + t.data + ' (' + String(t.id).slice(-4) + ')');
+  return subPasta_(subPasta_(pastaMidias_(), limpaNome_((e.fantasia || e.razao || 'Sem empresa') + (e.codigo ? ' (cód. ' + e.codigo + ')' : ''))), (t.modulo === 'treinamento' ? 'Treinamento ' : 'PGR ') + t.data + ' (' + String(t.id).slice(-4) + ')');
 }
 
 /* ---------- formulário do cliente, aberto pelo link ---------- */

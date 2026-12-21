@@ -145,7 +145,7 @@ O mural mostra prazos do processo eleitoral, reuniões sem ata e mandatos termin
 - Cada pessoa da equipe cadastra a própria em **seu nome › Minha assinatura**. A imagem fica no Drive (`Assinaturas dos usuários`), nunca neste repositório, e o servidor só a entrega ao dono.
 - Sai nos documentos em que o nome de quem assina é igual ao nome do usuário que está gerando.
 
-Requer o Código.gs versão 12.
+Requer o Código.gs versão 13.
 
 ## Limpeza dos lançamentos de teste
 
@@ -178,5 +178,8 @@ Menu **Tarefas** (administrador, técnicos e secretária; `PERM.tar`). A secret�
 Módulo `treinamento` (`PERM.trei`): administrador e secretária lançam, técnicos consultam, clientes não recebem. Tipos de registro em `dados.k`: `turma`, `hist` (feito antes do portal), `cfg` (acompanhamento da empresa), `curso` e `instrutor` (empresa `*`).
 
 - **Fluxo da turma**: proposta aprovada, data e instrutor, lista de participantes, lista de presença, confirmação das presenças e certificados. O mural mostra a próxima providência (`acaoTr`). A confirmação da data gera uma solicitação para o administrador alocar no cronograma.
-- **Certificado**: PDF desenhado em `pdfCert`, frente e verso por participante, com os fundos `img/cert-frente.jpg` e `img/cert-verso.jpg`. A assinatura só sai quando o próprio instrutor (usuário vinculado ao cadastro) emite. Dados do instrutor ficam só no banco, nunca no repositório.
+- **Certificado**: PDF desenhado em `pdfCert`, frente e verso por participante, com os fundos `img/cert-frente.jpg` e `img/cert-verso.jpg`. A assinatura do instrutor é buscada no servidor a cada emissão (`assinaturaInstrutor`), só para administrador e secretária, só para turma com data confirmada, sem ficar guardada no aparelho; cada uso vai para o log. Instrutor com usuário no portal usa a assinatura que ele mesmo cadastrou; os demais, a cadastrada em Instrutores. Dados do instrutor ficam só no banco, nunca no repositório.
 - **Validade**: por funcionário ou pela última data de cada curso, escolhida por empresa. Só entram os presentes confirmados. Alerta com `DIAS_AVISO` dias.
+- **Reimpressão**: a turma guarda uma cópia do texto, conteúdo e instrutor emitidos (`snap`); reimprimir sai igual mesmo que o cadastro mude.
+- **Lista assinada e protocolo de entrega**: arquivos da turma (`anexos`), guardados no Drive. A turma só fica concluída com a lista assinada anexada. O protocolo (`pdfProt`) traz o mini relatório do curso e a ciência do recebimento.
+- **Matriz** (`matriz` e `pessoas`): obrigatórios para todos, por cargo ou por pessoa. Importa e exporta planilha com a data de cada treinamento. Cursos com validade em branco pedem definição; 0 significa que não vence.
