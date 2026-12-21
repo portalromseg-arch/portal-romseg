@@ -71,7 +71,7 @@ As regras ficam em `PERM`, no início do `Codigo.gs`.
 
 - Ao entrar, todos veem o **mural**: avisos da semana, a própria agenda do dia (com botão para abrir a empresa),
   o cronograma da semana, documentos vencidos e a vencer em 60 dias de todas as empresas, e ações atrasadas.
-- O **cronograma** é montado pelo administrador e pela secretária (técnica × manhã/tarde × segunda a sexta),
+- O **cronograma** é montado só pelo administrador; a secretária consulta (técnica × manhã/tarde × segunda a sexta),
   com avisos gerais e *Copiar semana anterior*. A técnica marca as visitas dela como realizadas ou não realizadas.
 
 ## Controle de visitas e importação da planilha
@@ -145,7 +145,7 @@ O mural mostra prazos do processo eleitoral, reuniões sem ata e mandatos termin
 - Cada pessoa da equipe cadastra a própria em **seu nome › Minha assinatura**. A imagem fica no Drive (`Assinaturas dos usuários`), nunca neste repositório, e o servidor só a entrega ao dono.
 - Sai nos documentos em que o nome de quem assina é igual ao nome do usuário que está gerando.
 
-Requer o Código.gs versão 9.
+Requer o Código.gs versão 10.
 
 ## Limpeza dos lançamentos de teste
 
@@ -162,3 +162,11 @@ Aviso no topo da tela da empresa com o que ficou começado e não terminado. O p
 ## Solicitações para o cronograma
 
 Em **Cronograma › Solicitações** (ou na tela da empresa), técnicas, secretária e administrador pedem visita, treinamento, levantamento de PGR ou medições, com data e horário sugeridos. Só o administrador aloca (cria a visita no cronograma) ou recusa com motivo; quem pediu acompanha no mural. Se a visita alocada for excluída do cronograma, a solicitação volta para a fila.
+
+## Tarefas por etapas (PGR)
+
+Menu **Tarefas** (administrador e técnicos; `PERM.tar`). Etapas do PGR: visita técnica, formulário do cliente, questionário psicossocial, elaboração e aprovação. O prazo de cada etapa conta a partir do fim da anterior (`MODELOS_TAR` no `app.js`, `TAREFAS` no `Codigo.gs`). O mural avisa quando faltam até 3 dias (`AVISO_TAR`), quando atrasa e quando há documento para aprovar. Só o administrador aprova, devolve, cancela e exclui. Cada etapa tem observações, anexos (até 10 MB, guardados no Drive) e pendências.
+
+- **Formulário de campo** (`pgrcampo`): uma ficha por setor/função, funciona sem internet, gera PDF no modelo da Romseg.
+- **Link do cliente** (`formulario.html#código`): sem senha, vale só para uma tarefa e para de funcionar quando ela é encerrada ou quando se gera outro link. Depois de enviado, o link não mostra mais os dados. O rascunho fica no servidor, nada no aparelho do cliente.
+- **Questionário psicossocial**: por enquanto, o técnico informa o link do questionário e o cliente confirma quando todos responderem.

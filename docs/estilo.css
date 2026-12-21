@@ -439,3 +439,14 @@ table.ctl .tag{white-space:normal}table.ctl td.tot{border-left:1px solid var(--b
 .duo{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 @media (max-width:720px){table.list th,table.list td{padding:12px 9px}table.list td:first-child{min-width:118px}table.list .tag{white-space:normal}}
 @media (max-width:720px){table.list .tag{overflow-wrap:normal;padding:3px 7px;font-size:12.5px}table.list td:first-child{min-width:100px}}
+/* tarefas por etapas */
+.tcorpo{padding:14px 20px 20px}.tcorpo>p{margin:0 0 8px}.tcorpo>.cbtns{margin:12px 0 18px}
+.tcol{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;border-top:1px solid #edf1ef;padding-top:14px}.tcol h3{margin:0 0 8px;font-size:14px;font-weight:600}
+.tob,.tax{padding:8px 0;border-bottom:1px solid #edf1ef;margin-bottom:8px;overflow-wrap:anywhere}.tob span,.tax span{display:block;font-size:12.5px;color:var(--mut)}.tax{position:relative;padding-right:24px}.tax .dan{position:absolute;right:0;top:8px}
+.tcol button.lnk{white-space:normal;text-align:left;font-size:14px;color:#00705c}.tcol button.lnk.dan{color:var(--red)}.tcol .btn.sm{padding:6px 12px;font-size:13px}
+.tdias{display:grid;grid-template-columns:1fr 70px 76px;gap:10px;align-items:center;margin-bottom:6px}.tdias small{color:var(--mut)}
+/* página aberta pelo cliente */
+.fcli{display:block}.fcli .topo{background:#fff;border-bottom:1px solid var(--bd);padding:14px 20px;display:flex;justify-content:space-between;align-items:center}.fcli .topo .marca{padding:0}
+.fcli main{max-width:860px;padding:28px 20px 60px}.fcli h1{font-family:var(--tit);font-weight:500;font-size:28px;line-height:1.2;color:var(--gd);margin:0 0 6px}
+.fcli .cont{font-size:12.5px;color:var(--mut);text-align:right}.fcli .falta{border-color:var(--red)}
+@media (max-width:720px){.tcol{grid-template-columns:1fr}.fcli .formbar{bottom:0;margin:0 -20px -60px}}

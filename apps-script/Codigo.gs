@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 9;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 10;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 90;              // sessão longa: permite abrir o app offline
 
@@ -40,17 +40,21 @@ const PERFIS = ['Administrador', 'Técnico', 'Secretária', 'Cliente'];
 /* O que cada perfil pode fazer. Vamos ajustando aos poucos.
    editar: true = qualquer registro | 'proprios' = só os que ele criou
    interno: controle de validades da própria Romseg (ASO, equipamentos, contratos, treinamentos); os técnicos nem recebem esses dados
+   tar: tarefas por etapas (PGR), com o formulário de campo e o que o cliente responde pelo link
    sol: pede visita, treinamento, PGR ou medição; quem aloca no cronograma (ou recusa) é o administrador
    pend: pendências deixadas nos clientes (administrador e técnicos; a secretária não recebe)
    Cliente: pessoa da empresa atendida. Só enxerga a(s) empresa(s) dela e só lança os dados mensais de indicadores.
-   agenda (cronograma): true = monta e altera tudo | 'atribuidas' = só as visitas dela */
+   agenda (cronograma): true = monta e altera tudo | 'atribuidas' = só confirma as visitas dela | 'ver' = só consulta */
 const PERM = {
-  'Administrador': { lancar: true, editar: true, excluir: true, admin: true, agenda: true, interno: true, pend: true, sol: true },
-  'Técnico': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: 'atribuidas', pend: true, sol: true },
-  'Secretária': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: true, interno: true, sol: true },
+  'Administrador': { lancar: true, editar: true, excluir: true, admin: true, agenda: true, interno: true, pend: true, sol: true, tar: true },
+  'Técnico': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: 'atribuidas', pend: true, sol: true, tar: true },
+  'Secretária': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: 'ver', interno: true, sol: true },
   'Cliente': { lancar: false, editar: false, excluir: false, admin: false, agenda: false, cliente: true }
 };
-const MODULOS = ['rio', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao', 'indicador', 'interno', 'pendencia', 'solicitacao'];
+const MODULOS = ['rio', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao', 'indicador', 'interno', 'pendencia', 'solicitacao', 'tarefa', 'pgrcampo', 'pgrcliente'];
+/* módulos que só vão para quem tem a permissão indicada */
+const RESTRITOS = { interno: 'interno', pendencia: 'pend', solicitacao: 'sol', tarefa: 'tar', pgrcampo: 'tar', pgrcliente: 'tar' };
+const TAREFAS = { pgr: ['visita', 'formcli', 'psico', 'elab', 'aprov'] };
 
 /* ===================== INSTALAÇÃO ===================== */
 function instalar() {
@@ -190,7 +194,14 @@ const API = {
   importarEmpresas: importarEmpresas,
   midias: midias,
   salvarConfig: salvarConfig,
-  salvarAssinatura: salvarAssinatura
+  salvarAssinatura: salvarAssinatura,
+  anexar: anexar,
+  baixarAnexo: baixarAnexo,
+  // abertas pelo link enviado ao cliente (sem login: valem só com o código do link)
+  formAbrir: formAbrir,
+  formSalvar: formSalvar,
+  formLogo: formLogo,
+  formPsico: formPsico
 };
 
 /* ===================== ACESSO ===================== */
@@ -396,6 +407,7 @@ function regPub_(r) {
 function salvarRegistro_(u, o, todos) {
   const perm = PERM[u.perfil];
   if (ehCliente_(u) && o.modulo !== 'indicador') throw Error('Sem permissão.');
+  if (RESTRITOS[o.modulo] && !perm[RESTRITOS[o.modulo]]) throw Error('Sem permissão.');
   if (!/^[\w-]{8,80}$/.test(String(o.id || ''))) throw Error('Identificador inválido.');
   if (MODULOS.indexOf(o.modulo) < 0) throw Error('Módulo inválido.');
   if (!o.empresa) throw Error('Registro sem empresa.');
@@ -407,6 +419,8 @@ function salvarRegistro_(u, o, todos) {
   if (o.modulo === 'interno') return salvarInterno_(u, o, ex, todos);
   if (o.modulo === 'pendencia') return salvarPendencia_(u, o, ex, todos);
   if (o.modulo === 'solicitacao') return salvarSolicitacao_(u, o, ex, todos);
+  if (o.modulo === 'tarefa') return salvarTarefa_(u, o, ex, todos);
+  if (o.modulo === 'pgrcliente') return reabrirForm_(u, o, ex);
   if (o.modulo === 'rio') {
     const d = o.dados || {};
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data || '')) throw Error('RIO sem data da ocorrência.');
@@ -445,6 +459,140 @@ function salvarIndicador_(u, o, ex, todos) {
   r.empresa = emp; r.modulo = 'indicador'; r.data = d.mes + '-01'; r.json = json; r.excluido = ''; r.atualizado = agora_(); r.atualizadoPor = u.login;
   if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
   return { obj: regPub_(r) };
+}
+
+/* ===================== TAREFAS (PGR) =====================
+   A equipe toca as etapas; aprovar, concluir ou cancelar a tarefa é só do administrador. */
+function salvarTarefa_(u, o, ex, todos) {
+  const adm = PERM[u.perfil].admin, d = o.dados || {}; let ant = {};
+  if (ex && (o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
+  if (ex) { try { ant = JSON.parse(ex.json || '{}'); } catch (e) { } }
+  if (!TAREFAS[d.tipo]) throw Error('Tipo de tarefa inválido.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.inicio || '')) throw Error('Data de início inválida.');
+  if (!/^[A-Za-z0-9]{40,80}$/.test(d.token || '')) throw Error('Código do link inválido.');
+  if (d.psicoLink && !/^https:\/\/[^\s"'<>]{4,500}$/.test(d.psicoLink)) throw Error('O link do questionário precisa começar com https://');
+  const et = d.etapas || {}; TAREFAS[d.tipo].forEach(k => { if (!et[k] || !/^\d{1,3}$/.test(String(et[k].dias))) throw Error('Informe o prazo de cada etapa.'); });
+  const fimAnt = ((ant.etapas || {}).aprov || {}).fim || '', fim = et.aprov.fim || '', st = ant.status || 'Em andamento';
+  if (!adm) {
+    if (st !== 'Em andamento') throw Error('Esta tarefa já foi encerrada.');
+    if (fim !== fimAnt || d.status !== st) throw Error('Só o administrador aprova ou encerra a tarefa.');
+  }
+  if (['Em andamento', 'Concluída', 'Cancelada'].indexOf(d.status) < 0) throw Error('Situação inválida.');
+  if (fim && !fimAnt) et.aprov.por = u.nome;
+  const json = JSON.stringify(d);
+  if (json.length > 45000) throw Error('Registro grande demais. Reduza os textos.');
+  const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, criadoPorId: u.id, excluido: '' };
+  r.empresa = String(o.empresa); r.modulo = 'tarefa'; r.data = d.inicio; r.json = json; r.atualizado = agora_(); r.atualizadoPor = u.login;
+  if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
+  return { obj: regPub_(r) };
+}
+/* O que o cliente mandou só pode ser reaberto para ele corrigir; a equipe não altera as respostas */
+function reabrirForm_(u, o, ex) {
+  if (!ex) throw Error('O cliente ainda não respondeu.');
+  if ((o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
+  const d = JSON.parse(ex.json || '{}'); d.status = 'Rascunho'; d.enviadoEm = '';
+  ex.json = JSON.stringify(d); ex.atualizado = agora_(); ex.atualizadoPor = u.login; write_('Registros', ex._row, ex);
+  return { obj: regPub_(ex) };
+}
+/* Documentos das etapas: até 10 MB, fora da fila de fotos */
+const ANEXOS_ = { pdf: 'application/pdf', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png' };
+function anexar(token, a) {
+  const u = auth_(token); a = a || {};
+  if (!PERM[u.perfil].tar) throw Error('Sem permissão.');
+  const nome = limpaNome_(a.nome), mime = ANEXOS_[(nome.split('.').pop() || '').toLowerCase()], b64 = String(a.b64 || '');
+  if (!mime) throw Error('Tipo de arquivo não aceito. Use PDF, Word, Excel, JPG ou PNG.');
+  if (!b64 || b64.length > 14000000) throw Error('O arquivo precisa ter até 10 MB.');
+  const t = rows_('Registros').find(x => x.id === a.tarefa && x.modulo === 'tarefa' && x.excluido !== 'Sim');
+  if (!t) throw Error('Tarefa não encontrada. Sincronize e tente de novo.');
+  const chave = 'anx-' + Utilities.getUuid();
+  const arq = pastaTarefa_(t).createFile(Utilities.newBlob(Utilities.base64Decode(b64), mime, nome));
+  lock_(() => append_('Midias', { chave: chave, arquivo: arq.getId(), registro: t.id, mime: mime, criado: agora_(), criadoPor: u.login }));
+  return { chave: chave, nome: nome, mime: mime };
+}
+function baixarAnexo(token, chave) {
+  const u = auth_(token); if (!PERM[u.perfil].tar) throw Error('Sem permissão.');
+  const m = rows_('Midias').find(x => x.chave === String(chave)); if (!m || !/^anx-/.test(m.chave)) throw Error('Arquivo não encontrado.');
+  const b = DriveApp.getFileById(m.arquivo).getBlob();
+  return { mime: m.mime, b64: Utilities.base64Encode(b.getBytes()) };
+}
+function pastaTarefa_(t) {
+  const e = rows_('Empresas').find(x => x.id === t.empresa) || {};
+  return subPasta_(subPasta_(pastaMidias_(), limpaNome_((e.fantasia || e.razao || 'Sem empresa') + (e.codigo ? ' (cód. ' + e.codigo + ')' : ''))), 'PGR ' + t.data + ' (' + String(t.id).slice(-4) + ')');
+}
+
+/* ---------- formulário do cliente, aberto pelo link ---------- */
+const CAMPOS_FORM_ = ['razao', 'cnpj', 'endereco', 'cep', 'telefone', 'email', 'cidade', 'uf', 'responsavel', 'cpf', 'cargo'];
+function tarefaDoLink_(t) {
+  t = String(t || ''); let r = null, d = {};
+  if (/^[A-Za-z0-9]{40,80}$/.test(t)) r = rows_('Registros').find(x => { if (x.modulo !== 'tarefa' || x.excluido === 'Sim' || x.json.indexOf(t) < 0) return false; try { d = JSON.parse(x.json); } catch (e) { return false; } return d.token === t; });
+  if (!r) { Utilities.sleep(600); throw Error('Link inválido ou encerrado. Peça um novo link à Romseg.'); }
+  if (d.status !== 'Em andamento') throw Error('Este formulário já foi encerrado. Fale com a Romseg.');
+  return { r: r, d: d };
+}
+function lerForm_(id) {
+  const partes = rows_('Registros').filter(x => x.modulo === 'pgrcliente' && x.excluido !== 'Sim' && (x.id === 'pgrc-' + id || x.id.indexOf('pgrc-' + id + '-') === 0)).sort((a, b) => a.id.length - b.id.length || (a.id < b.id ? -1 : 1));
+  if (!partes.length) return null;
+  const d = JSON.parse(partes[0].json); d.funcoes = [].concat.apply([], partes.map(p => JSON.parse(p.json).funcoes || [])); return d;
+}
+/* uma célula guarda até 50 mil caracteres: listas grandes de funções são divididas em partes */
+function gravarForm_(t, d) {
+  const partes = [[]]; let tam = 0;
+  (d.funcoes || []).forEach(f => { const n = JSON.stringify(f).length; if (tam + n > 35000) { partes.push([]); tam = 0; } partes[partes.length - 1].push(f); tam += n; });
+  const regs = rows_('Registros'), agora = agora_(), pre = 'pgrc-' + t.id;
+  partes.forEach((fs, i) => {
+    const id = i ? pre + '-' + i : pre, ex = regs.find(x => x.id === id);
+    const r = ex || { id: id, criado: agora, criadoPor: 'cliente (link)', criadoPorId: '' };
+    r.empresa = t.empresa; r.modulo = 'pgrcliente'; r.data = agora.slice(0, 10); r.excluido = ''; r.atualizado = agora; r.atualizadoPor = 'cliente (link)';
+    r.json = JSON.stringify(i ? { tarefa: t.id, parte: i, funcoes: fs } : Object.assign({}, d, { tarefa: t.id, funcoes: fs }));
+    if (ex) write_('Registros', ex._row, r); else append_('Registros', r);
+  });
+  regs.filter(x => x.id.indexOf(pre + '-') === 0 && Number(x.id.slice(pre.length + 1)) >= partes.length && x.excluido !== 'Sim').forEach(x => { x.excluido = 'Sim'; x.atualizado = agora; write_('Registros', x._row, x); });
+}
+function formAbrir(token) {
+  const t = tarefaDoLink_(token), e = rows_('Empresas').find(x => x.id === t.r.empresa) || {}, d = lerForm_(t.r.id);
+  const out = { empresa: e.fantasia || e.razao || '', psico: { link: t.d.psicoLink || '', feito: !!(d && d.psicoEm) || !!t.d.etapas.psico.fim } };
+  if ((d && d.status === 'Enviado') || t.d.etapas.formcli.fim) return Object.assign(out, { enviado: true });   // depois de enviado, o link não mostra mais os dados
+  const c = {}; CAMPOS_FORM_.forEach(k => c[k] = d ? d[k] || '' : '');
+  if (!d || !d.razao) Object.assign(c, { razao: e.razao || '', cnpj: e.cnpj || '', endereco: [e.logradouro, e.numero, e.bairro].filter(String).join(', '), cep: e.cep || '', telefone: e.fone || e.celular || '', email: e.email || '', cidade: e.cidade || '', uf: e.uf || '' });
+  return Object.assign(out, { enviado: false, campos: c, funcoes: d ? d.funcoes : [], temLogo: !!(d && d.logo) });
+}
+function formSalvar(token, f, enviar) {
+  f = f || {};
+  return lock_(() => {
+    const t = tarefaDoLink_(token), ant = lerForm_(t.r.id) || {};
+    if (ant.status === 'Enviado' || t.d.etapas.formcli.fim) throw Error('O formulário já foi enviado. Para corrigir, peça à Romseg para reabrir.');
+    const d = { status: 'Rascunho', enviadoEm: '', psicoEm: ant.psicoEm || '', logo: ant.logo || '', logos: ant.logos || 0 };
+    CAMPOS_FORM_.forEach(k => d[k] = String((f.campos || {})[k] || '').slice(0, 300).trim());
+    d.funcoes = (Array.isArray(f.funcoes) ? f.funcoes : []).slice(0, 300).map(x => ({ setor: String((x || {}).setor || '').slice(0, 120).trim(), funcao: String((x || {}).funcao || '').slice(0, 120).trim(), qtd: String((x || {}).qtd || '').replace(/\D/g, '').slice(0, 5), desc: String((x || {}).desc || '').slice(0, 4000).trim() })).filter(x => x.setor || x.funcao || x.desc);
+    if (JSON.stringify(d.funcoes).length > 400000) throw Error('O formulário ficou grande demais. Fale com a Romseg.');
+    if (enviar) {
+      if (!d.razao || !d.cnpj || !d.responsavel || !d.funcoes.length || d.funcoes.some(x => !x.setor || !x.funcao || !x.qtd || x.desc.length < 200)) throw Error('Preencha todos os campos obrigatórios antes de enviar.');
+      d.status = 'Enviado'; d.enviadoEm = agora_();
+    }
+    gravarForm_(t.r, d); if (enviar) log_(null, 'cliente enviou formulário do PGR', t.r.id);
+    return { enviado: !!enviar };
+  });
+}
+function formLogo(token, b64) {
+  b64 = String(b64 || '');
+  if (b64.length > 2000000 || !/^(iVBOR|\/9j\/)[A-Za-z0-9+/]+={0,2}$/.test(b64)) throw Error('Imagem inválida ou muito grande.');
+  return lock_(() => {
+    const t = tarefaDoLink_(token), d = lerForm_(t.r.id) || { status: 'Rascunho', funcoes: [] }, png = b64.indexOf('iVBOR') === 0;
+    if (d.status === 'Enviado' || t.d.etapas.formcli.fim) throw Error('O formulário já foi enviado.');
+    if ((d.logos || 0) >= 5) throw Error('Limite de trocas da logomarca atingido. Envie o arquivo à Romseg.');
+    const chave = 'anx-' + Utilities.getUuid(), mime = png ? 'image/png' : 'image/jpeg';
+    const arq = pastaTarefa_(t.r).createFile(Utilities.newBlob(Utilities.base64Decode(b64), mime, 'Logomarca do cliente' + (png ? '.png' : '.jpg')));
+    append_('Midias', { chave: chave, arquivo: arq.getId(), registro: t.r.id, mime: mime, criado: agora_(), criadoPor: 'cliente (link)' });
+    d.logo = chave; d.logos = (d.logos || 0) + 1; gravarForm_(t.r, d); return true;
+  });
+}
+function formPsico(token) {
+  return lock_(() => {
+    const t = tarefaDoLink_(token), d = lerForm_(t.r.id) || { status: 'Rascunho', funcoes: [] };
+    if (!d.psicoEm) { d.psicoEm = agora_(); gravarForm_(t.r, d); }
+    return true;
+  });
 }
 
 /* Solicitação para o cronograma. Quem pediu altera ou cancela enquanto está pendente; alocar e recusar, só o administrador. */
@@ -650,7 +798,7 @@ function salvarConfig(token, c) {
   });
 }
 
-/* Cronograma: administrador e secretária montam; a técnica altera as visitas dela (ex.: marca realizada) */
+/* Cronograma: só o administrador monta; a secretária consulta; a técnica altera as visitas dela (ex.: marca realizada) */
 function salvarAgenda_(u, o, ex, todos) {
   const pa = PERM[u.perfil].agenda, d = o.dados || {};
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data || '')) throw Error('Visita sem data.');
@@ -671,7 +819,7 @@ function excluirRegistro_(u, id, todos) {
   if (ehCliente_(u)) throw Error('Sem permissão para excluir.');
   const ex = todos.find(x => x.id === id);
   if (!ex) return { obj: null };
-  if (!(PERM[u.perfil].excluir || (ex.modulo === 'agenda' && PERM[u.perfil].agenda === true) || (ex.modulo === 'interno' && PERM[u.perfil].interno))) throw Error('Sem permissão para excluir.');
+  if (!(PERM[u.perfil].excluir || (ex.modulo === 'agenda' && PERM[u.perfil].agenda === true) || (ex.modulo === 'interno' && PERM[u.perfil].interno) || (ex.modulo === 'pgrcampo' && PERM[u.perfil].tar && ex.criadoPorId === u.id))) throw Error('Sem permissão para excluir.');
   ex.excluido = 'Sim'; ex.atualizado = agora_(); ex.atualizadoPor = u.login;
   write_('Registros', ex._row, ex);
   log_(u, 'excluiu registro', ex.modulo + ' ' + id);
@@ -720,7 +868,7 @@ function sincronizar(token, req) {
       cfg: cfg_(),
       resultados: resultados,
       empresas: rows_('Empresas').filter(novos).map(e => limpa_(e)),
-      registros: todos.filter(novos).filter(x => (x.modulo !== 'interno' || PERM[u.perfil].interno) && (x.modulo !== 'pendencia' || PERM[u.perfil].pend)).map(regPub_),
+      registros: todos.filter(novos).filter(x => !RESTRITOS[x.modulo] || PERM[u.perfil][RESTRITOS[x.modulo]]).map(regPub_),
       // o administrador recebe o cadastro completo; os demais, só nome e perfil (para o cronograma)
       usuarios: rows_('Usuarios').filter(novos).map(x => PERM[u.perfil].admin ? pubUser_(x) : { id: x.id, nome: x.nome, perfil: x.perfil, ativo: x.ativo })
     };
