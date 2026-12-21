@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.6.0';
+const VERSAO_APP = '0.6.1';
 const VERSAO_SERVIDOR = 4;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -113,10 +113,20 @@ async function call(txt, fn, ...args) {
 /* ===================== SINCRONIZAÇÃO ===================== */
 /* Coloca uma alteração na fila. Várias edições do mesmo registro feitas
    sem internet viram uma só, mantendo a versão de origem (base). */
+/* Uma gravação local e o tratamento da resposta do servidor nunca se misturam:
+   cada um espera o outro terminar. */
+let vezLocal = Promise.resolve();
+function umPorVez(fn) { const p = vezLocal.then(fn); vezLocal = p.catch(() => { }); return p; }
+/* Compara dados sem depender da ordem dos campos. O número do RIO é dado pelo servidor e não conta. */
+function mesmosDados(modulo, a, b) {
+  const ord = v => Array.isArray(v) ? v.map(ord) : v && typeof v === 'object' ? Object.keys(v).sort().reduce((o, k) => { if (v[k] !== undefined) o[k] = ord(v[k]); return o; }, {}) : v;
+  const t = d => { const c = Object.assign({}, d); if (modulo === 'rio') { delete c.num; delete c.ano; } return JSON.stringify(ord(c)); };
+  return t(a) === t(b);
+}
 async function enfileirar(op) {
   if (op.tipo === 'registro') {
-    const ant = S.fila.find(f => f.tipo === 'registro' && f.obj.id === op.obj.id && !f.erro);
-    if (ant) { op.obj.base = ant.obj.base; ant.obj = op.obj; ant.quando = new Date().toISOString(); await DB.put('fila', ant); S.fila = await DB.all('fila'); return; }
+    const ant = (await DB.all('fila')).find(f => f.tipo === 'registro' && f.obj.id === op.obj.id && !f.erro);
+    if (ant) { op.obj.base = ant.obj.base; ant.obj = op.obj; ant.rev = (ant.rev || 0) + 1; ant.quando = new Date().toISOString(); await DB.put('fila', ant); S.fila = await DB.all('fila'); return; }
   }
   op.quando = new Date().toISOString();
   await DB.add('fila', op);
@@ -125,7 +135,8 @@ async function enfileirar(op) {
 
 /* Grava um registro de qualquer módulo: primeiro no aparelho, depois envia. */
 async function salvarRegistro(modulo, id, data, dados, emp, semEnviar) {
-  const ex = id ? S.registros.find(r => r.id === id) : null;
+  const rec = await umPorVez(async () => {
+  const ex = id ? await DB.get('registros', id) : null;
   const rec = {
     id: id || uid(), empresa: ex ? ex.empresa : (emp || S.empresaId), modulo, data: data || hoje(), dados,
     criado: ex ? ex.criado : new Date().toISOString(), criadoPor: ex ? ex.criadoPor : S.user.login, criadoPorId: ex ? ex.criadoPorId : S.user.id,
@@ -133,14 +144,18 @@ async function salvarRegistro(modulo, id, data, dados, emp, semEnviar) {
   };
   await DB.put('registros', rec);
   await enfileirar({ tipo: 'registro', obj: { id: rec.id, empresa: rec.empresa, modulo, data: rec.data, dados, base: ex && !ex._novo ? ex.atualizado : '' } });
+  return rec;
+  });
   await carregarMemoria(); status();
   if (!semEnviar) sincronizar();
   return rec;
 }
 async function excluirRegistro(r) {
   r.excluido = true; r._pendente = true;
-  await DB.put('registros', r);
-  await enfileirar({ tipo: 'excluir', id: r.id });
+  await umPorVez(async () => {
+    await DB.put('registros', r);
+    await enfileirar({ tipo: 'excluir', id: r.id });
+  });
   await carregarMemoria(); status(); sincronizar();
 }
 
@@ -158,11 +173,34 @@ async function sincronizar(manual) {
       const lote = []; let tam = 0;
       for (const f of fila) { const t = JSON.stringify(f).length; if (lote.length && (lote.length >= 100 || tam + t > 6000000)) break; lote.push(f); tam += t; }
       const desde = (await kv.get('desde')) || '';
-      const res = await api('sincronizar', S.token, { desde, ops: lote.map(f => Object.assign({}, f)) });
+      // guarda o que está sendo enviado: se a resposta se perder, dá para reconhecer depois que o servidor já tinha gravado
+      await umPorVez(async () => {
+        for (const f of lote.filter(f => f.tipo === 'registro')) {
+          const at = await DB.get('fila', f.opId); if (!at) continue;
+          at.enviados = (at.enviados || []).filter(x => !mesmosDados(f.obj.modulo, x, f.obj.dados)).concat([f.obj.dados]).slice(-5);
+          f.enviados = at.enviados; await DB.put('fila', at);
+        }
+      });
+      const res = await api('sincronizar', S.token, { desde, ops: lote.map(f => { const c = Object.assign({}, f); delete c.enviados; return c; }) });
+      await umPorVez(async () => {
       for (const r of res.resultados) {
         const f = lote.find(x => x.opId === r.opId);
         if (!f) continue;
-        if (r.ok && r.conflito) {
+        const at = f.tipo === 'registro' ? await DB.get('fila', f.opId) : null;
+        const nova = at && (at.rev || 0) !== (f.rev || 0);   // a pessoa salvou de novo enquanto este envio estava em andamento
+        const meuNoServidor = r.ok && r.conflito && !r.servidor.excluido && (f.enviados || []).some(d => mesmosDados(f.obj.modulo, d, r.servidor.dados));
+        if ((nova && r.ok && !r.conflito && r.obj) || (meuNoServidor && (nova || !mesmosDados(f.obj.modulo, f.obj.dados, r.servidor.dados)))) {
+          // o servidor tem uma versão anterior deste mesmo aparelho: a mais nova continua na fila, agora partindo dela
+          const sv = r.obj || r.servidor, loc = await DB.get('registros', f.obj.id);
+          at.obj.base = sv.atualizado; at.enviados = []; await DB.put('fila', at);
+          if (loc) await DB.put('registros', Object.assign(loc, { atualizado: sv.atualizado, criado: sv.criado, criadoPor: sv.criadoPor, criadoPorId: sv.criadoPorId }));
+          S.sync.denovo = true;
+        } else if (meuNoServidor) {
+          await DB.put('registros', r.servidor); await DB.del('fila', f.opId);
+        } else if (nova && !r.ok) {
+          S.sync.denovo = true;   // a versão recusada já foi substituída: tenta a nova
+        } else if (r.ok && r.conflito) {
+          if (at) f.obj = at.obj;   // guarda no conflito a versão mais nova deste aparelho
           // alguém salvou esse registro no servidor enquanto este aparelho editava
           const meu = S.registros.find(x => x.id === f.obj.id);
           const confl = (await kv.get('conflitos')) || [];
@@ -192,6 +230,7 @@ async function sincronizar(manual) {
       S.versaoServ = res.versao || 1;
       await kv.set('desde', res.agora);
       S.sync.ultima = new Date().toISOString(); await kv.set('ultimaSync', S.sync.ultima);
+      });
       if (fila.length <= lote.length) break;
     }
   } catch (e) {
