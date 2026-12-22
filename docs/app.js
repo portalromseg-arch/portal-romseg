@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.17.0';
+const VERSAO_APP = '0.17.1';
 const VERSAO_SERVIDOR = 15;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -429,17 +429,44 @@ async function telaEmpresas() {
   const rec = ((await kv.get('recentes')) || []).map(empresa).filter(Boolean);
   const q = norm(BUSCA).trim(), qd = q.replace(/\D/g, '');
   const achados = q ? S.empresas.filter(e => norm([e.fantasia, e.razao, e.cidade, e.codigo].join(' ')).includes(q) || (qd.length >= 3 && String(e.cnpj || e.cpf || '').replace(/\D/g, '').includes(qd))) : [];
+  const ocultas = isAdm() ? (await DB.all('empresas')).filter(e => e.ativo === 'Não') : [];
   const item = e => `<button class="emp" data-id="${esc(e.id)}"><b>${esc(nomeEmp(e))}</b><small>${esc(e.razao && e.razao !== e.fantasia ? e.razao + ' · ' : '')}${esc(e.cnpj || e.cpf || '')}${e.cidade ? ' · ' + esc(e.cidade) + '/' + esc(e.uf) : ''}</small></button>`;
   $('#view').innerHTML = `
-   <div class="cab"><div><small>${S.empresas.length} empresas cadastradas</small><h1>Qual empresa você vai atender?</h1></div></div>
+   <div class="cab"><div><small>${S.empresas.length} empresas cadastradas</small><h1>Qual empresa você vai atender?</h1></div>${isAdm() ? '<button class="pri" id="bNova">+ Nova empresa</button>' : ''}</div>
    <div class="toolbar"><input id="q" placeholder="Buscar por nome, fantasia, CNPJ, cidade ou código…" value="${esc(BUSCA)}" autocomplete="off"></div>
    ${!S.empresas.length ? `<div class="empty">Nenhuma empresa no aparelho ainda.${isAdm() ? '<br><br><button class="pri" id="bImp">Importar planilha de empresas</button>' : '<br>Conecte-se à internet e aguarde a sincronização.'}</div>` :
      q ? (achados.length ? achados.slice(0, 60).map(item).join('') + (achados.length > 60 ? `<p class="hint">Mostrando 60 de ${achados.length}. Refine a busca.</p>` : '') : '<div class="empty">Nenhuma empresa encontrada.</div>')
-       : (rec.length ? `<div class="grp">Usadas recentemente</div>${rec.map(item).join('')}` : '') + '<p class="hint">Digite para buscar em todas as empresas.</p>'}`;
+       : (rec.length ? `<div class="grp">Usadas recentemente</div>${rec.map(item).join('')}` : '') + '<p class="hint">Digite para buscar em todas as empresas.</p>'}
+   ${ocultas.length ? `<p class="hint"><a href="#" id="bOc">Empresas ocultas (${ocultas.length})</a></p>` : ''}`;
   const qi = $('#q');
   qi.oninput = () => { BUSCA = qi.value; const p = qi.selectionStart; telaEmpresas().then(() => { $('#q').focus(); $('#q').setSelectionRange(p, p); }); };
   $$('.emp').forEach(b => b.onclick = () => escolher(b.dataset.id));
   if ($('#bImp')) $('#bImp').onclick = telaImportar;
+  if ($('#bNova')) $('#bNova').onclick = () => empresaForm();
+  if ($('#bOc')) $('#bOc').onclick = ev => { ev.preventDefault(); dialogo(`<h3 style="margin-top:0">Empresas ocultas</h3><p class="hint">Escolha a empresa para voltar a mostrar no portal.</p><div style="max-height:320px;overflow:auto">${ocultas.map(e => `<button class="emp" data-oc="${esc(e.id)}"><b>${esc(nomeEmp(e))}</b><small>${esc(e.cnpj || '')}</small></button>`).join('')}</div><div class="dlgbar"><button id="oF">Fechar</button></div>`, fim => {
+    $('#oF').onclick = () => fim(); $$('[data-oc]').forEach(b => b.onclick = async () => { const e = ocultas.find(x => x.id === b.dataset.oc); fim(); await salvarEmpresa(Object.assign({}, e, { ativo: 'Sim' })); toast('Empresa visível de novo'); escolher(e.id); }); }); };
+}
+/* Cadastro de uma empresa pela tela (administrador): nova ou edição */
+const EMP_CAMPOS = [['fantasia', 'Nome fantasia *'], ['razao', 'Razão social'], ['cnpj', 'CNPJ', 'numeric'], ['cnae', 'CNAE'], ['atividade', 'Atividade principal'], ['grau', 'Grau de risco'], ['fone', 'Telefone', 'tel'], ['celular', 'Celular', 'tel'], ['email', 'E-mail', 'email'],
+  ['cep', 'CEP', 'numeric'], ['logradouro', 'Rua / avenida'], ['numero', 'Número'], ['bairro', 'Bairro'], ['cidade', 'Cidade'], ['uf', 'UF'], ['codigo', 'Código na planilha de empresas']];
+function empresaForm(e) {
+  if (!isAdm()) return; const novo = !e, d = e || {}, dig = t => String(t || '').replace(/\D/g, '');
+  dialogo(`<h3 style="margin-top:0">${novo ? 'Nova empresa' : 'Editar cadastro'}</h3><div class="in2">${EMP_CAMPOS.map(([k, t, m]) => `<div class="f"><label for="e_${k}">${t}</label>${k === 'grau' ? `<select id="e_grau">${['', '1', '2', '3', '4'].concat(d.grau && !/^[1-4]$/.test(d.grau) ? [d.grau] : []).map(g => `<option value="${esc(g)}" ${String(d.grau || '') === g ? 'selected' : ''}>${esc(g) || '—'}</option>`).join('')}</select>` : `<input id="e_${k}" value="${esc(d[k] || '')}" maxlength="${k === 'uf' ? 2 : 200}" autocomplete="off" ${m ? `inputmode="${m}"` : ''}>`}</div>`).join('')}</div>
+   <p class="hint">Só o nome é obrigatório; o resto pode ser completado depois. O código evita cadastro repetido quando a planilha for importada.</p>
+   <div class="dlgbar">${novo ? '' : '<button class="dan" id="eH">Ocultar empresa</button>'}<button id="eF">Cancelar</button><button class="pri" id="eS">Salvar</button></div>`, fim => {
+    $('#eF').onclick = () => fim();
+    if ($('#eH')) $('#eH').onclick = async () => { fim(); if (!(await confirma(`Ocultar ${nomeEmp(e)}? Ela sai das buscas e dos avisos em todos os aparelhos. Nada é apagado, e dá para mostrar de novo em Empresas › Empresas ocultas.`, 'Ocultar'))) return;
+      await salvarEmpresa(Object.assign({}, e, { ativo: 'Não' })); S.empresaId = ''; await kv.set('empresa', ''); toast('Empresa ocultada'); telaEmpresas(); };
+    $('#eS').onclick = async () => {
+      const o = {}; EMP_CAMPOS.forEach(([k]) => o[k] = $('#e_' + k).value.trim()); o.uf = o.uf.toUpperCase(); const c = dig(o.cnpj);
+      if (!o.fantasia) return toast('Informe o nome da empresa.');
+      if (o.cnpj !== (d.cnpj || '')) { if (c && c.length !== 14) return toast('O CNPJ precisa ter 14 números. Se ainda não tiver, deixe em branco.', 5000); o.cnpj = c.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5'); }
+      if (!o.razao) o.razao = o.fantasia;
+      const outra = (await DB.all('empresas')).find(x => x.id !== d.id && ((c && dig(x.cnpj) === c && o.cnpj !== d.cnpj) || (o.codigo && x.codigo === o.codigo && o.codigo !== d.codigo)));
+      if (outra) return toast(`Já existe empresa com este ${c && dig(outra.cnpj) === c ? 'CNPJ' : 'código'}: ${nomeEmp(outra)}${outra.ativo === 'Não' ? ' (oculta)' : ''}.`, 6000);
+      $('#eS').disabled = true; const n = Object.assign({}, d, o, { id: d.id || uid(), ativo: 'Sim' }); fim(); await salvarEmpresa(n); toast(novo ? 'Empresa cadastrada' : 'Cadastro atualizado'); await escolher(n.id);
+    };
+  });
 }
 async function escolher(id, semAbrir) {
   S.empresaId = id; BUSCA = ''; menu('empresa');
@@ -476,7 +503,7 @@ function home() {
   const solEmp = ehTec() && perm().sol ? solTodas().filter(r => r.empresa === e.id && (stSol(r) === 'Pendente' || (r.dados.status !== 'Cancelada' && r.dados.data >= addDias(hoje(), -30)))) : [];
   const val = validadesDe(S.empresaId), vv = val.filter(x => x.st === 'vencido'), va = val.filter(x => x.st === 'avencer');
   $('#view').innerHTML = `
-   <div class="cab"><div><small>Empresa em atendimento</small><h1>${esc(nomeEmp(e))}</h1></div><div class="cbtns">${perm().sol ? '<button id="bSol">Solicitar visita ou serviço</button>' : ''}<button id="bTroca">Trocar empresa</button></div></div>
+   <div class="cab"><div><small>Empresa em atendimento</small><h1>${esc(nomeEmp(e))}</h1></div><div class="cbtns">${perm().sol ? '<button id="bSol">Solicitar visita ou serviço</button>' : ''}${isAdm() ? '<button id="bEdE">Editar cadastro</button>' : ''}<button id="bTroca">Trocar empresa</button></div></div>
    <p class="hint" style="margin:-18px 0 22px">${esc(e.razao || '')}${e.cnpj ? ' · CNPJ ' + esc(e.cnpj) : ''}${e.cnae ? ' · CNAE ' + esc(e.cnae) : ''}${e.grau ? ' · Grau de risco ' + esc(e.grau) : ''}</p>
    ${blocoPend(e.id)}
    ${vv.length ? `<button class="al v" data-m="validade"><em class="i i-alerta"></em> <span><b>Documento(s) vencido(s):</b> ${vv.map(x => esc(x.doc.nome.split(' - ')[0]) + ' (' + fmtD(x.d.vencimento) + ')').join(' · ')}</span><u>Ver</u></button>` : ''}
@@ -493,6 +520,7 @@ function home() {
    ${solEmp.length ? `<div class="sec" style="margin-top:24px"><h2>Solicitações desta empresa</h2><table class="list"><tbody>${solEmp.map(r => `<tr class="cl" data-sol="${esc(r.id)}"><td><b>${esc(txtSol(r))}</b><br><span class="hint">Pedido por ${esc(nomeUsr(r.criadoPorId))} para ${fmtD(r.dados.data)} às ${esc(r.dados.hora)}</span></td><td>${tagSol(r)}</td></tr>`).join('')}</tbody></table></div>` : ''}
    ${quadroVisitas(e)}`;
   $$('#view [data-sol]').forEach(t => t.onclick = () => solDet(S.registros.find(r => r.id === t.dataset.sol)));
+  if ($('#bEdE')) $('#bEdE').onclick = () => empresaForm(empresa(S.empresaId));
   $('#bTroca').onclick = telaEmpresas; ligaPend(home); if ($('#bSol')) $('#bSol').onclick = () => solForm(null, S.empresaId);
   if ($('#bHistV')) $('#bHistV').onclick = () => relatorioVisitas([e], nomeEmp(e));
   if ($('#bCfgV')) $('#bCfgV').onclick = () => contratoForm(e);
