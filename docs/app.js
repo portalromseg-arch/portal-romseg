@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.5';
+const VERSAO_APP = '0.20.6';
 const VERSAO_SERVIDOR = 18;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -3695,6 +3695,38 @@ function solLista() {
   window.scrollTo(0, 0);
 }
 /* o administrador escolhe o cronograma na hora de alocar: visita técnica, serviços ou os dois */
+/* Compromissos da pessoa que batem com um horário, nos dois cronogramas. Vale o turno (manhã, tarde ou dia todo);
+   entre dois lançamentos com início e fim informados, vale a hora exata. */
+const faixaVis = d => ({ a: d.data, b: d.data, m: d.turno !== 'Tarde', t: d.turno !== 'Manhã' });
+const faixaServ = d => {
+  if (d.dataFim || !d.hora) return { a: d.data, b: fimServ(d), m: true, t: true };
+  return { a: d.data, b: d.data, m: d.hora < '12:00', t: d.hora >= '12:00' || d.horaFim > '12:00', i: d.horaFim ? d.hora : '', f: d.horaFim };
+};
+const bateFaixa = (x, y) => x.a <= y.b && x.b >= y.a && (x.i && y.i ? x.i < y.f && x.f > y.i : (x.m && y.m) || (x.t && y.t));
+function compromissos(pessoas, faixa, fora) {
+  const uDe = p => p.u || (p.i && ((instrutores().find(i => i.id === p.i) || {}).dados || {}).usuario) || '', out = [];
+  pessoas.forEach(p => {
+    const usr = uDe(p), k = chPes(p), nome = curto(nomePes(p));
+    if (usr) agenda().filter(v => v.dados.tecnico === usr && !fora.includes(v.id) && v.dados.status !== 'Não realizada' && bateFaixa(faixa, faixaVis(v.dados)))
+      .forEach(v => out.push([nome, ehFolga(v.dados) ? rotSV(v.dados) + (v.dados.obs ? ' – ' + v.dados.obs : '') : 'Visita em ' + ondeVisita(v.dados), [fmtD(v.dados.data), v.dados.turno.toLowerCase(), v.dados.hora].filter(Boolean).join(', ')]));
+    servicos().filter(s => !fora.includes(s.id) && !['Cancelado', 'Não realizado'].includes(stServ(s.dados)) && (s.dados.equipe || []).some(q => chPes(q) === k || (usr && uDe(q) === usr)) && bateFaixa(faixa, faixaServ(s.dados)))
+      .forEach(s => out.push([nome, `${nomeServ(s.dados)} em ${nomeEmp(empresa(s.dados.empresa))}`, quandoServ(s.dados) + (s.dados.horaFim ? ' até ' + s.dados.horaFim : '')]));
+  });
+  return out;
+}
+/* Pergunta dentro do próprio formulário (que fica guardado por baixo): true = alocar mesmo assim */
+function confirmaChoque(lista) {
+  return new Promise(res => {
+    const cx = $('#dlgB'), filhos = [...cx.children], antes = filhos.map(x => x.style.display); filhos.forEach(x => x.style.display = 'none');
+    const b = document.createElement('div'), nomes = [...new Set(lista.map(x => x[0]))];
+    b.innerHTML = `<h3 style="margin-top:0">${esc(nomes.join(' e '))} já ${nomes.length > 1 ? 'têm' : 'tem'} compromisso neste horário</h3>
+     <div class="aviso" style="margin:0 0 12px">${lista.slice(0, 8).map(x => `<div style="margin:4px 0">${nomes.length > 1 ? `<b>${esc(x[0])}</b> · ` : ''}<b>${esc(x[1])}</b><br><span>${esc(x[2])}</span></div>`).join('')}${lista.length > 8 ? `<div>e mais ${lista.length - 8}</div>` : ''}</div>
+     <p style="margin:0">Deseja alocar mesmo assim?</p><div class="dlgbar"><button type="button" id="xNao">Voltar e alterar</button><button type="button" class="pri" id="xSim">Alocar mesmo assim</button></div>`;
+    cx.append(b);
+    const sai = v => { b.remove(); filhos.forEach((x, i) => x.style.display = antes[i]); res(v); };
+    $('#xNao').onclick = () => sai(false); $('#xSim').onclick = () => sai(true);
+  });
+}
 function solAloca(r) {
   const serv = r.dados.tipo !== 'Visita';
   dialogo(`<h3 style="margin-top:0">Alocar em qual cronograma?</h3><p style="margin:0 0 12px"><b>${esc(nomeEmp(empresa(r.empresa)))}</b><br>${esc(txtSol(r))}</p><div class="opts" style="flex-direction:column;align-items:stretch">${[['v', 'Visita técnica'], ['s', 'Serviços'], ['d', 'Nos dois']].map(([v, t]) => `<label><input type="radio" name="oC" value="${v}" ${v === (serv ? 's' : 'v') ? 'checked' : ''}>${t}</label>`).join('')}</div><div class="dlgbar"><button id="oF">Cancelar</button><button class="pri" id="oS">Continuar</button></div>`, fim => {
@@ -3841,6 +3873,7 @@ function servForm(r, pre, sol) {
       if (!n.data) return toast('Informe a data.'); if (n.dataFim && n.dataFim < n.data) return toast('O término não pode ser antes do início.'); if (n.dataFim === n.data) n.dataFim = ''; if (n.dataFim && difDias(n.data, n.dataFim) > 60) return toast('O serviço pode ter até 60 dias. Confira o término.');
       if (!n.dataFim && n.hora && n.horaFim && n.horaFim <= n.hora) return toast('O horário de fim precisa ser depois do início.'); if ($('#gN').value.trim()) return toast('Toque em Incluir para acrescentar a pessoa de fora.'); if (!eq.length) return toast('Inclua pelo menos uma pessoa.');
       if (n.status === 'Previsto' || n.status !== stServ(d)) { n.motivo = ''; n.confirmadoPor = n.status === 'Previsto' ? '' : S.user.nome; n.confirmadoEm = n.status === 'Previsto' ? '' : hoje(); }
+      if (sol) { const ch = compromissos(eq, faixaServ(n), alocSol(sol).map(x => x.id)); if (ch.length && !(await confirmaChoque(ch))) return; }
       const nv = await salvarRegistro('servico', r && r.id, n.data, n, '*');
       if (sol) await salvarRegistro('solicitacao', sol.id, sol.dados.data, Object.assign({}, sol.dados, { status: 'Alocada', servico: nv.id, motivo: '' }));
       fim(); toast(sol ? 'Solicitação alocada em serviços' : 'Cronograma atualizado'); if (VIEW) VIEW();
@@ -4160,6 +4193,7 @@ function agendaForm(r, pre, sol, depois) {
       if (t === 'aviso' && !obs) return toast('Escreva o aviso.');
       if (t !== 'aviso' && !n.tecnico) return toast('Escolha a técnica.');
       if (t === 'visita' && !n.empresas.length) return toast('Inclua a empresa.');
+      if (sol) { const ch = compromissos([{ u: n.tecnico, n: nomeUsr(n.tecnico) }], faixaVis(n), alocSol(sol).map(x => x.id)); if (ch.length && !(await confirmaChoque(ch))) return; }
       const nv = await salvarRegistro('agenda', r && r.id, n.data, n, '*');
       if (sol) await salvarRegistro('solicitacao', sol.id, sol.dados.data, Object.assign({}, sol.dados, { status: 'Alocada', visita: nv.id, motivo: '' }));
       fim(); toast(sol ? 'Solicitação alocada em visita técnica' : 'Cronograma atualizado'); if (VIEW) VIEW(); if (depois) depois();
