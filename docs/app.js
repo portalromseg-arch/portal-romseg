@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.14';
+const VERSAO_APP = '0.20.15';
 const VERSAO_SERVIDOR = 18;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -595,15 +595,21 @@ function home() {
   const val = validadesDe(S.empresaId), vv = val.filter(x => x.st === 'vencido'), va = val.filter(x => x.st === 'avencer');
   // quadros do topo: tocar abre a lista ali mesmo, e cada linha abre o item
   if (HQE !== e.id) { HQ = ''; HQE = e.id; }
-  const linAc = x => { const a = x.a, at = atrasada(a); return `<tr class="cl" data-ac="${esc(x.r.id)}" data-i="${x.i === undefined ? '' : x.i}"><td><b>${esc(a.acao)}</b><br><span class="hint">${esc([a.origem, a.responsavel].filter(Boolean).join(' · ')) || '—'}</span></td><td><span class="tag ${at ? 's-nc' : a.status === 'Em andamento' ? 's-pe' : 's-ab'}">${at ? 'Atrasada' : esc(a.status || 'Aberta')}${a.prazo ? ' · ' + fmtD(a.prazo) : ''}</span></td></tr>`; };
+  const fonteAc = x => x.tipo === 'plano' ? x.a.origem || 'Plano de ação' : x.a.origem;
+  const linAc = x => { const a = x.a, at = atrasada(a), dt = x.tipo === 'plano' ? diaLocal(x.r.criado) : x.r.dados.data; return `<tr class="cl" data-ac="${esc(x.r.id)}" data-i="${x.i === undefined ? '' : x.i}"><td><b>${esc(a.acao)}</b></td><td data-l="Fonte">${esc(fonteAc(x))}</td><td data-l="Responsável">${esc(a.responsavel) || '—'}</td><td data-l="Solicitante">${esc(nomeUsr(x.r.criadoPorId))}</td><td data-l="Data"><span>${fmtD(dt)} ${a.prazo ? `<span class="tag ${at ? 's-nc' : 's-ab'}">${at ? 'Prazo' : 'Até'} ${fmtD(a.prazo).slice(0, 5)}</span>` : ''}</span></td><td data-l="Situação"><span class="tag ${at ? 's-nc' : a.status === 'Em andamento' ? 's-pe' : 's-ab'}">${at ? 'Atrasada' : esc(a.status || 'Aberta')}</span></td></tr>`; };
+  const tabCol = (cols, lin) => lin.length ? `<div class="plista"><table class="tpend"><thead><tr>${cols.map(t => `<th scope="col">${t}</th>`).join('')}</tr></thead><tbody>${lin.join('')}</tbody></table></div>` : '';
+  const tabAc = l => tabCol(['Atividade', 'Fonte', 'Responsável', 'Solicitante', 'Data', 'Situação'], l.map(linAc));
+  // responsável pela solicitação: quem foi escalado no cronograma; antes de alocar, ainda não existe
+  const respSol = r => { const n = [...new Set(alocSol(r).map(a => a.modulo === 'servico' ? equipeServ(a.dados) : nomeUsr(a.dados.tecnico)))].filter(Boolean).join(', '); return n || (stSol(r) === 'Pendente' ? 'A definir' : '—'); };
+  const tabSol = l => tabCol(['Atividade', 'Responsável', 'Solicitante', 'Data', 'Situação'], l.map(r => `<tr class="cl" data-sol="${esc(r.id)}"><td><b>${esc(txtSol(r))}</b></td><td data-l="Responsável">${esc(respSol(r))}</td><td data-l="Solicitante">${esc(nomeUsr(r.criadoPorId))}</td><td data-l="Data">${fmtD(r.dados.data)} às ${esc(r.dados.hora)}</td><td data-l="Situação">${tagSol(r)}</td></tr>`));
   const abX = acoesIntegradas().filter(x => x.a.status !== 'Concluída').sort((x, y) => (x.a.prazo || '9').localeCompare(y.a.prazo || '9')), atX = abX.filter(x => atrasada(x.a));
   const quadros = [
     ...(podePend() ? [{ k: 'pend', t: 'Pendências da equipe', tit: 'Pendências da equipe Romseg', n: pendencias(e.id).length, d: 'O que a equipe da Romseg ainda precisa resolver neste cliente: pendências registradas, inspeções e auditorias não finalizadas, RIOs em aberto, CIPA atrasada, etapas do PGR e visitas sem confirmação.', html: listaPend(e.id) }] : []),
-    { k: 'ab', t: 'Ações abertas', d: 'Medidas do plano de ação da empresa ainda não concluídas, inclusive as atrasadas. Vêm dos RIOs, das auditorias, das reuniões da CIPA e do que foi lançado direto no Plano de ação.', n: abertas.length, lin: abX.map(linAc), vazio: 'Nenhuma ação aberta.' },
-    { k: 'atr', t: 'Ações atrasadas', d: 'Ações abertas com o prazo já vencido.', n: atr, lin: atX.map(linAc), vazio: 'Nenhuma ação atrasada.' },
+    { k: 'ab', t: 'Ações abertas', d: 'Medidas do plano de ação da empresa ainda não concluídas, inclusive as atrasadas. Vêm dos RIOs, das auditorias, das reuniões da CIPA e do que foi lançado direto no Plano de ação.', n: abertas.length, lin: [], html: tabAc(abX), vazio: 'Nenhuma ação aberta.' },
+    { k: 'atr', t: 'Ações atrasadas', d: 'Ações abertas com o prazo já vencido.', n: atr, lin: [], html: tabAc(atX), vazio: 'Nenhuma ação atrasada.' },
     { k: 'rio', t: 'RIOs em aberto', d: 'Investigações sem plano de ação ou com alguma ação ainda não concluída.', n: riosAb, lin: rios.filter(r => rioSt(r.dados) === 'ab').map(r => `<tr class="cl" data-rio="${esc(r.id)}"><td><b>RIO ${numStr(r.dados)}</b> · ${esc(r.dados.tipoOcorr)}<br><span class="hint">${esc([fmtD(r.dados.data), r.dados.nome, r.dados.local].filter(Boolean).join(' · '))}</span></td><td><span class="tag s-ab">Em aberto</span></td></tr>`), vazio: 'Nenhum RIO em aberto.' },
     { k: 'val', t: 'Validades em alerta', d: `Documentos da empresa vencidos ou que vencem em até ${DIAS_AVISO} dias.`, n: vv.length + va.length, lin: vv.concat(va).map(x => `<tr class="cl" data-vd="${esc(x.doc.nome)}"><td><b>${esc(x.doc.nome)}</b><br><span class="hint">Vencimento: ${fmtD(x.d.vencimento)}</span></td><td>${tagVal(x)}</td></tr>`), vazio: `Nenhum documento vencido ou a vencer em ${DIAS_AVISO} dias.` },
-    ...(perm().sol ? [{ k: 'sol', t: 'Solicitações', d: 'Pedidos de visitas ou serviços.', tit: 'Solicitações desta empresa', n: solP.length, lin: solP.concat(solEmp.filter(r => !solP.includes(r))).map(r => `<tr class="cl" data-sol="${esc(r.id)}"><td><b>${esc(txtSol(r))}</b><br><span class="hint">Pedido por ${esc(nomeUsr(r.criadoPorId))} para ${fmtD(r.dados.data)} às ${esc(r.dados.hora)}</span></td><td>${tagSol(r)}</td></tr>`), vazio: 'Nenhuma solicitação aguardando nem respondida nos últimos 30 dias.' }] : [])], qAb = quadros.find(q => q.k === HQ);
+    ...(perm().sol ? [{ k: 'sol', t: 'Solicitações', d: 'Pedidos de visitas ou serviços.', tit: 'Solicitações desta empresa', n: solP.length, lin: [], html: tabSol(solP.concat(solEmp.filter(r => !solP.includes(r)))), vazio: 'Nenhuma solicitação aguardando nem respondida nos últimos 30 dias.' }] : [])], qAb = quadros.find(q => q.k === HQ);
   $('#view').innerHTML = `
    <div class="cab"><div><small>Empresa em atendimento</small><h1>${esc(nomeEmp(e))}</h1></div><div class="cbtns">${perm().sol ? '<button id="bSol">Solicitar visita ou serviço</button>' : ''}${isAdm() ? '<button id="bEdE">Editar cadastro</button>' : ''}<button id="bTroca">Trocar empresa</button></div></div>
    <p class="hint" style="margin:-18px 0 22px">${esc(e.razao || '')}${e.cnpj ? ' · CNPJ ' + esc(e.cnpj) : ''}${e.cnae ? ' · CNAE ' + esc(e.cnae) : ''}${e.grau ? ' · Grau de risco ' + esc(e.grau) : ''}${tipoCli(e) ? ' · ' + esc(tipoCli(e)) + (e.periodicidade && tipoCli(e) !== 'Serviço pontual' ? ' (' + esc(e.periodicidade.toLowerCase()) + ')' : '') : ''}</p>
@@ -3900,7 +3906,7 @@ function pendencias(empId) {
   const h = hoje(), out = [], regs = S.registros.filter(r => !r.excluido && r.empresa === empId);
   const nome = r => { const n = nomeUsr(r.criadoPorId); return n === '—' ? r.criadoPor || '—' : n; };
   const add = (tipo, r, txt, quemId, quem, x = {}) => { const dias = Math.max(0, difDias(x.desde || diaLocal(r.atualizado || r.criado), h)), atrasada = x.prazo ? x.prazo < h : !!x.atrasada;
-    out.push({ tipo, r, txt, quemId, quem, dias, prazo: x.prazo || '', atrasada, dest: atrasada || (!x.prazo && dias >= DIAS_PARADA) }); };
+    out.push({ tipo, r, txt, quemId, quem, dias, desde: x.desde || diaLocal(r.criado), prazo: x.prazo || '', atrasada, dest: atrasada || (!x.prazo && dias >= DIAS_PARADA) }); };
   regs.forEach(r => {
     const d = r.dados;
     if (r.modulo === 'inspecao' && d.status !== 'Finalizada') add('inspecao', r, `Inspeção de ${fmtD(d.data)} não finalizada (${modeloCL(d).nome})`, r.criadoPorId, nome(r));
@@ -3920,14 +3926,16 @@ function pendencias(empId) {
   return out.sort(ordPend);
 }
 /* conteúdo do quadro "Pendências da equipe" na tela da empresa */
+/* quem pediu: só existe quando a atividade foi passada por alguém (pendência, tarefa do PGR ou visita) */
+const solicPend = x => ['pendencia', 'tarefa', 'visita'].includes(x.tipo) ? nomeUsr(x.r.criadoPorId) : '—';
 function listaPend(empId) {
   const l = pendencias(empId), nova = perm().pend ? '<button class="sm" id="pNova">+ Registrar pendência</button>' : '', hist = regsEmp('pendencia').length ? '<button class="sm" id="pHist">Concluídas</button>' : '';
-  return `<div class="plista">${nova || hist ? `<div class="cbtns">${nova}${hist}</div>` : ''}${l.length ? l.map((x, i) => `<div class="pl"><button class="pb" data-pd="${i}"><b>${esc(x.txt)}</b><span>${esc(x.quem)} · ${x.tipo === 'pendencia' ? 'aberta' : x.tipo === 'visita' ? 'prevista' : x.tipo === 'tarefa' ? 'nesta etapa' : 'última alteração'} ${haDias(x.dias)}${x.r._pendente ? ' · aguardando envio' : ''}</span></button>${tagPend(x)}${x.tipo === 'pendencia' && perm().pend ? `<button class="sm" data-pc="${i}">Concluir</button>` : ''}</div>`).join('') : '<p class="hint" style="margin:0;padding-bottom:12px">Nenhuma pendência neste cliente.</p>'}</div>`;
+  return `<div class="plista">${nova || hist ? `<div class="cbtns">${nova}${hist}</div>` : ''}${l.length ? `<table class="tpend"><thead><tr><th scope="col">Atividade</th><th scope="col">Responsável</th><th scope="col">Solicitante</th><th scope="col">Data</th><th></th></tr></thead><tbody>${l.map((x, i) => `<tr class="cl" data-pd="${i}"><td><b>${esc(x.txt)}</b>${x.r._pendente ? '<br><span class="hint">aguardando envio</span>' : ''}</td><td data-l="Responsável">${esc(x.quem)}</td><td data-l="Solicitante">${esc(solicPend(x))}</td><td data-l="Data"><span>${fmtD(x.desde)} ${x.prazo || x.dest ? tagPend(x) : ''}</span></td><td>${x.tipo === 'pendencia' && perm().pend ? `<button class="sm" data-pc="${i}">Concluir</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="hint" style="margin:0;padding-bottom:12px">Nenhuma pendência neste cliente.</p>'}</div>`;
 }
 function ligaPend(volta) {
   const l = podePend() ? pendencias(S.empresaId) : [];
   $$('[data-pd]').forEach(b => b.onclick = () => { const x = l[+b.dataset.pd]; ({ inspecao: () => inspForm(x.r.id), auditoria: () => audForm(x.r.id), rio: () => rioForm(x.r.id), cipa: () => cipaProc(x.r.id), visita: () => abrirVisita(x.r), tarefa: () => tarVer(x.r.id), pendencia: () => pendForm(x.r, volta) })[x.tipo](); });
-  $$('[data-pc]').forEach(b => b.onclick = () => pendConclui(l[+b.dataset.pc].r, volta));
+  $$('[data-pc]').forEach(b => b.onclick = ev => { ev.stopPropagation(); pendConclui(l[+b.dataset.pc].r, volta); });
   if ($('#pNova')) $('#pNova').onclick = () => pendForm(null, volta);
   if ($('#pHist')) $('#pHist').onclick = pendHist;
 }

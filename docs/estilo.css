@@ -446,10 +446,9 @@ table.ctl .tag{white-space:normal}table.ctl td.tot{border-left:1px solid var(--b
 @media (max-width:900px){.topoNome,header.top .tit{display:none}header.top .marca{flex:1}header.top button{padding:8px 12px;font-size:13px}}
 .abas{overflow-x:auto;overflow-y:hidden}.abas button{flex:none}.nab{display:inline-block;background:#fbe6e4;color:#96201a;border-radius:6px;padding:0 7px;font-size:12px;font-weight:600}
 /* pendências do cliente */
-.pl{display:flex;align-items:center;gap:12px;border-top:1px solid rgba(22,36,30,.09);padding:4px 0}.pb{flex:1;min-width:0;border:0;background:none;text-align:left;white-space:normal;padding:9px 0;color:var(--ink)}.pb:hover{background:none}.pb:hover b{text-decoration:underline}
-.pb b{display:block}.pb span{display:block;font-size:13px;color:#4f5d57}
 .plista{padding:0 20px 6px}.plista>.cbtns{margin-bottom:12px}
-@media (max-width:720px){.pl{flex-wrap:wrap}.pb{flex-basis:100%;padding-bottom:2px}.pl .tag{margin-bottom:8px}.pl [data-pc]{margin:0 0 8px auto}}
+.tpend{width:100%;border-collapse:collapse;font-size:14px}.tpend th{text-align:left;font-size:13px;font-weight:600;color:#4f5d57;padding:8px 12px 8px 0;border-bottom:1px solid var(--bd)}.tpend td{padding:12px 12px 12px 0;border-bottom:1px solid var(--bd);vertical-align:top}.tpend tr:last-child td{border-bottom:0}.tpend tr.cl{cursor:pointer}.tpend tr.cl:hover b{text-decoration:underline}.tpend td:last-child,.tpend th:last-child{text-align:right;padding-right:0}.tpend td{overflow-wrap:anywhere}.tpend .tag{white-space:normal;overflow-wrap:normal;display:inline-block}
+@media (max-width:720px){.tpend thead{display:none}.tpend,.tpend tbody,.tpend tr,.tpend td{display:block}.tpend tr{border-bottom:1px solid var(--bd);padding:12px 0}.tpend tr:last-child{border-bottom:0}.tpend td{border:0;padding:2px 0}.tpend td[data-l]{display:flex;gap:10px}.tpend td[data-l]::before{content:attr(data-l);flex:0 0 92px;color:#4f5d57}.tpend td:last-child:not([data-l]){padding-top:8px}.tpend td[data-l]:last-child{text-align:left}.tpend td:empty{display:none}}
 .duo{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 @media (max-width:720px){table.list th,table.list td{padding:12px 9px}table.list td:first-child{min-width:118px}table.list .tag{white-space:normal}}
 @media (max-width:720px){table.list .tag{overflow-wrap:normal;padding:3px 7px;font-size:12.5px}table.list td:first-child{min-width:100px}}
