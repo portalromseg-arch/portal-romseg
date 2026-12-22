@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.1';
+const VERSAO_APP = '0.20.2';
 const VERSAO_SERVIDOR = 18;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -3824,7 +3824,7 @@ function servForm(r, pre, sol) {
     const choque = () => { const a = $('#gI').value, b = $('#gT').value || a; if (!a) return; const out = [];
       eq.forEach(p => { const k = chPes(p), usr = p.u || ((instrutores().find(i => i.id === p.i) || {}).dados || {}).usuario;
         servicos().filter(s => (!r || s.id !== r.id) && !['Cancelado', 'Não realizado'].includes(stServ(s.dados)) && s.dados.data <= b && fimServ(s.dados) >= a && (s.dados.equipe || []).some(q => chPes(q) === k)).forEach(s => out.push(`${curto(nomePes(p))}: ${nomeServ(s.dados)} em ${nomeEmp(empresa(s.dados.empresa))} (${quandoServ(s.dados)})`));
-        if (usr) agenda().filter(v => v.dados.tecnico === usr && v.dados.data >= a && v.dados.data <= b).forEach(v => out.push(`${curto(nomePes(p))}: ${ehFolga(v.dados) ? 'folga' : 'visita em ' + ondeVisita(v.dados)} (${fmtD(v.dados.data)}, ${v.dados.turno.toLowerCase()})`)); });
+        if (usr) agenda().filter(v => v.dados.tecnico === usr && v.dados.data >= a && v.dados.data <= b).forEach(v => out.push(`${curto(nomePes(p))}: ${ehFolga(v.dados) ? rotSV(v.dados).toLowerCase() : 'visita em ' + ondeVisita(v.dados)} (${fmtD(v.dados.data)}, ${v.dados.turno.toLowerCase()})`)); });
       $('#gW').innerHTML = out.length ? `<div class="aviso" style="margin:10px 0 0"><b>Já tem compromisso:</b><br>${out.slice(0, 6).map(esc).join('<br>')}${out.length > 6 ? `<br>e mais ${out.length - 6}` : ''}</div>` : ''; };
     const chips = () => { $('#gC').innerHTML = eq.map((p, i) => `<span class="chip">${esc(nomePes(p))} <a href="#" data-gx="${i}" aria-label="Retirar">✕</a></span>`).join(''); $$('#gC [data-gx]').forEach(a => a.onclick = e => { e.preventDefault(); eq.splice(+a.dataset.gx, 1); chips(); }); choque(); };
     const inclui = p => { if (!eq.some(q => chPes(q) === chPes(p))) eq.push(p); chips(); };
@@ -4035,7 +4035,7 @@ let CW = '';
 
 function visitaBox(r, compacto) {
   const d = r.dados, aviso = !d.tecnico;
-  if (ehFolga(d)) return `<div class="vis folga" data-v="${esc(r.id)}"><b>Folga${d.turno === 'Dia todo' ? '' : ' (' + esc(d.turno.toLowerCase()) + ')'}</b>${d.obs ? `<small>${esc(d.obs)}</small>` : ''}${compacto ? '' : r._pendente ? '<i><em class="i i-relogio"></em></i>' : ''}</div>`;
+  if (ehFolga(d)) return `<div class="vis ${d.tipo === 'folga' ? 'folga' : 'escr'}" data-v="${esc(r.id)}"><b>${d.hora ? esc(d.hora) + ' · ' : ''}${rotSV(d)}${d.tipo !== 'folga' || d.turno === 'Dia todo' ? '' : ' (' + esc(d.turno.toLowerCase()) + ')'}</b>${d.obs ? `<small>${esc(d.obs)}</small>` : ''}${compacto ? '' : r._pendente ? '<i><em class="i i-relogio"></em></i>' : ''}</div>`;
   const ativ = d.status && d.status !== 'Prevista' && (d.realizadas || []).length ? d.realizadas : ativPrev(d);
   const sit = d.status && d.status !== 'Prevista' ? `<em class="st">${ST_ICONE[d.status] || ''}${d.status === 'Realizada em outra empresa' ? 'Foi em ' + esc(nomeEmp(empresa(d.empresaRealizada))) : esc(d.status)}</em>` : '';
   return `<div class="vis ${classeSt(d.status)}" data-v="${esc(r.id)}"><b>${!aviso && d.hora ? esc(d.hora) + ' · ' : ''}${esc(aviso ? (d.obs || d.local || '') : ondeVisita(d))}</b>${!aviso && (ativ.length || d.detalhe) ? `<span>${esc(ativ.concat(d.detalhe ? [d.detalhe] : []).join(' · '))}</span>` : ''}${!aviso && d.obs ? `<small>${esc(d.obs)}</small>` : ''}${sit}${compacto ? '' : r._pendente ? '<i><em class="i i-relogio"></em></i>' : ''}</div>`;
@@ -4046,7 +4046,7 @@ const abasCrono = qual => { const l = [['sem', 'Visita técnica', 1], ['serv', '
 const ligaAbas = () => $$('[data-aba]').forEach(b => b.onclick = () => ({ sem: cronograma, serv: servicosMes, sol: solLista, ctl: controleVisitas })[b.dataset.aba]());
 function cronograma() {
   if (ehTec()) return mural();
-  VIEW = cronograma; SUJO = false; menu('cal');
+  VIEW = cronograma; SUJO = false; menu('cal'); $('#empTopo').textContent = 'Visita técnica';
   CW = CW || segunda(hoje());
   const dias = SEMANA.map((n, i) => ({ n, iso: addDias(CW, i) })), fim = dias[4].iso;
   const sem = agenda().filter(r => r.dados.data >= CW && r.dados.data <= fim);
@@ -4102,23 +4102,25 @@ function abrirVisita(r) {
 }
 function verVisita(r) {
   const d = r.dados;
-  dialogo(`<h3 style="margin-top:0">${ehFolga(d) ? 'Folga' : d.tecnico ? 'Visita' : 'Aviso'} – ${fmtD(d.data)}${d.tecnico ? ' · ' + esc(d.turno) : ''}</h3>
-   ${ehFolga(d) ? `<p><b>${esc(nomeUsr(d.tecnico))}</b> – folga (${esc(d.turno)})</p>` : d.tecnico ? `<p><b>${esc(nomeUsr(d.tecnico))}</b><br>${esc(ondeVisita(d))}</p><p class="hint">Previsto: ${esc(ativPrev(d).join(', ') || '—')}</p>` : ''}
+  dialogo(`<h3 style="margin-top:0">${ehFolga(d) ? rotSV(d) : d.tecnico ? 'Visita' : 'Aviso'} – ${fmtD(d.data)}${d.tecnico ? ' · ' + esc(d.turno) : ''}</h3>
+   ${ehFolga(d) ? `<p><b>${esc(nomeUsr(d.tecnico))}</b> – ${rotSV(d).toLowerCase()} (${esc(d.turno)}${d.hora ? ', ' + esc(d.hora) : ''})</p>` : d.tecnico ? `<p><b>${esc(nomeUsr(d.tecnico))}</b><br>${esc(ondeVisita(d))}</p><p class="hint">Previsto: ${esc(ativPrev(d).join(', ') || '—')}</p>` : ''}
    ${d.obs || d.local ? `<p>${esc(d.obs || d.local)}</p>` : ''}${resumoConf(d) ? `<p><b>${esc(resumoConf(d))}</b></p>` : ''}
    <div class="dlgbar"><button id="vF">Fechar</button></div>`, fim => { $('#vF').onclick = () => fim(); });
 }
 const chkAtiv = (nome, marcadas) => `<div class="opts">${ATIVIDADES.map(a => `<label><input type="checkbox" name="${nome}" value="${esc(a)}" ${(marcadas || []).includes(a) ? 'checked' : ''}>${esc(a)}</label>`).join('')}</div>`;
 
 /* Programação (administrador e secretária) */
-const ehFolga = d => d && d.tipo === 'folga';
+/* folga e atividade no escritório ocupam a técnica, mas não são visita: não têm empresa nem confirmação */
+const SEM_VISITA = { folga: 'Folga', escritorio: 'Atividade no escritório' };
+const ehFolga = d => !!(d && SEM_VISITA[d.tipo]), rotSV = d => SEM_VISITA[d.tipo];
 function agendaForm(r, pre, sol, depois) {
   const d = r ? r.dados : Object.assign({ data: hoje(), turno: 'Manhã', tecnico: '', empresas: [], atividades: [], obs: '', status: 'Prevista' }, pre || {});
   const emps = (d.empresas || []).slice();
-  const tipo0 = d.turno === 'Aviso' || (r && !d.tecnico) ? 'aviso' : ehFolga(d) ? 'folga' : 'visita';
-  dialogo(`<h3 style="margin-top:0">${r ? { aviso: 'Aviso', folga: 'Folga', visita: 'Visita programada' }[tipo0] : sol ? 'Alocar no cronograma' : 'Programar no cronograma'}</h3>
+  const tipo0 = d.turno === 'Aviso' || (r && !d.tecnico) ? 'aviso' : ehFolga(d) ? d.tipo : 'visita';
+  dialogo(`<h3 style="margin-top:0">${r ? { aviso: 'Aviso', visita: 'Visita programada', ...SEM_VISITA }[tipo0] : sol ? 'Alocar no cronograma' : 'Programar no cronograma'}</h3>
    ${sol ? `<div class="cdim" style="margin-bottom:12px"><b>${esc(sol.dados.tipo)}</b>${sol.dados.detalhe ? ' · ' + esc(sol.dados.detalhe) : ''}<br>Sugestão de ${esc(nomeUsr(sol.criadoPorId))}: <b>${fmtD(sol.dados.data)} às ${esc(sol.dados.hora)}</b><div id="aDia" style="margin-top:6px"></div></div>` : ''}
    <div class="in2">
-    <div class="f"><label>Tipo</label><div class="opts">${[['visita', 'Visita'], ['folga', 'Folga'], ['aviso', 'Aviso geral']].map(([v, l]) => `<label><input type="radio" name="aTp" value="${v}" ${tipo0 === v ? 'checked' : ''}>${l}</label>`).join('')}</div></div>
+    <div class="f"><label>Tipo</label><div class="opts">${[['visita', 'Visita'], ['escritorio', 'Atividade no escritório'], ['folga', 'Folga'], ['aviso', 'Aviso geral']].map(([v, l]) => `<label><input type="radio" name="aTp" value="${v}" ${tipo0 === v ? 'checked' : ''}>${l}</label>`).join('')}</div></div>
     <div class="f"><label>Data</label><input type="date" id="aD" value="${esc(d.data)}"></div>
     <div class="f" id="wTu"><label>Turno</label><select id="aT">${TURNOS.map(t => `<option ${d.turno === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
     <div class="f" id="wHo"><label>Horário (opcional)</label><input type="time" id="aH" value="${esc(d.hora)}"></div>
@@ -4136,13 +4138,13 @@ function agendaForm(r, pre, sol, depois) {
     const modo = () => {
       const t = tipo();
       $('#wTu').style.display = t === 'aviso' ? 'none' : ''; $('#wTec').style.display = t === 'aviso' ? 'none' : '';
-      ['wEmp', 'wAt', 'wHo'].forEach(k => $('#' + k).style.display = t === 'visita' ? '' : 'none');
-      $('#lObs').textContent = t === 'aviso' ? 'Aviso' : t === 'folga' ? 'Observação da folga' : 'Observação';
+      ['wEmp', 'wAt'].forEach(k => $('#' + k).style.display = t === 'visita' ? '' : 'none'); $('#wHo').style.display = t === 'visita' || t === 'escritorio' ? '' : 'none';
+      $('#lObs').textContent = t === 'aviso' ? 'Aviso' : t === 'folga' ? 'Observação da folga' : t === 'escritorio' ? 'O que será feito (opcional)' : 'Observação';
     };
     $$('input[name=aTp]').forEach(x => x.onchange = modo); modo();
     if (sol) {   // mostra o que já existe no dia, para escolher a técnica e o turno
       const dia = () => { const l = agenda().filter(x => x.dados.data === $('#aD').value && x.dados.tecnico);
-        $('#aDia').innerHTML = `Já programado em ${fmtD($('#aD').value)}: ` + (l.length ? l.map(x => `${esc(nomeUsr(x.dados.tecnico).split(' ')[0])} (${esc(x.dados.turno.toLowerCase())}${ehFolga(x.dados) ? ', folga' : ''})`).join(' · ') : 'ninguém ainda'); };
+        $('#aDia').innerHTML = `Já programado em ${fmtD($('#aD').value)}: ` + (l.length ? l.map(x => `${esc(nomeUsr(x.dados.tecnico).split(' ')[0])} (${esc(x.dados.turno.toLowerCase())}${ehFolga(x.dados) ? ', ' + rotSV(x.dados).toLowerCase() : ''})`).join(' · ') : 'ninguém ainda'); };
       $('#aD').onchange = dia; dia(); $$('input[name=aTp]')[0].closest('.f').hidden = true;
     }
     $('#aF').onclick = () => fim();
@@ -4151,8 +4153,8 @@ function agendaForm(r, pre, sol, depois) {
     $('#aSv').onclick = async () => {
       const t = tipo(), obs = $('#aO').value.trim();
       const n = Object.assign({}, r ? r.dados : {}, { data: $('#aD').value, turno: t === 'aviso' ? 'Aviso' : $('#aT').value, tecnico: t === 'aviso' ? '' : $('#aU').value,
-        empresas: t === 'visita' ? emps : [], atividades: t === 'visita' ? $$('input[name=aAt]:checked').map(x => x.value) : [], obs, hora: t === 'visita' ? $('#aH').value : '', local: '', detalhe: '', atividade: '',
-        tipo: t === 'folga' ? 'folga' : '', status: t === 'visita' ? ((r && r.dados.status) || 'Prevista') : 'Prevista' });
+        empresas: t === 'visita' ? emps : [], atividades: t === 'visita' ? $$('input[name=aAt]:checked').map(x => x.value) : [], obs, hora: t === 'visita' || t === 'escritorio' ? $('#aH').value : '', local: '', detalhe: '', atividade: '',
+        tipo: SEM_VISITA[t] ? t : '', status: t === 'visita' ? ((r && r.dados.status) || 'Prevista') : 'Prevista' });
       if (t !== 'visita') Object.assign(n, { realizadas: [], justificativa: '', empresaRealizada: '' });
       if (!/^\d{4}-\d{2}-\d{2}$/.test(n.data)) return toast('Informe a data.');
       if (t === 'aviso' && !obs) return toast('Escreva o aviso.');
@@ -4765,7 +4767,7 @@ function mural() {
   const diasSem = SEMANA.map((n, i) => ({ n: n.slice(0, 3), iso: addDias(segV, i) }));
   const sitV = d => d.status && d.status !== 'Prevista' ? `<small class="${d.status === 'Não realizada' ? 'late' : 'okv'}">${esc(d.status === 'Realizada em outra empresa' ? 'Foi em ' + nomeEmp(empresa(d.empresaRealizada)) : d.status)}</small>` : '';
   const celSem = (id, iso) => semV.filter(r => r.dados.tecnico === id && r.dados.data === iso).map(r => { const d = r.dados;
-    return ehFolga(d) ? '<div class="v na">Folga</div>' : `<div class="v" data-v="${esc(r.id)}">${esc(ondeVisita(d))}<small>${esc([d.turno, d.hora, ...ativPrev(d)].filter(Boolean).join(' · '))}</small>${sitV(d)}</div>`; }).join('');
+    return ehFolga(d) ? `<div class="v na">${rotSV(d)}${d.tipo === 'folga' ? '' : `<small>${esc([d.turno, d.hora, d.obs].filter(Boolean).join(' · '))}</small>`}</div>` : `<div class="v" data-v="${esc(r.id)}">${esc(ondeVisita(d))}<small>${esc([d.turno, d.hora, ...ativPrev(d)].filter(Boolean).join(' · '))}</small>${sitV(d)}</div>`; }).join('');
   const navSem = ehTec() ? `<span class="cbtns"><button class="sm" data-mw="-7" aria-label="Semana anterior"><em class="i i-volta"></em></button>${MW && MW !== seg ? '<button class="sm" data-mw="">Hoje</button>' : ''}<button class="sm" data-mw="7" aria-label="Próxima semana"><em class="i i-vai"></em></button></span>` : '<a href="#" id="mCro">Abrir cronograma</a>';
   const titSem = `${fmtD(segV).slice(0, 5)} a ${fmtD(sexV).slice(0, 5)}`;
   // tarefas da técnica que ainda estão no prazo (as atrasadas e as que vencem logo já aparecem em Precisa de atenção)
@@ -4780,14 +4782,14 @@ function mural() {
    ${isAdm() && S.backup && sitBk()[0] !== 's-ok' ? `<div class="aviso"><b>${sitBk()[1]}.</b> ${sitBk()[2]}</div>` : ''}
    ${S.fila.some(f => f.erro) ? '<div class="erro">Há alterações que não puderam ser enviadas. <a href="#" id="lPend">Ver detalhes</a></div>' : ''}
    ${avisos.length ? `<div class="mural av"><em class="i i-aviso"></em><div>${avisos.map(r => `<div><b>${esc(SEMANA[difDias(seg, r.dados.data)] || fmtD(r.dados.data))}:</b> ${esc(r.dados.obs || r.dados.local)}</div>`).join('')}</div></div>` : ''}
-   ${meusHoje.length ? `<div class="sec"><h2>Sua agenda de hoje</h2><div style="padding:4px 20px 8px">${meusHoje.map(r => { const d = r.dados; if (ehFolga(d)) return `<div class="hoje"><div><span class="tag s-na">${esc(d.turno)}</span> <b>Folga</b>${d.obs ? `<br><span class="hint">${esc(d.obs)}</span>` : ''}</div></div>`; return `<div class="hoje">
+   ${meusHoje.length ? `<div class="sec"><h2>Sua agenda de hoje</h2><div style="padding:4px 20px 8px">${meusHoje.map(r => { const d = r.dados; if (ehFolga(d)) return `<div class="hoje"><div><span class="tag s-na">${esc(d.turno)}</span> <b>${rotSV(d)}</b>${d.hora ? ' · ' + esc(d.hora) : ''}${d.obs ? `<br><span class="hint">${esc(d.obs)}</span>` : ''}</div></div>`; return `<div class="hoje">
      <div><b style="font-size:16px">${esc(ondeVisita(d))}</b><br><span class="hint">${esc([d.turno, d.hora, ...ativPrev(d)].filter(Boolean).join(' · '))}${d.obs ? ' — ' + esc(d.obs) : ''}</span>${podePend() ? (d.empresas || []).map(id => { const n = pendencias(id).length; return n ? `<br><span class="tag s-ab" style="margin-top:6px">${n} pendência(s) em ${esc(nomeEmp(empresa(id)))}</span>` : ''; }).join('') : ''}${resumoConf(d) ? `<br><span class="tag ${d.status === 'Não realizada' ? 's-nc' : 's-ok'}" style="white-space:normal;margin-top:6px">${esc(resumoConf(d))}</span>` : ''}</div>
      <div class="cbtns">${(d.empresas || []).map(id => `<button class="pri" data-abre="${esc(id)}">Abrir ${esc(nomeEmp(empresa(id)))}</button>`).join(' ')} <button data-cf="${esc(r.id)}">${d.status && d.status !== 'Prevista' ? 'Alterar confirmação' : 'Confirmar visita'}</button></div></div>`; }).join('')}</div></div>` : ''}
    <section class="bloco"><h2>Precisa de atenção</h2><div class="aten">${atencao || '<p class="ok">Nada atrasado e nenhum documento vencendo nos próximos 7 dias.</p>'}</div></section>
    ${idsSem.length ? `<section class="bloco so-desk"><div class="btit"><h2>Semana de ${titSem}</h2>${navSem}</div>${ehTec() ? '<p class="hint" style="margin:-4px 0 10px">Toque na sua visita para informar se foi realizada.</p>' : ''}
     <div class="semanaw"><table class="semana"><thead><tr><th scope="col">Técnica</th>${diasSem.map(d => `<th scope="col" class="${d.iso === h ? 'hj' : ''}">${d.n} ${d.iso.slice(8)}${d.iso === h ? ' · hoje' : ''}</th>`).join('')}</tr></thead><tbody>
     ${idsSem.map(id => `<tr><th scope="row"><i class="pto" style="background:${corTec(id)}"></i>${esc(String(nomeUsr(id)).split(' ')[0])}</th>${diasSem.map(d => `<td class="${d.iso === h ? 'hj' : ''}">${celSem(id, d.iso)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>` : ''}
-   ${ehTec() ? `<section class="bloco so-cel"><div class="btit"><h2>Sua semana · ${titSem}</h2>${navSem}</div><div class="sec" style="margin:0"><div style="padding:4px 20px 8px">${diasSem.map(d => { const l = semV.filter(r => r.dados.tecnico === S.user.id && r.dados.data === d.iso); return `<div class="dia ${d.iso === h ? 'hj' : ''}"><b>${d.n} ${d.iso.slice(8)}${d.iso === h ? ' · hoje' : ''}</b>${l.map(r => { const x = r.dados; return ehFolga(x) ? '<div class="hint">Folga</div>' : `<div class="vcel" data-v="${esc(r.id)}"><div>${esc(ondeVisita(x))}<small>${esc([x.turno, x.hora, ...ativPrev(x)].filter(Boolean).join(' · '))}</small></div>${x.status && x.status !== 'Prevista' ? sitV(x) : x.data <= h ? '<span class="tag s-ab">Confirmar</span>' : ''}</div>`; }).join('') || '<div class="hint">Sem visita</div>'}</div>`; }).join('')}</div></div></section>` : ''}
+   ${ehTec() ? `<section class="bloco so-cel"><div class="btit"><h2>Sua semana · ${titSem}</h2>${navSem}</div><div class="sec" style="margin:0"><div style="padding:4px 20px 8px">${diasSem.map(d => { const l = semV.filter(r => r.dados.tecnico === S.user.id && r.dados.data === d.iso); return `<div class="dia ${d.iso === h ? 'hj' : ''}"><b>${d.n} ${d.iso.slice(8)}${d.iso === h ? ' · hoje' : ''}</b>${l.map(r => { const x = r.dados; return ehFolga(x) ? `<div class="hint">${esc([rotSV(x), ...(x.tipo === 'folga' ? [] : [x.turno, x.hora, x.obs])].filter(Boolean).join(' · '))}</div>` : `<div class="vcel" data-v="${esc(r.id)}"><div>${esc(ondeVisita(x))}<small>${esc([x.turno, x.hora, ...ativPrev(x)].filter(Boolean).join(' · '))}</small></div>${x.status && x.status !== 'Prevista' ? sitV(x) : x.data <= h ? '<span class="tag s-ab">Confirmar</span>' : ''}</div>`; }).join('') || '<div class="hint">Sem visita</div>'}</div>`; }).join('')}</div></div></section>` : ''}
    ${servM.length ? `<div class="sec"><h2>${gServ ? 'Serviços gerais · próximos 7 dias' : 'Seus serviços programados'}</h2>${tab(servM.map(r => `<tr class="cl" data-sv="${esc(r.id)}"><td><b>${esc(nomeEmp(empresa(r.dados.empresa)))}</b><br><span class="hint">${esc(nomeServ(r.dados))} · ${esc(quandoServ(r.dados))}${r.dados.local ? ' · ' + esc(r.dados.local) : ''} · ${esc(equipeServ(r.dados))}</span></td><td>${tagServ(r.dados)}</td></tr>`).join(''))}</div>` : ''}
    ${minhasTar.length ? `<div class="sec"><h2>Suas tarefas em andamento</h2>${tab(minhasTar.map(({ r, a }) => `<tr class="cl" data-tar="${esc(r.id)}" data-tk="${esc(a.k)}"><td><b>${esc(nomeEmp(empresa(r.empresa)))}</b><br><span class="hint">${esc(MODELOS_TAR[r.dados.tipo].nome)} · ${esc(a.nome)}</span></td><td><span class="tag s-na">${txtPrazo(a.falta)}</span></td></tr>`).join(''))}</div>` : ''}
    <div class="sec"><h2>Próximos vencimentos · até ${DIAS_AVISO} dias</h2>${prox.length ? tab(prox.map(linhaVal).join('')) : `<p class="hint" style="padding:4px 20px 16px;margin:0">Nenhum outro documento vence nos próximos ${DIAS_AVISO} dias.</p>`}</div>
