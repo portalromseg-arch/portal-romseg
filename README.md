@@ -71,6 +71,7 @@ As regras ficam em `PERM`, no início do `Codigo.gs`.
 
 - Ao entrar, todos veem o **mural**: avisos da semana, a própria agenda do dia (com botão para abrir a empresa),
   o cronograma da semana, documentos vencidos e a vencer em 60 dias de todas as empresas, e ações atrasadas.
+  Documentos, treinamentos e controle interno: vencidos ou até 7 dias em **Precisa de atenção**; de 8 a 60 dias em **Próximos vencimentos**.
 - O **cronograma** é montado só pelo administrador; a secretária consulta (técnica × manhã/tarde × segunda a sexta),
   com avisos gerais e *Copiar semana anterior*. A técnica não tem o menu Cronograma: vê a semana no mural, passa de uma semana para outra e confirma ali as próprias visitas.
 - **Limpar cronograma** (Administração): marca como excluídos todos os lançamentos, ou só os não confirmados, depois de guardar uma cópia do banco em Backups (`limparCronograma`). Pode apagar também o histórico importado (`histVisitas`) e define a data em que a contagem recomeça (`visitas_inicio`).
