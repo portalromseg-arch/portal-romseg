@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.19';
+const VERSAO_APP = '0.20.20';
 const VERSAO_SERVIDOR = 18;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -591,7 +591,7 @@ const MODS = [
   { id: 'treinamento', ic: 'cap', nome: 'Treinamentos', desc: 'Turmas, certificados e controle de validade', ok: true },
   { id: 'tarefa', ic: 'check', nome: 'Tarefas (PGR)', desc: 'Etapas, prazos, formulários e aprovação', ok: true },
   { id: 'indicador', ic: 'graf', nome: 'Indicadores', desc: 'Dados mensais da empresa e relatório em PDF', ok: true }
-];
+].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));   // sempre em ordem alfabética
 const atrasada = a => a.status !== 'Concluída' && a.prazo && a.prazo < hoje();
 
 /* listas em colunas: ações da empresa e ações dos RIOs */
