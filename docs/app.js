@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.8';
+const VERSAO_APP = '0.20.9';
 const VERSAO_SERVIDOR = 18;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -1826,7 +1826,7 @@ const mesExt = m => /^\d{4}-\d{2}$/.test(m || '') ? MESES_EXT[+m.slice(5) - 1].r
 const IND_SECOES = [
   ['Acidentes e incidentes', [['fatais', 'Acidentes fatais'], ['comAfast', 'Acidentes com afastamento (sem contar os fatais)'], ['semAfast', 'Acidentes sem afastamento'], ['diasPerdidos', 'Dias perdidos no mês (com os debitados, se houver)'], ['incidentes', 'Incidentes'], ['trajeto', 'Acidentes de trajeto (informe só aqui)']]],
   ['Não conformidades das inspeções', [['conformes', 'Itens conformes'], ['naoConformes', 'Itens não conformes']]],
-  ['Horas e custos', [['efetivo', 'Número de empregados no mês'], ['horasTrab', 'Horas trabalhadas no mês', 1], ['horasTreino', 'Horas de treinamento no mês', 1], ['custoEpi', 'Custo dos EPIs no mês (R$), se a empresa controlar', 2]]]];
+  ['Horas e custos', [['efetivo', 'Número de empregados no mês'], ['horasTrab', 'Horas trabalhadas no mês (HHER)', 1], ['horasTreino', 'Horas de treinamento no mês', 1], ['custoEpi', 'Custo dos EPIs no mês (R$), se a empresa controlar', 2]]]];
 const IND_CAMPOS = IND_SECOES.flatMap(x => x[1]);
 const CAT_DESVIO = ['Uso de EPI', 'Posição das pessoas', 'Ferramentas e equipamentos', 'Máquinas e proteções', 'Procedimentos', 'Ordem, limpeza e arrumação', 'Movimentação de cargas', 'Trabalho em altura', 'Eletricidade', 'Produtos químicos', 'Outros'];
 /* "1.234,56" ou "1234.56" → 1234.56 ; inválido → null */
