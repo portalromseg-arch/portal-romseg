@@ -3799,7 +3799,7 @@ function servVer(r) {
    ${meu && s !== 'Cancelado' ? '<div class="f"><label for="vM">Motivo (se não foi realizado)</label><input id="vM" maxlength="300"></div>' : ''}
    <div class="dlgbar"><button id="vF">Fechar</button>${meu && s !== 'Cancelado' ? '<button id="vN">Não foi realizado</button><button class="pri" id="vS">Foi realizado</button>' : ''}</div>`, fim => {
     $('#vF').onclick = () => fim(); if (!$('#vS')) return;
-    const g = async (status, motivo) => { if (d.data > hoje()) return toast('Este serviço ainda não aconteceu.'); await salvarRegistro('servico', r.id, d.data, Object.assign({}, d, { status, motivo, confirmadoPor: S.user.nome, confirmadoEm: hoje() }), '*'); fim(); toast('Serviço confirmado'); if (VIEW) VIEW(); };
+    const g = async (status, motivo) => { if (status === 'Realizado' ? fimServ(d) > hoje() : d.data > hoje()) return toast(d.data > hoje() ? 'Este serviço ainda não aconteceu.' : `O serviço vai até ${fmtD(d.dataFim)}. Confirme no último dia.`, 5000); await salvarRegistro('servico', r.id, d.data, Object.assign({}, d, { status, motivo, confirmadoPor: S.user.nome, confirmadoEm: hoje() }), '*'); fim(); toast('Serviço confirmado'); if (VIEW) VIEW(); };
     $('#vS').onclick = () => g('Realizado', ''); $('#vN').onclick = () => { const m = $('#vM').value.trim(); if (!m) return toast('Escreva o motivo.'); g('Não realizado', m); };
   });
 }
