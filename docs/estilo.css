@@ -170,7 +170,7 @@ body.entrada main{max-width:none;margin:0;width:52%;padding:40px 32px;display:fl
 .semana th,.semana td{padding:13px 12px;border-bottom:1px solid #edf1ef;vertical-align:top;overflow-wrap:anywhere}
 .semana thead th{color:var(--mut);font-weight:400;border-color:var(--bd)}
 .semana tbody tr:last-child>*{border-bottom:0}
-.semana th:first-child{width:16%;padding-left:20px}.semana tbody th{font-weight:600}
+.semana th:first-child{width:16%;padding-left:20px}.semana.so1 th:first-child{width:auto}.semana.so1 td:first-child{padding-left:20px}.semana tbody th{font-weight:600}
 .semana .hj{background:#f1f7f4}.semana thead .hj{color:var(--gd);font-weight:600}
 .semana div+div.v{margin-top:8px}.semana .v{cursor:pointer}.semana .v small{display:block;color:var(--mut);font-size:13px}.semana .na{color:var(--mut)}
 .pto{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;flex:none}
