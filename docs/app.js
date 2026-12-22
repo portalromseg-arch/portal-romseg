@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.0';
+const VERSAO_APP = '0.20.1';
 const VERSAO_SERVIDOR = 18;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -286,7 +286,7 @@ function menu(qual) {
   if (qual) AREA = qual;
   document.body.classList.remove('entrada');
   const itens = ehCliente() ? [['graf', 'Dados mensais', 1, ''], ['mais', 'Mais', 1, '']] : [['mural', 'Mural', 1, ''], ['cal', 'Cronograma<span class="so-lat"> de visita técnica</span>', !ehTec(), ''],
-    ['graf', 'Controle de visitas', veGestao(), 'so-d sub'], ['serv', 'Cronograma de serviços gerais', !ehTec(), 'so-d'], ['aviso', 'Solicitações', perm().sol && !ehTec(), 'so-d sub'], ['empresa', 'Empresas', 1, 'dest'], ['check', 'Tarefas', perm().tar, ehTec() ? '' : 'so-d'], ['cap', 'Treinamentos', perm().trei && !ehTec(), 'so-d'], ['escudo', 'Controle interno', perm().interno, 'so-d'], ['ajuste', 'Administração', isAdm(), 'so-d'], ['mais', 'Mais', 1, 'so-m']].filter(x => x[2]);
+    ['serv', 'Cronograma de serviços gerais', !ehTec(), 'so-d'], ['aviso', 'Solicitações', perm().sol && !ehTec(), 'so-d sub'], ['empresa', 'Empresas', 1, 'dest'], ['check', 'Tarefas', perm().tar, ehTec() ? '' : 'so-d'], ['cap', 'Treinamentos', perm().trei && !ehTec(), 'so-d'], ['escudo', 'Controle interno', perm().interno, 'so-d'], ['ajuste', 'Administração', isAdm(), 'so-d'], ['mais', 'Mais', 1, 'so-m']].filter(x => x[2]);
   const mob = ehCliente() ? AREA : AREA === 'graf' || AREA === 'aviso' || AREA === 'serv' ? 'cal' : AREA === 'ajuste' || AREA === 'escudo' || (AREA === 'check' && !ehTec()) || AREA === 'cap' ? 'mais' : AREA, pend = isAdm() ? pendUsr() : 0, nSol = isAdm() ? solAbertas().length : 0;
   $('#menuI').classList.toggle('dois', itens.length === 2); $('#menuI').style.setProperty('--n', itens.filter(x => !/so-d/.test(x[3])).length);
   $('#menuI').innerHTML = itens.map(([k, l, , c]) => `<button class="${c} ${k === AREA || (k === 'mais' && k === mob) ? 'on' : k === mob ? 'on-m' : ''}" ${k === AREA ? 'aria-current="page"' : ''} data-ir="${k}"><em class="i i-${k}"></em><span>${l}</span>${pend && (k === 'ajuste' || k === 'mais') ? `<span class="n">${pend}</span>` : ''}${nSol && k === 'aviso' ? `<span class="n">${nSol}</span>` : ''}</button>`).join('');
@@ -4041,7 +4041,7 @@ function visitaBox(r, compacto) {
   return `<div class="vis ${classeSt(d.status)}" data-v="${esc(r.id)}"><b>${!aviso && d.hora ? esc(d.hora) + ' · ' : ''}${esc(aviso ? (d.obs || d.local || '') : ondeVisita(d))}</b>${!aviso && (ativ.length || d.detalhe) ? `<span>${esc(ativ.concat(d.detalhe ? [d.detalhe] : []).join(' · '))}</span>` : ''}${!aviso && d.obs ? `<small>${esc(d.obs)}</small>` : ''}${sit}${compacto ? '' : r._pendente ? '<i><em class="i i-relogio"></em></i>' : ''}</div>`;
 }
 /* Cronograma tem duas partes: a semana e o controle de visitas por empresa */
-const abasCrono = qual => { const l = [['sem', 'Visita técnica', 1], ['serv', 'Serviços gerais', 1], ['sol', 'Solicitações' + (solAbertas().length ? ` <span class="nab">${solAbertas().length}</span>` : ''), perm().sol], ['ctl', 'Controle de visitas', veGestao()]].filter(x => x[2]);
+const abasCrono = qual => { const l = [['sem', 'Visita técnica', 1], ['serv', 'Serviços gerais', 1], ['sol', 'Solicitações' + (solAbertas().length ? ` <span class="nab">${solAbertas().length}</span>` : ''), perm().sol], ['ctl', 'Controle de visitas', perm().agenda === true]].filter(x => x[2]);
   return l.length > 1 ? `<div class="abas">${l.map(([k, t]) => `<button class="${qual === k ? 'on' : ''}" data-aba="${k}">${t}</button>`).join('')}</div>` : ''; };
 const ligaAbas = () => $$('[data-aba]').forEach(b => b.onclick = () => ({ sem: cronograma, serv: servicosMes, sol: solLista, ctl: controleVisitas })[b.dataset.aba]());
 function cronograma() {
@@ -4302,8 +4302,8 @@ function mesesEntre(de, ate) { const out = []; let [y, m] = de.split('-').map(Nu
 const nomeMes = ym => MESES[+ym.slice(5) - 1] + '/' + ym.slice(2, 4);
 const fimMes = ym => { const [y, m] = ym.split('-').map(Number); return ym + '-' + String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0'); };
 function controleVisitas() {
-  menu('graf');
   if (perm().agenda !== true) return mural();
+  menu('cal'); $('#empTopo').textContent = 'Controle de visitas';
   const servVelho = S.versaoServ && S.versaoServ < VERSAO_SERVIDOR;
   VIEW = controleVisitas;
   CV.ano = CV.ano || +hoje().slice(0, 4);
