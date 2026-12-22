@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.16';
+const VERSAO_APP = '0.20.17';
 const VERSAO_SERVIDOR = 18;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -3929,7 +3929,7 @@ function pendencias(empId) {
 const solicPend = x => ['pendencia', 'tarefa', 'visita'].includes(x.tipo) ? nomeUsr(x.r.criadoPorId) : '—';
 function listaPend(empId) {
   const l = pendencias(empId), nova = perm().pend ? '<button class="sm" id="pNova">+ Registrar pendência</button>' : '', hist = regsEmp('pendencia').length ? '<button class="sm" id="pHist">Concluídas</button>' : '';
-  return `<div class="plista">${nova || hist ? `<div class="cbtns">${nova}${hist}</div>` : ''}${l.length ? `<table class="tpend"><thead><tr><th scope="col">Atividade</th><th scope="col">Responsável</th><th scope="col">Solicitante</th><th scope="col">Data</th><th></th></tr></thead><tbody>${l.map((x, i) => `<tr class="cl" data-pd="${i}"><td><b>${esc(x.txt)}</b>${x.r._pendente ? '<br><span class="hint">aguardando envio</span>' : ''}</td><td data-l="Responsável">${esc(x.quem)}</td><td data-l="Solicitante">${esc(solicPend(x))}</td><td data-l="Data"><span>${fmtD(x.desde)} ${x.prazo || x.dest ? tagPend(x) : ''}</span></td><td>${x.tipo === 'pendencia' && perm().pend ? `<button class="sm" data-pc="${i}">Concluir</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="hint" style="margin:0;padding-bottom:12px">Nenhuma pendência neste cliente.</p>'}</div>`;
+  return `<div class="plista">${nova || hist ? `<div class="cbtns">${nova}${hist}</div>` : ''}${l.length ? `<table class="tpend"><thead><tr><th scope="col">Atividade</th><th scope="col">Solicitante</th><th scope="col">Executante</th><th scope="col">Data</th><th></th></tr></thead><tbody>${l.map((x, i) => `<tr class="cl" data-pd="${i}"><td><b>${esc(x.txt)}</b>${x.r._pendente ? '<br><span class="hint">aguardando envio</span>' : ''}</td><td data-l="Solicitante">${esc(solicPend(x))}</td><td data-l="Executante">${esc(x.quem)}</td><td data-l="Data"><span>${fmtD(x.desde)} ${x.prazo || x.dest ? tagPend(x) : ''}</span></td><td>${x.tipo === 'pendencia' && perm().pend ? `<button class="sm" data-pc="${i}">Concluir</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="hint" style="margin:0;padding-bottom:12px">Nenhuma pendência neste cliente.</p>'}</div>`;
 }
 function ligaPend(volta) {
   const l = podePend() ? pendencias(S.empresaId) : [];
