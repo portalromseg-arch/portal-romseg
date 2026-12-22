@@ -54,7 +54,7 @@ As regras ficam em `PERM`, no início do `Codigo.gs`.
 - Ao reconectar (ou a cada 2 minutos), a fila é enviada e o aparelho baixa o que mudou no servidor.
 - Se duas pessoas alterarem o mesmo registro, vale a versão do servidor e a outra fica guardada
   em **Sincronização › Conflitos** para conferência.
-- O primeiro login em cada aparelho precisa de internet. A sessão vale 90 dias.
+- O primeiro login em cada aparelho precisa de internet. A sessão vale 30 dias sem uso.
 
 ## RIO
 
@@ -72,7 +72,8 @@ As regras ficam em `PERM`, no início do `Codigo.gs`.
 - Ao entrar, todos veem o **mural**: avisos da semana, a própria agenda do dia (com botão para abrir a empresa),
   o cronograma da semana, documentos vencidos e a vencer em 60 dias de todas as empresas, e ações atrasadas.
 - O **cronograma** é montado só pelo administrador; a secretária consulta (técnica × manhã/tarde × segunda a sexta),
-  com avisos gerais e *Copiar semana anterior*. A técnica marca as visitas dela como realizadas ou não realizadas.
+  com avisos gerais e *Copiar semana anterior*. A técnica não tem o menu Cronograma: vê a semana no mural, passa de uma semana para outra e confirma ali as próprias visitas.
+- **Limpar cronograma** (Administração): marca como excluídos todos os lançamentos, ou só os não confirmados, depois de guardar uma cópia do banco em Backups (`limparCronograma`).
 
 ## Controle de visitas e importação da planilha
 
@@ -90,7 +91,7 @@ As regras ficam em `PERM`, no início do `Codigo.gs`.
 - [x] Processo da CIPA
 - [x] Auditoria / patrulha – ocorrências com até 1 foto (opcional), relatório em PDF e ações no plano integrado
 - [x] Dados mensais para indicadores, lançados pelo cliente
-- [ ] Indicadores (relatório)
+- [x] Indicadores (relatório mensal em PDF)
 - [x] Controle de validades – prazos por documento (Administração › Documentos e prazos), alerta 60 dias antes
 - [x] Mural de avisos e cronograma semanal das técnicas
 - [x] Treinamentos
@@ -140,12 +141,19 @@ O mural mostra prazos do processo eleitoral, reuniões sem ata e mandatos termin
 - O cliente só recebe do servidor os dados da empresa dele e do módulo `indicador`; a regra está no `Codigo.gs` (`sincronizar`, `salvarRegistro_`, `midias`).
 - Um registro por empresa e mês (`ind-<empresa>-<AAAA-MM>`): acidentes com e sem afastamento, dias perdidos, incidentes, desvios (setor, categoria, EPI, quantidade), conformes e não conformes, horas de treinamento, custo dos EPIs e horas trabalhadas.
 
+## Relatório mensal de indicadores
+
+Em **Empresa › Indicadores › Relatório mensal**, só para a equipe da Romseg. Mesma diagramação do relatório mensal do Portal SMS: pirâmide, taxas de frequência, gravidade e trajeto, desvios, inspeções, capacitação, capacitação por tema (turmas do portal) e investimento em EPI.
+
+- Taxas acumuladas: ocorrências (ou dias perdidos) × 1.000.000 ÷ horas trabalhadas. Meses sem horas ficam fora da conta. Acidente de trajeto tem campo próprio e não entra nas taxas.
+- Limites em **Administração › Limites dos indicadores** (`ind_limites`). Os valores iniciais vieram do Portal SMS.
+
 ## Assinatura
 
 - Cada pessoa da equipe cadastra a própria em **seu nome › Minha assinatura**. A imagem fica no Drive (`Assinaturas dos usuários`), nunca neste repositório, e o servidor só a entrega ao dono.
 - Sai nos documentos em que o nome de quem assina é igual ao nome do usuário que está gerando.
 
-Requer o Código.gs versão 14.
+Requer o Código.gs versão 15.
 
 ## Limpeza dos lançamentos de teste
 
@@ -161,13 +169,13 @@ Aviso no topo da tela da empresa com o que ficou começado e não terminado. O p
 
 ## Solicitações para o cronograma
 
-Em **Cronograma › Solicitações** (ou na tela da empresa), técnicas, secretária e administrador pedem visita, treinamento, levantamento de PGR ou medições, com data e horário sugeridos. Só o administrador aloca (cria a visita no cronograma) ou recusa com motivo; quem pediu acompanha no mural. Se a visita alocada for excluída do cronograma, a solicitação volta para a fila.
+Em **Cronograma › Solicitações** ou na tela da empresa (as técnicas, só na tela da empresa), a equipe pede visita, treinamento, levantamento de PGR ou medições, com data e horário sugeridos. Só o administrador aloca (cria a visita no cronograma) ou recusa com motivo; quem pediu acompanha no mural. Se a visita alocada for excluída do cronograma, a solicitação volta para a fila.
 
 ## Tarefas por etapas (PGR)
 
 Menu **Tarefas** (administrador, técnicos e secretária; `PERM.tar`). A secretária (`tar: 'psico'`) acompanha tudo, dá o ok no questionário psicossocial com a data de conclusão, comenta, anexa e recebe só as pendências ligadas a tarefas. Etapas do PGR: visita técnica, formulário do cliente, questionário psicossocial, elaboração e aprovação. O prazo de cada etapa conta a partir do fim da anterior (`MODELOS_TAR` no `app.js`, `TAREFAS` no `Codigo.gs`). O mural avisa quando faltam até 3 dias (`AVISO_TAR`), quando atrasa e quando há documento para aprovar. Só o administrador aprova, devolve, cancela e exclui. Cada etapa tem observações, anexos (até 10 MB, guardados no Drive) e pendências.
 
-- **Check list de campo** (`pgrcampo`): uma ficha por setor/função, sem assinatura. Agentes físicos, químicos, biológicos, ergonômicos, psicossociais e de acidente (`AG_PGR`), escritos pelo técnico na visita, cada um com fonte, medidas de controle, 1 foto, tempo de exposição e necessidade de medição. Funciona sem internet e gera PDF no modelo da Romseg.
+- **Check list de campo** (`pgrcampo`): uma ficha por setor/função, assinada com o dedo pelo técnico que a fez (`assin`; se outra pessoa alterar a ficha, a assinatura cai). Agentes físicos, químicos, biológicos, ergonômicos, psicossociais e de acidente (`AG_PGR`), escritos pelo técnico na visita, cada um com fonte, medidas de controle, 1 foto, tempo de exposição e necessidade de medição. Funciona sem internet e gera PDF no modelo da Romseg.
 - **Elaboração**: o técnico informa as datas de início e término.
 - **Avisos no mural**: formulário recebido do cliente, questionário aguardando o ok, documento para aprovar, tarefa direcionada à pessoa e prazos.
 - **Link do cliente** (`formulario.html#código`): sem senha, vale só para uma tarefa e para de funcionar quando ela é encerrada ou quando se gera outro link. Depois de enviado, o link não mostra mais os dados. O rascunho fica no servidor, nada no aparelho do cliente.

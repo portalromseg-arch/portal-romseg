@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 14;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 15;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 30;              // sem usar por 30 dias, precisa entrar de novo; cada uso renova
 const TENTATIVAS = 5, MIN_BLOQUEIO = 15;   // senha errada: 5 tentativas e o usuário fica 15 minutos bloqueado
@@ -36,7 +36,8 @@ const DOCS_PADRAO = [
   ['AET - Análise Ergonômica do Trabalho', 0], ['Laudo de Ruído Ambiental', 0], ['AVCB - Auto de Vistoria do Corpo de Bombeiros', 12],
   ['CIPA - Comissão Interna de Prevenção de Acidentes e Assédio', 12], ['Brigada de Incêndio', 12]
 ].map(d => ({ nome: d[0], meses: d[1] }));
-const CONFIG_PADRAO = { rio_doc: '', rio_rev: '0', validade_docs: JSON.stringify(DOCS_PADRAO) };
+/* limites do relatório de indicadores: taxas de frequência (com e sem afastamento), gravidade e % de horas de treinamento */
+const CONFIG_PADRAO = { rio_doc: '', rio_rev: '0', ind_limites: '{"caf":0.9,"saf":1.9,"grav":38,"trei":1.5}', validade_docs: JSON.stringify(DOCS_PADRAO) };
 
 const PERFIS = ['Administrador', 'Técnico', 'Secretária', 'Cliente'];
 /* O que cada perfil pode fazer. Vamos ajustando aos poucos.
@@ -205,6 +206,7 @@ const API = {
   importarEmpresas: importarEmpresas,
   midias: midias,
   salvarConfig: salvarConfig,
+  limparCronograma: limparCronograma,
   encerrarAcessos: encerrarAcessos,
   salvarAssinatura: salvarAssinatura, salvarAssinaturaInstrutor: salvarAssinaturaInstrutor, assinaturaInstrutor: assinaturaInstrutor,
   anexar: anexar,
@@ -532,6 +534,10 @@ function salvarRegistro_(u, o, todos) {
     if ((o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
   } else if (!perm.lancar) throw Error('Sem permissão para lançar.');
   if (o.modulo === 'rio') numeraRio_(o, ex, todos);
+  if (o.modulo === 'pgrcampo' && o.dados && o.dados.assin) {   // quem assina a ficha é quem está usando o portal
+    let a0 = {}; if (ex) { try { a0 = JSON.parse(ex.json || '{}').assin || {}; } catch (e) { } }
+    if (a0.chave !== o.dados.assin.chave) { if (ex && ex.criadoPorId && ex.criadoPorId !== u.id) throw Error('Só o técnico que fez a ficha pode assinar.'); o.dados.assin.por = u.nome; o.dados.assin.porId = u.id; }
+  }
   const json = JSON.stringify(o.dados || {});
   if (json.length > 45000) throw Error('Registro grande demais. Reduza os textos.');
   const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, criadoPorId: u.id, excluido: '' };
@@ -1002,6 +1008,27 @@ function salvarAgenda_(u, o, ex, todos) {
   r.empresa = '*'; r.modulo = 'agenda'; r.data = d.data; r.json = json; r.atualizado = agora_(); r.atualizadoPor = u.login;
   if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
   return { obj: regPub_(r) };
+}
+
+/* Limpa o cronograma cadastrado (administrador, em Administração › Limpar cronograma).
+   modo: 'tudo' ou 'previstas' (mantém o que já foi confirmado). Antes, guarda uma cópia do banco em Portal ROMSEG / Backups.
+   As linhas não somem da planilha: ficam marcadas como excluídas, e cada aparelho as retira na sincronização seguinte. */
+function limparCronograma(token, modo) {
+  const adm = auth_(token, true);
+  if (['tudo', 'previstas'].indexOf(modo) < 0) throw Error('Opção inválida.');
+  return lock_(() => {
+    const quando = agora_(), prevista = r => { try { const s = JSON.parse(r.json || '{}').status; return !s || s === 'Prevista'; } catch (e) { return true; } };
+    const alvo = rows_('Registros').filter(r => r.modulo === 'agenda' && r.excluido !== 'Sim' && (modo === 'tudo' || prevista(r)));
+    if (!alvo.length) return 0;
+    const copia = db_().copy('Portal ROMSEG – Antes de limpar o cronograma ' + Utilities.formatDate(new Date(), FUSO, "yyyy-MM-dd HH'h'mm"));   // se falhar aqui, nada é apagado
+    DriveApp.getFileById(copia.getId()).moveTo(subPasta_(pastaRaiz_(), 'Backups'));
+    const s = copia.getSheetByName('Sessoes'); if (s && s.getLastRow() > 1) s.getRange(2, 1, s.getLastRow() - 1, ABAS.Sessoes.length).clearContent();
+    alvo.forEach(r => { r.excluido = 'Sim'; r.atualizado = quando; r.atualizadoPor = adm.login; });
+    const sh = aba_('Registros');   // grava em blocos de linhas seguidas
+    for (let i = 0; i < alvo.length;) { let j = i + 1; while (j < alvo.length && alvo[j]._row === alvo[j - 1]._row + 1) j++; sh.getRange(alvo[i]._row, 1, j - i, ABAS.Registros.length).setValues(alvo.slice(i, j).map(r => arr_('Registros', r))); i = j; }
+    log_(adm, 'limpou o cronograma', alvo.length + ' lançamentos (' + modo + ')');
+    return alvo.length;
+  });
 }
 
 function excluirRegistro_(u, id, todos) {
