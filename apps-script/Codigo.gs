@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 16;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 17;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 30;              // sem usar por 30 dias, precisa entrar de novo; cada uso renova
 const TENTATIVAS = 5, MIN_BLOQUEIO = 15;   // senha errada: 5 tentativas e o usuário fica 15 minutos bloqueado
@@ -37,7 +37,7 @@ const DOCS_PADRAO = [
   ['CIPA - Comissão Interna de Prevenção de Acidentes e Assédio', 12], ['Brigada de Incêndio', 12]
 ].map(d => ({ nome: d[0], meses: d[1] }));
 /* limites do relatório de indicadores: taxas de frequência (com e sem afastamento), gravidade e % de horas de treinamento */
-const CONFIG_PADRAO = { rio_doc: '', rio_rev: '0', ind_limites: '{"caf":0.9,"saf":1.9,"grav":38,"trei":1.5}', validade_docs: JSON.stringify(DOCS_PADRAO) };
+const CONFIG_PADRAO = { rio_doc: '', rio_rev: '0', visitas_inicio: '', ind_limites: '{"caf":0.9,"saf":1.9,"grav":38,"trei":1.5}', validade_docs: JSON.stringify(DOCS_PADRAO) };
 
 const PERFIS = ['Administrador', 'Técnico', 'Secretária', 'Cliente'];
 /* O que cada perfil pode fazer. Vamos ajustando aos poucos.
@@ -164,6 +164,8 @@ function cel_(v) { const s = String(v == null ? '' : v); return /^[=+@-]/.test(s
 function arr_(n, o) { return ABAS[n].map(k => cel_(o[k])); }
 function append_(n, o) { aba_(n).appendRow(arr_(n, o)); }
 function write_(n, row, o) { aba_(n).getRange(row, 1, 1, ABAS[n].length).setValues([arr_(n, o)]); }
+/* regrava várias linhas já existentes, em blocos de linhas seguidas */
+function writeMany_(n, l) { const sh = aba_(n); for (let i = 0; i < l.length;) { let j = i + 1; while (j < l.length && l[j]._row === l[j - 1]._row + 1) j++; sh.getRange(l[i]._row, 1, j - i, ABAS[n].length).setValues(l.slice(i, j).map(r => arr_(n, r))); i = j; } }
 function appendMany_(n, lista) {
   if (!lista.length) return;
   const sh = aba_(n), ini = sh.getLastRow() + 1;
@@ -207,7 +209,7 @@ const API = {
   importarEmpresas: importarEmpresas,
   midias: midias,
   salvarConfig: salvarConfig,
-  limparCronograma: limparCronograma,
+  limparCronograma: limparCronograma, salvarAtendimentos: salvarAtendimentos,
   contratos: contratos, anexarContrato: anexarContrato, baixarContrato: baixarContrato, retirarContrato: retirarContrato,
   encerrarAcessos: encerrarAcessos,
   salvarAssinatura: salvarAssinatura, salvarAssinaturaInstrutor: salvarAssinaturaInstrutor, assinaturaInstrutor: assinaturaInstrutor,
@@ -1042,21 +1044,34 @@ function salvarAgenda_(u, o, ex, todos) {
 /* Limpa o cronograma cadastrado (administrador, em Administração › Limpar cronograma).
    modo: 'tudo' ou 'previstas' (mantém o que já foi confirmado). Antes, guarda uma cópia do banco em Portal ROMSEG / Backups.
    As linhas não somem da planilha: ficam marcadas como excluídas, e cada aparelho as retira na sincronização seguinte. */
-function limparCronograma(token, modo) {
+function limparCronograma(token, modo, hist, inicio) {   // hist: apaga também as últimas visitas trazidas da planilha; inicio: data em que a contagem recomeça
   const adm = auth_(token, true);
-  if (['tudo', 'previstas'].indexOf(modo) < 0) throw Error('Opção inválida.');
+  if (['tudo', 'previstas'].indexOf(modo) < 0 || (inicio && !/^\d{4}-\d{2}-\d{2}$/.test(inicio))) throw Error('Opção inválida.');
   return lock_(() => {
     const quando = agora_(), prevista = r => { try { const s = JSON.parse(r.json || '{}').status; return !s || s === 'Prevista'; } catch (e) { return true; } };
     const alvo = rows_('Registros').filter(r => r.modulo === 'agenda' && r.excluido !== 'Sim' && (modo === 'tudo' || prevista(r)));
-    if (!alvo.length) return 0;
+    const emps = hist ? rows_('Empresas').filter(e => e.histVisitas) : [];
+    if (!alvo.length && !emps.length && !inicio) return { agenda: 0, hist: 0 };
     const copia = db_().copy('Portal ROMSEG – Antes de limpar o cronograma ' + Utilities.formatDate(new Date(), FUSO, "yyyy-MM-dd HH'h'mm"));   // se falhar aqui, nada é apagado
     DriveApp.getFileById(copia.getId()).moveTo(subPasta_(pastaRaiz_(), 'Backups'));
     const s = copia.getSheetByName('Sessoes'); if (s && s.getLastRow() > 1) s.getRange(2, 1, s.getLastRow() - 1, ABAS.Sessoes.length).clearContent();
     alvo.forEach(r => { r.excluido = 'Sim'; r.atualizado = quando; r.atualizadoPor = adm.login; });
-    const sh = aba_('Registros');   // grava em blocos de linhas seguidas
-    for (let i = 0; i < alvo.length;) { let j = i + 1; while (j < alvo.length && alvo[j]._row === alvo[j - 1]._row + 1) j++; sh.getRange(alvo[i]._row, 1, j - i, ABAS.Registros.length).setValues(alvo.slice(i, j).map(r => arr_('Registros', r))); i = j; }
-    log_(adm, 'limpou o cronograma', alvo.length + ' lançamentos (' + modo + ')');
-    return alvo.length;
+    writeMany_('Registros', alvo);
+    emps.forEach(e => { e.histVisitas = ''; e.atualizado = quando; e.atualizadoPor = adm.login; }); writeMany_('Empresas', emps);
+    if (inicio) { const c = rows_('Config').find(x => x.chave === 'visitas_inicio'), v = { chave: 'visitas_inicio', valor: inicio }; if (c) write_('Config', c._row, v); else append_('Config', v); }
+    log_(adm, 'limpou o cronograma', alvo.length + ' lançamentos (' + modo + '), histórico de ' + emps.length + ' empresas, início ' + (inicio || '-'));
+    return { agenda: alvo.length, hist: emps.length };
+  });
+}
+/* Tipo de atendimento e frequência de várias empresas de uma vez (tela Todas as empresas) */
+const ATENDIMENTOS = { 'Consultoria': ['Diária', 'Semanal', 'Quinzenal', 'Mensal', 'Bimestral'], 'GRO': ['Trimestral', 'Semestral'], 'Serviço pontual': [''] };
+function salvarAtendimentos(token, lista) {
+  const adm = auth_(token, true);
+  if (!Array.isArray(lista) || !lista.length || lista.length > 5000) throw Error('Nada para salvar.');
+  return lock_(() => {
+    const n = {}, quando = agora_(); lista.forEach(x => { const t = String(x.tipoCliente || ''), p = String(x.periodicidade || ''); if (t && (!ATENDIMENTOS[t] || ATENDIMENTOS[t].indexOf(p) < 0)) throw Error('Tipo ou frequência inválidos.'); n[String(x.id)] = [t, p.slice(0, 30)]; });
+    const l = rows_('Empresas').filter(e => n[e.id]); l.forEach(e => { e.tipoCliente = n[e.id][0]; e.periodicidade = n[e.id][1]; e.atualizado = quando; e.atualizadoPor = adm.login; });
+    writeMany_('Empresas', l); log_(adm, 'ajustou atendimentos', l.length + ' empresas'); return l.length;
   });
 }
 

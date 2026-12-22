@@ -73,7 +73,7 @@ As regras ficam em `PERM`, no início do `Codigo.gs`.
   o cronograma da semana, documentos vencidos e a vencer em 60 dias de todas as empresas, e ações atrasadas.
 - O **cronograma** é montado só pelo administrador; a secretária consulta (técnica × manhã/tarde × segunda a sexta),
   com avisos gerais e *Copiar semana anterior*. A técnica não tem o menu Cronograma: vê a semana no mural, passa de uma semana para outra e confirma ali as próprias visitas.
-- **Limpar cronograma** (Administração): marca como excluídos todos os lançamentos, ou só os não confirmados, depois de guardar uma cópia do banco em Backups (`limparCronograma`).
+- **Limpar cronograma** (Administração): marca como excluídos todos os lançamentos, ou só os não confirmados, depois de guardar uma cópia do banco em Backups (`limparCronograma`). Pode apagar também o histórico importado (`histVisitas`) e define a data em que a contagem recomeça (`visitas_inicio`).
 
 ## Controle de visitas e importação da planilha
 
@@ -146,6 +146,7 @@ O mural mostra prazos do processo eleitoral, reuniões sem ata e mandatos termin
 Em **Empresas › + Nova empresa** e **Editar cadastro** (só administrador). *Ocultar empresa* tira das buscas e dos avisos sem apagar nada.
 
 - Tipo de atendimento (`tipoCliente`): Consultoria (diária a bimestral), GRO (trimestral ou semestral) ou Serviço pontual (sem visita periódica).
+- **Ver todas as empresas**: tabela com filtros por tipo, frequência e serviço realizado; o administrador ajusta tipo e frequência na linha ou em lote (`salvarAtendimentos`).
 - Contratos: só o administrador anexa, abre e retira (`contratos`, `anexarContrato`, `baixarContrato`, `retirarContrato`). Ficam em Portal ROMSEG › Contratos dos clientes e não entram na sincronização.
 
 ## Relatório mensal de indicadores
@@ -163,7 +164,7 @@ Em **Empresa › Indicadores › Relatório mensal**, só para a equipe da Romse
 - Cada pessoa da equipe cadastra a própria em **seu nome › Minha assinatura**. A imagem fica no Drive (`Assinaturas dos usuários`), nunca neste repositório, e o servidor só a entrega ao dono.
 - Sai nos documentos em que o nome de quem assina é igual ao nome do usuário que está gerando.
 
-Requer o Código.gs versão 16.
+Requer o Código.gs versão 17.
 
 ## Limpeza dos lançamentos de teste
 
