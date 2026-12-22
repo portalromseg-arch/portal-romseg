@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.3';
+const VERSAO_APP = '0.20.4';
 const VERSAO_SERVIDOR = 18;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -285,14 +285,14 @@ let AREA = 'mural';
 function menu(qual) {
   if (qual) AREA = qual;
   document.body.classList.remove('entrada');
-  const itens = ehCliente() ? [['graf', 'Dados mensais', 1, ''], ['mais', 'Mais', 1, '']] : [['mural', 'Mural', 1, ''], ['cal', 'Cronograma<span class="so-lat"> de visita técnica</span>', !ehTec(), ''],
-    ['serv', 'Cronograma de serviços', !ehTec(), 'so-d'], ['aviso', 'Solicitações', perm().sol && !ehTec(), 'so-d sub'], ['empresa', 'Empresas', 1, 'dest'], ['check', 'Tarefas', perm().tar, ehTec() ? '' : 'so-d'], ['cap', 'Treinamentos', perm().trei && !ehTec(), 'so-d'], ['escudo', 'Controle interno', perm().interno, 'so-d'], ['ajuste', 'Administração', isAdm(), 'so-d'], ['mais', 'Mais', 1, 'so-m']].filter(x => x[2]);
-  const mob = ehCliente() ? AREA : AREA === 'graf' || AREA === 'aviso' || AREA === 'serv' ? 'cal' : AREA === 'ajuste' || AREA === 'escudo' || (AREA === 'check' && !ehTec()) || AREA === 'cap' ? 'mais' : AREA, pend = isAdm() ? pendUsr() : 0, nSol = isAdm() ? solAbertas().length : 0;
+  const itens = ehCliente() ? [['graf', 'Dados mensais', 1, ''], ['mais', 'Mais', 1, '']] : [['mural', 'Mural', 1, ''], ['empresa', 'Empresas', 1, 'dest'], ['cal', 'Cronograma', !ehTec(), ''],
+    ['check', 'Tarefas', perm().tar, ehTec() ? '' : 'so-d'], ['cap', 'Treinamentos', perm().trei && !ehTec(), 'so-d'], ['escudo', 'Controle interno', perm().interno, 'so-d'], ['ajuste', 'Administração', isAdm(), 'so-d'], ['mais', 'Mais', 1, 'so-m']].filter(x => x[2]);
+  const mob = ehCliente() ? AREA : AREA === 'ajuste' || AREA === 'escudo' || (AREA === 'check' && !ehTec()) || AREA === 'cap' ? 'mais' : AREA, pend = isAdm() ? pendUsr() : 0, nSol = isAdm() ? solAbertas().length : 0;
   $('#menuI').classList.toggle('dois', itens.length === 2); $('#menuI').style.setProperty('--n', itens.filter(x => !/so-d/.test(x[3])).length);
-  $('#menuI').innerHTML = itens.map(([k, l, , c]) => `<button class="${c} ${k === AREA || (k === 'mais' && k === mob) ? 'on' : k === mob ? 'on-m' : ''}" ${k === AREA ? 'aria-current="page"' : ''} data-ir="${k}"><em class="i i-${k}"></em><span>${l}</span>${pend && (k === 'ajuste' || k === 'mais') ? `<span class="n">${pend}</span>` : ''}${nSol && k === 'aviso' ? `<span class="n">${nSol}</span>` : ''}</button>`).join('');
+  $('#menuI').innerHTML = itens.map(([k, l, , c]) => `<button class="${c} ${k === AREA || (k === 'mais' && k === mob) ? 'on' : k === mob ? 'on-m' : ''}" ${k === AREA ? 'aria-current="page"' : ''} data-ir="${k}"><em class="i i-${k}"></em><span>${l}</span>${pend && (k === 'ajuste' || k === 'mais') ? `<span class="n">${pend}</span>` : ''}${nSol && k === 'cal' ? `<span class="n">${nSol}</span>` : ''}</button>`).join('');
   $('#topoNome').textContent = (S.user || {}).nome || '';
   $('#bQuem').innerHTML = `<b>${esc((S.user || {}).nome)}</b><span>${esc((S.user || {}).perfil)}</span>`;
-  const ir = { mural: () => { MW = ''; mural(); }, empresa: telaEmpresas, cal: () => { CW = segunda(hoje()); cronograma(); }, serv: () => { SM = ''; servicosMes(); }, graf: ehCliente() ? indLista : controleVisitas, ajuste: administracao, escudo: interno, aviso: solLista, check: () => tarLista(''), cap: () => trTela(''), mais: telaMais };
+  const ir = { mural: () => { MW = ''; mural(); }, empresa: telaEmpresas, cal: () => { CW = segunda(hoje()); cronograma(); }, graf: indLista, ajuste: administracao, escudo: interno, check: () => tarLista(''), cap: () => trTela(''), mais: telaMais };
   $$('[data-ir]').forEach(b => b.onclick = () => sairTela(ir[b.dataset.ir]));
 }
 function semMenu() { document.body.classList.add('entrada'); }
@@ -3680,7 +3680,7 @@ const tagSol = r => { const s = stSol(r), v = visitaSol(r); return s === 'Alocad
 let SOLF = 'abertas';
 function solLista() {
   if (!perm().sol || ehTec()) return mural();
-  VIEW = solLista; SUJO = false; menu('aviso'); $('#empTopo').textContent = 'Solicitações';
+  VIEW = solLista; SUJO = false; menu('cal'); $('#empTopo').textContent = 'Solicitações';
   const l = SOLF === 'abertas' ? solAbertas() : (SOLF === 'minhas' ? solTodas().filter(r => r.criadoPorId === S.user.id) : solTodas()).reverse();
   $('#view').innerHTML = topo('Solicitações') + abasCrono('sol') + `
    <div class="toolbar"><select id="sF" aria-label="Filtro" style="flex:0 1 240px">${[['abertas', 'Aguardando alocação'], ['minhas', 'Feitas por mim'], ['todas', 'Todas']].map(([v, t]) => `<option value="${v}" ${SOLF === v ? 'selected' : ''}>${t}</option>`).join('')}</select><div class="sp"></div><button class="pri" id="sN">+ Nova solicitação</button></div>
@@ -3768,7 +3768,7 @@ const tagServ = d => { const s = stServ(d); return s === 'Previsto' ? fimServ(d)
 let SM = '', SVF = { s: '', p: '' };
 function servicosMes() {
   if (ehTec() || ehCliente()) return mural();
-  VIEW = servicosMes; SUJO = false; menu('serv'); $('#empTopo').textContent = 'Serviços';
+  VIEW = servicosMes; SUJO = false; menu('cal'); $('#empTopo').textContent = 'Serviços';
   SM = SM || hoje().slice(0, 7); const gere = perm().agenda === true, h = hoje(), ini = SM + '-01', ult = fimMes(SM), muda = n => { const d = new Date(Date.UTC(+SM.slice(0, 4), +SM.slice(5) - 1 + n, 1)); return d.toISOString().slice(0, 7); };
   const doMes = servicos().filter(r => r.dados.data <= ult && fimServ(r.dados) >= ini), pes = new Map(); doMes.forEach(r => (r.dados.equipe || []).forEach(p => pes.set(chPes(p), nomePes(p))));
   if (SVF.p && !pes.has(SVF.p)) SVF.p = '';
@@ -4269,7 +4269,8 @@ function visitasPorEmpresa() {
   return m;
 }
 /* data em que as visitas passaram a ser contadas (definida ao limpar o histórico); vazio = conta tudo */
-const inicioVis = () => (S.cfg || {}).visitas_inicio || '';
+const inicioVis = () => { const v = String((S.cfg || {}).visitas_inicio || ''); if (!v || /^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+  const d = new Date(v.replace(/\(.*\)/, '')); return isNaN(d) ? '' : [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-'); };   // a planilha pode devolver a data por extenso
 function situacaoEmpresa(e, v) {
   const h = hoje(), per = e.periodicidade || '';
   const ult = v && v.real.length ? v.real.map(x => x.data).filter(x => x <= h).sort().pop() : '';
@@ -4338,7 +4339,7 @@ function controleVisitas() {
   };
   const tags = { atr: 's-nc', prev: 's-ab', ok: 's-ok', na: 's-na', sus: 's-na' };
   const nAtr = linhas.filter(x => x.s.st === 'atr').length;
-  $('#view').innerHTML = topo('Cronograma de visita técnica') + abasCrono('ctl') + (servVelho ? `<div class="erro"><em class="i i-alerta"></em> O servidor está desatualizado e ainda não guarda periodicidade, técnica responsável e histórico. Atualize o Código.gs (Implantar › Nova versão) e importe a aba GERAL de novo.</div>` : '') + (!linhasComPer() && isAdm() ? `<div class="aviso">Nenhuma empresa tem periodicidade definida. Importe a <b>aba GERAL</b> em Administração › Importar planilha de visitas (botão "Periodicidades (aba GERAL)"), ou toque numa empresa para definir.</div>` : '') + `
+  $('#view').innerHTML = topo('Controle de visitas') + abasCrono('ctl') + (servVelho ? `<div class="erro"><em class="i i-alerta"></em> O servidor está desatualizado e ainda não guarda periodicidade, técnica responsável e histórico. Atualize o Código.gs (Implantar › Nova versão) e importe a aba GERAL de novo.</div>` : '') + (!linhasComPer() && isAdm() ? `<div class="aviso">Nenhuma empresa tem periodicidade definida. Importe a <b>aba GERAL</b> em Administração › Importar planilha de visitas (botão "Periodicidades (aba GERAL)"), ou toque numa empresa para definir.</div>` : '') + `
    <div class="cards"><div class="card"><b>${linhas.filter(x => x.e.contrato !== 'Suspenso' && INTERVALO[x.e.periodicidade]).length}</b><span>Com visita periódica</span></div>
     <div class="card ${nAtr ? 'alert' : ''}"><b>${nAtr}</b><span>Atrasadas</span></div><div class="card"><b>${linhas.filter(x => x.s.st === 'ok').length}</b><span>Em dia</span></div></div>
    <div class="toolbar">

@@ -188,7 +188,7 @@ body.entrada main{max-width:none;margin:0;width:52%;padding:40px 32px;display:fl
  footer.rod{display:none}
  .formbar{margin:0 -16px -20px;padding:12px 16px;bottom:67px}
  .cab h1{font-size:26px}.cab{margin-bottom:22px}.ttl h2{font-size:22px}
- .bloco.so-desk{display:none}.bloco.so-cel{display:block}.so-lat{display:none}
+ .bloco.so-desk{display:none}.bloco.so-cel{display:block}
  body.entrada{background:#fff}body.entrada main{width:auto;padding:32px 24px}
 }
 @media (max-width:720px){.c8,.c6,.c4{grid-column:span 12}.hide-m{display:none!important}.card{flex-basis:44%}.ttl{gap:10px}}
