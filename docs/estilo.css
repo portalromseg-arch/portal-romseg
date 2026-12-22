@@ -106,6 +106,9 @@ textarea{min-height:80px;resize:vertical}
 .card b{display:block;font-family:var(--tit);font-weight:500;font-size:26px;line-height:1.2;color:var(--gd)}
 .card span{color:var(--mut);font-size:13px}
 .card.alert b{color:var(--red)}
+button.card{border:0;border-radius:0;background:#fff;text-align:left;white-space:normal;color:inherit;box-shadow:inset -1px -1px 0 #e3eae7}button.card:hover{background:#f1f7f4}button.card:focus-visible{outline-offset:-2px}
+button.card[aria-expanded=true]{background:var(--soft)}button.card[aria-expanded=true] span{color:var(--gd);font-weight:600}
+.qab{margin-top:-12px}.qab h2{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .toolbar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;align-items:center}
 .toolbar input,.toolbar select{flex:1;min-width:150px}
 .sec{background:#fff;border:1px solid var(--bd);border-radius:12px;margin-bottom:24px;overflow:hidden}

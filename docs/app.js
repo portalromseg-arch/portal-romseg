@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.7';
+const VERSAO_APP = '0.20.8';
 const VERSAO_SERVIDOR = 18;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -580,6 +580,7 @@ const MODS = [
 ];
 const atrasada = a => a.status !== 'Concluída' && a.prazo && a.prazo < hoje();
 
+let HQ = '', HQE = '';   // quadro aberto na página da empresa e de qual empresa
 function home() {
   if (S.token && ehCliente()) return indLista();
   if (!S.empresaId || !empresa(S.empresaId)) return telaEmpresas();
@@ -589,9 +590,19 @@ function home() {
   const rios = regsEmp('rio'), riosAb = rios.filter(r => rioSt(r.dados) === 'ab').length;
   const acoes = acoesIntegradas().map(x => x.a), abertas = acoes.filter(a => a.status !== 'Concluída'), atr = abertas.filter(atrasada).length;
   const conflitos = S.fila.filter(f => f.erro).length;
-  // a técnica não tem o menu Solicitações: acompanha aqui o que foi pedido para a empresa
-  const solEmp = ehTec() && perm().sol ? solTodas().filter(r => r.empresa === e.id && (stSol(r) === 'Pendente' || (r.dados.status !== 'Cancelada' && r.dados.data >= addDias(hoje(), -30)))) : [];
+  // pedidos desta empresa: os que aguardam e os respondidos nos últimos 30 dias
+  const solEmp = perm().sol ? solTodas().filter(r => r.empresa === e.id && (stSol(r) === 'Pendente' || (r.dados.status !== 'Cancelada' && r.dados.data >= addDias(hoje(), -30)))) : [], solP = solEmp.filter(r => stSol(r) === 'Pendente');
   const val = validadesDe(S.empresaId), vv = val.filter(x => x.st === 'vencido'), va = val.filter(x => x.st === 'avencer');
+  // quadros do topo: tocar abre a lista ali mesmo, e cada linha abre o item
+  if (HQE !== e.id) { HQ = ''; HQE = e.id; }
+  const linAc = x => { const a = x.a, at = atrasada(a); return `<tr class="cl" data-ac="${esc(x.r.id)}" data-i="${x.i === undefined ? '' : x.i}"><td><b>${esc(a.acao)}</b><br><span class="hint">${esc([a.origem, a.responsavel].filter(Boolean).join(' · ')) || '—'}</span></td><td><span class="tag ${at ? 's-nc' : a.status === 'Em andamento' ? 's-pe' : 's-ab'}">${at ? 'Atrasada' : esc(a.status || 'Aberta')}${a.prazo ? ' · ' + fmtD(a.prazo) : ''}</span></td></tr>`; };
+  const abX = acoesIntegradas().filter(x => x.a.status !== 'Concluída').sort((x, y) => (x.a.prazo || '9').localeCompare(y.a.prazo || '9')), atX = abX.filter(x => atrasada(x.a));
+  const quadros = [
+    { k: 'ab', t: 'Ações abertas', n: abertas.length, lin: abX.map(linAc), vazio: 'Nenhuma ação aberta.' },
+    { k: 'atr', t: 'Ações atrasadas', n: atr, lin: atX.map(linAc), vazio: 'Nenhuma ação atrasada.' },
+    { k: 'rio', t: 'RIOs em aberto', n: riosAb, lin: rios.filter(r => rioSt(r.dados) === 'ab').map(r => `<tr class="cl" data-rio="${esc(r.id)}"><td><b>RIO ${numStr(r.dados)}</b> · ${esc(r.dados.tipoOcorr)}<br><span class="hint">${esc([fmtD(r.dados.data), r.dados.nome, r.dados.local].filter(Boolean).join(' · '))}</span></td><td><span class="tag s-ab">Em aberto</span></td></tr>`), vazio: 'Nenhum RIO em aberto.' },
+    { k: 'val', t: 'Validades em alerta', n: vv.length + va.length, lin: vv.concat(va).map(x => `<tr class="cl" data-vd="${esc(x.doc.nome)}"><td><b>${esc(x.doc.nome)}</b><br><span class="hint">Vencimento: ${fmtD(x.d.vencimento)}</span></td><td>${tagVal(x)}</td></tr>`), vazio: `Nenhum documento vencido ou a vencer em ${DIAS_AVISO} dias.` },
+    ...(perm().sol ? [{ k: 'sol', t: 'Solicitações', tit: 'Solicitações desta empresa', n: solP.length, lin: solP.concat(solEmp.filter(r => !solP.includes(r))).map(r => `<tr class="cl" data-sol="${esc(r.id)}"><td><b>${esc(txtSol(r))}</b><br><span class="hint">Pedido por ${esc(nomeUsr(r.criadoPorId))} para ${fmtD(r.dados.data)} às ${esc(r.dados.hora)}</span></td><td>${tagSol(r)}</td></tr>`), vazio: 'Nenhuma solicitação aguardando nem respondida nos últimos 30 dias.' }] : [])], qAb = quadros.find(q => q.k === HQ);
   $('#view').innerHTML = `
    <div class="cab"><div><small>Empresa em atendimento</small><h1>${esc(nomeEmp(e))}</h1></div><div class="cbtns">${perm().sol ? '<button id="bSol">Solicitar visita ou serviço</button>' : ''}${isAdm() ? '<button id="bEdE">Editar cadastro</button>' : ''}<button id="bTroca">Trocar empresa</button></div></div>
    <p class="hint" style="margin:-18px 0 22px">${esc(e.razao || '')}${e.cnpj ? ' · CNPJ ' + esc(e.cnpj) : ''}${e.cnae ? ' · CNAE ' + esc(e.cnae) : ''}${e.grau ? ' · Grau de risco ' + esc(e.grau) : ''}${tipoCli(e) ? ' · ' + esc(tipoCli(e)) + (e.periodicidade && tipoCli(e) !== 'Serviço pontual' ? ' (' + esc(e.periodicidade.toLowerCase()) + ')' : '') : ''}</p>
@@ -599,17 +610,18 @@ function home() {
    ${vv.length ? `<button class="al v" data-m="validade"><em class="i i-alerta"></em> <span><b>Documento(s) vencido(s):</b> ${vv.map(x => esc(x.doc.nome.split(' - ')[0]) + ' (' + fmtD(x.d.vencimento) + ')').join(' · ')}</span><u>Ver</u></button>` : ''}
    ${va.length ? `<button class="al a" data-m="validade"><em class="i i-relogio"></em> <span><b>A vencer em ${DIAS_AVISO} dias:</b> ${va.map(x => esc(x.doc.nome.split(' - ')[0]) + ' (' + fmtD(x.d.vencimento) + ')').join(' · ')}</span><u>Ver</u></button>` : ''}
    ${conflitos ? `<div class="erro"><em class="i i-alerta"></em> ${conflitos} alteração(ões) não puderam ser enviadas. <a href="#" id="lPend">Ver detalhes</a></div>` : ''}
-   <div class="cards">
-    <div class="card ${abertas.length ? 'alert' : ''}"><b>${abertas.length}</b><span>Ações abertas</span></div>
-    <div class="card ${atr ? 'alert' : ''}"><b>${atr}</b><span>Ações atrasadas</span></div>
-    <div class="card ${riosAb ? 'alert' : ''}"><b>${riosAb}</b><span>RIOs em aberto</span></div>
-    <div class="card ${vv.length ? 'alert' : ''}"><b>${vv.length + va.length}</b><span>Validades em alerta</span></div>
-   </div>
+   <div class="cards ab">${quadros.map(q => `<button class="card ${q.n ? 'alert' : ''}" data-q="${q.k}" aria-expanded="${HQ === q.k}"><b>${q.n}</b><span>${q.t}</span></button>`).join('')}</div>
+   ${qAb ? `<div class="sec qab" id="qAb"><h2>${qAb.tit || qAb.t}<button class="sm" id="qFe">Fechar</button></h2>${qAb.lin.length ? `<table class="list"><tbody>${qAb.lin.join('')}</tbody></table>` : `<p class="hint" style="padding:4px 20px 16px;margin:0">${qAb.vazio}</p>`}</div>` : ''}
    ${quadroVisitas(e)}
    <div class="grp">Módulos</div>
-   <div class="tiles">${MODS.filter(m => (m.id !== 'tarefa' || perm().tar) && (m.id !== 'treinamento' || perm().trei)).map(m => `<button class="tile ${m.ok ? '' : 'off'}" data-m="${m.id}"><div class="ic"><em class="i i-${m.ic}"></em></div><div><b>${esc(m.nome)}</b><span>${esc(m.desc)}</span></div>${m.id === 'plano' && atr ? `<i class="badge">${atr} atrasada(s)</i>` : m.id === 'validade' && vv.length ? `<i class="badge">${vv.length} vencido(s)</i>` : m.id === 'rio' && riosAb ? `<span class="tag s-ab">${riosAb} em aberto</span>` : ''}${m.ok ? SETA : '<span class="hint">Em construção</span>'}</button>`).join('')}</div>
-   ${solEmp.length ? `<div class="sec" style="margin-top:24px"><h2>Solicitações desta empresa</h2><table class="list"><tbody>${solEmp.map(r => `<tr class="cl" data-sol="${esc(r.id)}"><td><b>${esc(txtSol(r))}</b><br><span class="hint">Pedido por ${esc(nomeUsr(r.criadoPorId))} para ${fmtD(r.dados.data)} às ${esc(r.dados.hora)}</span></td><td>${tagSol(r)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+   <div class="tiles">${MODS.filter(m => (m.id !== 'tarefa' || perm().tar) && (m.id !== 'treinamento' || perm().trei)).map(m => `<button class="tile ${m.ok ? '' : 'off'}" data-m="${m.id}"><div class="ic"><em class="i i-${m.ic}"></em></div><div><b>${esc(m.nome)}</b><span>${esc(m.desc)}</span></div>${m.id === 'plano' && atr ? `<i class="badge">${atr} atrasada(s)</i>` : m.id === 'validade' && vv.length ? `<i class="badge">${vv.length} vencido(s)</i>` : m.id === 'rio' && riosAb ? `<span class="tag s-ab">${riosAb} em aberto</span>` : ''}${m.ok ? SETA : '<span class="hint">Em construção</span>'}</button>`).join('')}</div>`;
   $$('#view [data-sol]').forEach(t => t.onclick = () => solDet(S.registros.find(r => r.id === t.dataset.sol)));
+  const abreQ = k => { const y = window.scrollY; HQ = k; home(); window.scrollTo(0, y); };
+  $$('#view [data-q]').forEach(b => b.onclick = () => { const k = b.dataset.q; abreQ(HQ === k ? '' : k); const f = $(`[data-q="${k}"]`); if (f) f.focus({ preventScroll: true }); });
+  if ($('#qFe')) $('#qFe').onclick = () => abreQ('');
+  $$('#view [data-ac]').forEach(t => t.onclick = () => abreAcao(t.dataset.ac, t.dataset.i, home));
+  $$('#view [data-rio]').forEach(t => t.onclick = () => rioForm(t.dataset.rio));
+  $$('#view [data-vd]').forEach(t => t.onclick = () => validadeForm(t.dataset.vd));
   if ($('#bEdE')) $('#bEdE').onclick = () => empresaForm(empresa(S.empresaId));
   $('#bTroca').onclick = telaEmpresas; ligaPend(home); if ($('#bSol')) $('#bSol').onclick = () => solForm(null, S.empresaId);
   if ($('#bHistV')) $('#bHistV').onclick = () => relatorioVisitas([e], nomeEmp(e));
@@ -646,6 +658,11 @@ function acoesIntegradas() {
   }));
   return out;
 }
+function abreAcao(id, i, volta) {
+  const r = S.registros.find(x => x.id === id); if (!r) return;
+  if (r.modulo === 'cipa') return carregaProc(r.dados.proc).then(pp => { PROC = pp; reuniaoForm(r.id); });
+  r.modulo === 'rio' ? acaoRio(r, +i) : r.modulo === 'auditoria' ? acaoAud(r, +i) : planoForm(r, volta);
+}
 function plano() {
   VIEW = plano; SUJO = false;
   const q = norm(PQ);
@@ -670,11 +687,7 @@ function plano() {
   $('#fP').onchange = e => { PF = e.target.value; plano(); };
   $('#q').oninput = e => { PQ = e.target.value; const p = e.target.selectionStart; plano(); $('#q').focus(); $('#q').setSelectionRange(p, p); };
   if ($('#bNova')) $('#bNova').onclick = () => planoForm();
-  $$('tr[data-id]').forEach(tr => tr.onclick = () => {
-    const r = S.registros.find(x => x.id === tr.dataset.id);
-    if (r.modulo === 'cipa') return carregaProc(r.dados.proc).then(pp => { PROC = pp; reuniaoForm(r.id); });
-    r.modulo === 'rio' ? acaoRio(r, +tr.dataset.i) : r.modulo === 'auditoria' ? acaoAud(r, +tr.dataset.i) : planoForm(r);
-  });
+  $$('tr[data-id]').forEach(tr => tr.onclick = () => abreAcao(tr.dataset.id, tr.dataset.i));
   window.scrollTo(0, 0);
 }
 /* Ação que veio de um RIO: muda a situação aqui mesmo ou abre o RIO */
@@ -687,7 +700,7 @@ function acaoRio(r, i) {
     $('#aF').onclick = () => fim(); $('#aR').onclick = () => { fim(); rioForm(r.id); };
     if ($('#aS')) $('#aS').onclick = async () => {
       const d = JSON.parse(JSON.stringify(r.dados)); d.plano[i].status = ST_PARA_RIO($('#aSt').value);
-      await salvarRegistro('rio', r.id, r.data, d); fim(); toast('Situação atualizada'); plano();
+      await salvarRegistro('rio', r.id, r.data, d); fim(); toast('Situação atualizada'); VIEW === home ? home() : plano();
     };
   });
 }
@@ -701,11 +714,11 @@ function acaoAud(r, i) {
     $('#aF').onclick = () => fim(); $('#aR').onclick = () => { fim(); audForm(r.id); };
     if ($('#aS')) $('#aS').onclick = async () => {
       const d = JSON.parse(JSON.stringify(r.dados)); d.itens[i].status = $('#aSt').value;
-      await salvarRegistro('auditoria', r.id, r.data, d); fim(); toast('Situação atualizada'); plano();
+      await salvarRegistro('auditoria', r.id, r.data, d); fim(); toast('Situação atualizada'); VIEW === home ? home() : plano();
     };
   });
 }
-function planoForm(r) {
+function planoForm(r, volta = plano) {
   VIEW = null; SUJO = false;
   const a = r ? r.dados : { status: 'Aberta' };
   const pode = r ? podeEditar(r) : perm().lancar;
@@ -724,15 +737,15 @@ function planoForm(r) {
   const f = $('#fA');
   f.oninput = () => { SUJO = true; };
   f.status.onchange = () => { if (f.status.value === 'Concluída' && !f.conclusao.value) f.conclusao.value = hoje(); SUJO = true; };
-  ligaVolta(plano); $('#bV').onclick = () => sairTela(plano);
+  ligaVolta(volta); $('#bV').onclick = () => sairTela(volta);
   f.onsubmit = async e => {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(f));
     if (!d.acao.trim()) return toast('Descreva a ação.');
     await salvarRegistro('plano', r && r.id, hoje(), d);
-    SUJO = false; toast(navigator.onLine ? 'Ação salva' : 'Ação salva no aparelho. Será enviada quando houver internet.', 4000); plano();
+    SUJO = false; toast(navigator.onLine ? 'Ação salva' : 'Ação salva no aparelho. Será enviada quando houver internet.', 4000); volta();
   };
-  if ($('#bDel')) $('#bDel').onclick = async () => { if (!(await confirma('Excluir esta ação?', 'Excluir'))) return; await excluirRegistro(r); SUJO = false; toast('Ação excluída'); plano(); };
+  if ($('#bDel')) $('#bDel').onclick = async () => { if (!(await confirma('Excluir esta ação?', 'Excluir'))) return; await excluirRegistro(r); SUJO = false; toast('Ação excluída'); volta(); };
   window.scrollTo(0, 0);
 }
 
