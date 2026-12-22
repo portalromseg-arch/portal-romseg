@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.9';
+const VERSAO_APP = '0.20.10';
 const VERSAO_SERVIDOR = 18;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -835,7 +835,7 @@ function telaAssinatura() {
 const DIAS = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'];
 const diaSem = d => d ? DIAS[new Date(d + 'T12:00').getDay()] : '';
 const TIPO_OC = ['Acidente', 'Incidente', 'Desvio crítico'];
-const TIPO_AC = ['Pessoal', 'Material/Bens/Equipamento', 'Ambiental', 'Acidente de trajeto', 'Não se aplica'];
+const TIPO_AC = ['Típico', 'Acidente de trajeto'];
 const CLASSIF = ['Sem afastamento', 'Com afastamento', 'Fatal', 'Não se aplica'];
 const ST_RIO = ['Pendente', 'Em andamento', 'Concluída'];
 const COMK = ['tec', 'cipa', 'lider', 'colab'], COML = { tec: 'Técnico de segurança', cipa: 'CIPA', lider: 'Líder', colab: 'Colaborador' };
@@ -882,10 +882,10 @@ function rioLista() {
 
 function rioBlank() {
   const e = empresa(S.empresaId);
-  return { id: '', num: null, ano: null, abertura: hoje(), empresa: nomeEmp(e), subcontratada: '', parceiro: false, tipoOcorr: '', tipoAcid: [], classif: '',
+  return { id: '', num: null, ano: null, abertura: hoje(), empresa: nomeEmp(e), subcontratada: '', tipoOcorr: '', tipoAcid: [], classif: '',
     nome: '', matricula: '', sexo: '', idade: '', estadoCivil: '', cargo: '', area: '', admissao: '', tempoCargo: '', lider: '', fonte: '',
     data: hoje(), hora: '', diaSemana: diaSem(hoje()), local: '', descricao: '', disposicao: [{ item: '', resp: '', prazo: '' }], fotos: [], marcas: [],
-    partes: '', hospitalizado: '', tipoLesao: '', causasI: ['', ''], causasB: ['', ''], custo: '', alertaSMS: '', abrangencia: '', ferramenta: '',
+    partes: '', hospitalizado: '', tipoLesao: '', causasI: ['', ''], causasB: ['', ''], custo: '',
     plano: [{ acao: '', inicio: '', termino: '', resp: '', status: 'Pendente' }],
     com: { tec: { nome: S.user.nome, data: '', ass: null }, cipa: { nome: '', data: '', ass: null }, lider: { nome: '', data: '', ass: null }, colab: { nome: '', data: '', ass: null } } };
 }
@@ -894,6 +894,7 @@ async function carregaRio(id) {
   const r = S.registros.find(x => x.id === id);
   const d = Object.assign(rioBlank(), JSON.parse(JSON.stringify(r.dados)));
   d.id = r.id; d._reg = { criadoPor: r.criadoPor, atualizadoPor: r.atualizadoPor, atualizado: r.atualizado, pendente: r._pendente, criadoPorId: r.criadoPorId };
+  d.tipoAcid = (d.tipoAcid || []).map(t => t === 'Pessoal' ? 'Típico' : t);   // nome usado até a 0.20.9
   COMK.forEach(k => { d.com[k] = Object.assign({ nome: '', data: '', ass: '' }, d.com[k] || {}); });
   const chaves = (d.fotos || []).concat(COMK.map(k => d.com[k].ass)).filter(Boolean);
   busy(true, 'Abrindo RIO…'); let m; try { m = await obterMidias(chaves); } finally { busy(false); }
@@ -918,8 +919,7 @@ function renderRio() {
    ${reg.criadoPor ? `<div class="hint">Criado por ${esc(reg.criadoPor)}${reg.atualizadoPor ? ` · última alteração: ${esc(reg.atualizadoPor)}` : ''}${reg.pendente ? ' · <b>aguardando envio</b>' : ''}</div>` : ''}</div>
   <div class="sec"><h2>Identificação</h2><div class="in">
    ${fld('abertura', 'Data de abertura', 'c4', 'date')}${fld('empresa', 'Empresa', 'c8')}
-   ${fld('subcontratada', 'Subcontratada – nome', 'c8')}
-   <div class="f c4"><label>&nbsp;</label><div class="opts"><label><input type="checkbox" id="parceiro" ${r.parceiro ? 'checked' : ''}>Parceiro</label></div></div>
+   ${fld('subcontratada', 'Parceiro – Nome', 'c12')}
    <div class="f c12"><label>Tipo da ocorrência *</label>${radio('tipoOcorr', TIPO_OC, r.tipoOcorr)}</div>
    <div class="f c12"><label>Tipo de acidente</label>${checks('tipoAcid', TIPO_AC, r.tipoAcid)}</div>
    <div class="f c12"><label>Classificação de acidente pessoal</label>${radio('classif', CLASSIF, r.classif)}</div>
@@ -960,9 +960,6 @@ function renderRio() {
    <div class="c6 rows"><div class="lbl">Causas imediatas</div><div class="hint">Qual situação ou condição estava imediatamente envolvida ou poderia ter causado o evento?</div><div id="rCI"></div></div>
    <div class="c6 rows"><div class="lbl">Causas básicas</div><div class="hint">Identificar as falhas de controle.</div><div id="rCB"></div></div>
    ${fld('custo', 'Valoração do custo do acidente', 'c12')}
-   <div class="f c4"><label>Alerta de SST?</label>${radio('alertaSMS', ['Sim', 'Não'], r.alertaSMS)}</div>
-   <div class="f c4"><label>Necessária análise de abrangência?</label>${radio('abrangencia', ['Sim', 'Não'], r.abrangencia)}</div>
-   <div class="f c4"><label>Ferramenta específica de investigação?</label>${radio('ferramenta', ['Sim', 'Não'], r.ferramenta)}</div>
   </div></div>
   <div class="sec"><h2>Plano de ação</h2><div class="in"><div class="c12 hint">Ações corretivas / preventivas para eliminar as causas básicas. Elas aparecem também no Plano de ação integrado da empresa.</div><div class="c12 rows" id="rPlano"></div></div></div>
   <div class="sec"><h2>Comissão da investigação</h2><div class="in" id="com"></div></div>
@@ -971,7 +968,6 @@ function renderRio() {
   $$('[data-k]').forEach(el => el.oninput = () => { CUR[el.dataset.k] = el.value; SUJO = true; if (el.dataset.k === 'data') { CUR.diaSemana = diaSem(el.value); $('#dia').value = CUR.diaSemana; } });
   $$('#view input[type=radio]').forEach(el => el.onchange = () => { CUR[el.name] = el.value; SUJO = true; });
   $$('input[name=tipoAcid]').forEach(el => el.onchange = () => { CUR.tipoAcid = $$('input[name=tipoAcid]:checked').map(i => i.value); SUJO = true; });
-  $('#parceiro').onchange = e => { CUR.parceiro = e.target.checked; SUJO = true; };
   $('#dia').onchange = e => { CUR.diaSemana = e.target.value; SUJO = true; };
   rowsTable('rDisp', 'disposicao', [['item', 'Item', 'text'], ['resp', 'Responsável', 'text'], ['prazo', 'Prazo', 'text']], { item: '', resp: '', prazo: '' });
   listRows('rCI', 'causasI'); listRows('rCB', 'causasB');
@@ -1094,7 +1090,7 @@ async function salvaRio(silent) {
 const ck = v => `<span class="ck">${v ? '✕' : ''}</span>`;
 function montaRelatorio(r) {
   const cfg = S.cfg || {};
-  const head = `<table class="pt"><tr><td rowspan="2" style="width:24%;text-align:center;vertical-align:middle"><img src="img/logo.png" style="height:46px"></td>
+  const head = `<table class="pt"><tr><td rowspan="2" style="width:24%;text-align:center;vertical-align:middle"><img src="img/logo-doc.png" style="height:34px"></td>
    <td style="width:58%"><b>DOCUMENTO DE REFERÊNCIA:</b><div style="text-align:center">${esc(cfg.rio_doc) || '&nbsp;'}</div></td><td><b>REV.</b><div style="text-align:center;font-weight:bold">${esc(cfg.rio_rev)}</div></td></tr>
    <tr><td colspan="2"><b>TÍTULO:</b><div style="text-align:center">RELATÓRIO DE INVESTIGAÇÃO DE OCORRÊNCIA – RIO</div></td></tr></table>`;
   const disp = (r.disposicao || []).filter(d => d.item || d.resp || d.prazo);
@@ -1107,7 +1103,7 @@ function montaRelatorio(r) {
   const fotos = (r.fotos || []).filter(f => f.src);
   return `<div class="rel"><div class="pg">${head}
   <table class="pt"><tr><td style="width:58%"><b>EMPRESA:</b> ${esc(r.empresa)}</td><td><b>ABERTURA:</b> ${fmtD(r.abertura)}</td><td style="width:22%"><b>RIO Nº:</b> ${numStr(r)}</td></tr>
-   <tr><td colspan="2"><b>SUBCONTRATADA – NOME:</b> ${esc(r.subcontratada)}</td><td>${ck(r.parceiro)}PARCEIRO</td></tr>
+   <tr><td colspan="3"><b>PARCEIRO – NOME:</b> ${esc(r.subcontratada)}</td></tr>
    <tr><td colspan="3"><b>TIPO DA OCORRÊNCIA:</b> &nbsp; ${TIPO_OC.map(t => ck(r.tipoOcorr === t) + t.toUpperCase()).join(' &nbsp; &nbsp; ')}</td></tr></table>
   <table class="pt"><tr><td style="width:16%"><b>TIPO DE ACIDENTE:</b></td>${TIPO_AC.map(t => `<td>${ck((r.tipoAcid || []).includes(t))}${t.toUpperCase()}</td>`).join('')}</tr></table>
   <table class="pt"><tr><td style="width:30%"><b>CLASSIFICAÇÃO DE ACIDENTE PESSOAL:</b></td>${CLASSIF.map(t => `<td>${ck(r.classif === t)}${t.toUpperCase()}</td>`).join('')}</tr></table>
@@ -1133,8 +1129,6 @@ function montaRelatorio(r) {
    <tr><td class="g" style="text-align:left">Causas imediatas: qual situação ou condição estava imediatamente envolvida ou poderia ter causado o evento?</td><td class="g" style="text-align:left">Causas básicas: identificar as falhas de controle.</td></tr>
    ${Array.from({ length: nC }, (_, i) => `<tr><td style="height:24px">${esc(ci[i] || '')}</td><td>${esc(cb[i] || '')}</td></tr>`).join('')}
    <tr><td colspan="2" class="g" style="text-align:left">Valoração do custo do acidente: <span style="font-weight:normal">${esc(r.custo)}</span></td></tr></table>
-  <table class="pt"><tr><td class="g">Alerta de SST?</td><td class="g">Necessária análise de abrangência?</td><td class="g">Necessário utilizar ferramenta específica de investigação?</td></tr>
-   <tr>${['alertaSMS', 'abrangencia', 'ferramenta'].map(k => `<td style="text-align:center">${ck(r[k] === 'Sim')}SIM ${ck(r[k] === 'Não')}NÃO</td>`).join('')}</tr></table>
   <table class="pt"><colgroup><col style="width:44%"><col style="width:12%"><col style="width:12%"><col style="width:20%"><col style="width:12%"></colgroup><tr><td colspan="5" class="h">PLANO DE AÇÃO</td></tr>
    <tr><td class="g" style="text-align:left">Ações corretivas / preventivas para prevenir a recorrência e eliminar as causas básicas</td><td class="g">Início</td><td class="g">Término</td><td class="g">Responsável</td><td class="g">Status</td></tr>
    ${(pl.length ? pl : [{}, {}]).map(a => `<tr><td style="height:24px">${esc(a.acao)}</td><td style="text-align:center">${fmtD(a.inicio)}</td><td style="text-align:center">${fmtD(a.termino)}</td><td>${esc(a.resp)}</td><td style="text-align:center">${esc(a.status || '')}</td></tr>`).join('')}</table>
@@ -1637,7 +1631,7 @@ const CSS_INSP = `<style>
   .insp{font-family:Arial,Helvetica,sans-serif;color:#20352e;background:#fff;font-size:9.5pt;line-height:1.4}
   .insp *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .insp .ih{display:flex;align-items:center;gap:14px;padding-bottom:10px;border-bottom:2px solid #007f68}
-  .insp .ih img{height:52px}.insp .ih h1{margin:2px 0 0;font-size:15pt;line-height:1.2;color:#20352e}
+  .insp .ih img{height:36px}.insp .ih h1{margin:2px 0 0;font-size:15pt;line-height:1.2;color:#20352e}
   .insp .ik{font-size:7.5pt;font-weight:bold;letter-spacing:.1em;text-transform:uppercase;color:#007f68}
   .insp .igrid{display:flex;gap:8px;margin:12px 0}.insp .igrid>div{flex:1;background:#f3f6f5;border-radius:8px;padding:8px 10px}
   .insp .igrid small{display:block;font-size:7pt;font-weight:bold;letter-spacing:.06em;text-transform:uppercase;color:#5d6b66}.insp .igrid b{font-size:9.5pt}
@@ -1677,7 +1671,7 @@ function montaInsp(d) {
      ${pedeMotivo(x.r) ? `<div class="inc ${x.r === 'P' ? 'pa' : ''}">${x.anexo && x.anexo.src && x.anexo.mime !== 'application/pdf' ? `<img src="${x.anexo.src}">` : ''}<div><div class="incl2">${x.r === 'P' ? 'Motivo do parcial' : 'Descrição da não conformidade'}</div><div>${esc(x.nc).replace(/\n/g, '<br>') || '—'}</div>${x.anexo && x.anexo.mime === 'application/pdf' ? anexo(x.anexo) : ''}</div></div>` : ''}</div>`;
   }).join('')).join('');
   return `<div class="insp">${CSS_INSP}
-  <div class="ih"><img src="img/logo.png"><div style="flex:1"><div class="ik">Romseg · Segurança e Saúde do Trabalho</div><h1>${esc(m.titulo)}</h1></div></div>
+  <div class="ih"><img src="img/logo-doc.png"><div style="flex:1"><div class="ik">Romseg · Segurança e Saúde do Trabalho</div><h1>${esc(m.titulo)}</h1></div></div>
   <div class="igrid"><div style="flex:2"><small>Empresa</small><b>${esc(e.razao || nomeEmp(e))}</b>${e.cnpj ? `<div style="font-size:8pt;color:#5d6b66">CNPJ ${esc(e.cnpj)}</div>` : ''}</div>
    <div><small>Data da inspeção</small><b>${fmtD(d.data)}</b></div><div><small>Inspecionado por</small><b>${esc(d.auditor) || '—'}</b></div><div><small>Acompanhado por</small><b>${esc(d.acompanhante) || '—'}</b></div></div>
   <div class="ichart"><div class="idn"><div class="ilbl">Índice de conformidade</div><img src="${donutImg(c, 130)}"><p><b style="color:#007f68">${c.c}</b> C · <b style="color:#c62828">${c.nc}</b> NC${c.p || m.parcial ? ` · <b style="color:#b07d00">${c.p}</b> P` : ''} · <b>${c.na}</b> N/A</p></div>
@@ -1805,7 +1799,7 @@ function montaAud(d) {
   const e = empresa(S.empresaId) || {}, its = d.itens, br = t => esc(t).replace(/\n/g, '<br>'), q = n => its.filter(p => tagAc(p)[1] === n).length;
   const chip = p => { const t = tagAc(p); return `<span class="ich ${{ 's-ok': 'C', 's-nc': 'NC', 's-ab': 'AV' }[t[0]] || ''}">${t[1]}</span>`; };
   return `<div class="insp">${CSS_INSP}
-  <div class="ih"><img src="img/logo.png"><div style="flex:1"><div class="ik">Romseg · Segurança e Saúde do Trabalho</div><h1>Relatório de auditoria e plano de ação</h1></div></div>
+  <div class="ih"><img src="img/logo-doc.png"><div style="flex:1"><div class="ik">Romseg · Segurança e Saúde do Trabalho</div><h1>Relatório de auditoria e plano de ação</h1></div></div>
   <div class="igrid"><div style="flex:2"><small>Empresa</small><b>${esc(e.razao || nomeEmp(e))}</b>${e.cnpj ? `<div style="font-size:8pt;color:#5d6b66">CNPJ ${esc(e.cnpj)}</div>` : ''}</div>
    <div><small>Data da auditoria</small><b>${fmtD(d.data)}</b></div><div><small>Responsável</small><b>${esc(d.responsavel) || '—'}</b></div><div><small>Acompanhado por</small><b>${esc(d.acompanhante) || '—'}</b></div></div>
   <div class="igrid"><div><small>Ocorrências</small><b>${its.length}</b></div><div><small>Abertas</small><b>${q('Aberta')}</b></div><div><small>Em andamento</small><b>${q('Em andamento')}</b></div><div><small>Atrasadas</small><b>${q('Atrasada')}</b></div><div><small>Concluídas</small><b>${q('Concluída')}</b></div></div>
@@ -2501,7 +2495,7 @@ function fecharUrnaBox() { const b = $('#urna'); if (b) b.remove(); document.bod
 function telaMesa() {
   const d = URNA.proc, u = URNA.dados, emp = +d.empregados || 0, tot = urnasDe(d.id).reduce((s, x) => s + (x.id === URNA.id ? u.votantes.length : (x.dados.votantes || []).length), 0);
   const eleitores = String(d.eleitores || '').split('\n').map(x => x.trim()).filter(Boolean);
-  urnaBox(`<div class="umesa"><div class="uhead"><img src="img/logo.png" alt=""><div><b>Mesa receptora – ${esc(u.nome)}</b><span>CIPA Gestão ${esc(d.gestao)} · ${esc(nomeEmp(empresa(S.empresaId)))}</span></div></div>
+  urnaBox(`<div class="umesa"><div class="uhead"><img src="img/logo-doc.png" alt=""><div><b>Mesa receptora – ${esc(u.nome)}</b><span>CIPA Gestão ${esc(d.gestao)} · ${esc(nomeEmp(empresa(S.empresaId)))}</span></div></div>
    <div class="ucont"><div><b>${u.votantes.length}</b><span>votos nesta urna</span></div><div><b>${tot}</b><span>votantes no total</span></div><div><b>${emp ? (tot / emp * 100).toFixed(1).replace('.', ',') + '%' : '—'}</b><span>participação</span></div></div>
    <label class="ulbl">Nome do eleitor</label>
    <input id="uNome" list="uLista" autocomplete="off" placeholder="Digite o nome do empregado"><datalist id="uLista">${eleitores.map(x => `<option value="${esc(x)}">`).join('')}</datalist>
@@ -2531,7 +2525,7 @@ function cartaoCand(c, num) {
 }
 function telaVoto(eleitor) {
   const d = URNA.proc, cs = d.candidatos.slice().sort((a, b) => (a.apelido || a.nome).localeCompare(b.apelido || b.nome));
-  urnaBox(`<div class="uvoto"><div class="uhead"><img src="img/logo.png" alt=""><div><b>Eleição da CIPA – Gestão ${esc(d.gestao)}</b><span>Toque na foto do seu candidato</span></div></div>
+  urnaBox(`<div class="uvoto"><div class="uhead"><img src="img/logo-doc.png" alt=""><div><b>Eleição da CIPA – Gestão ${esc(d.gestao)}</b><span>Toque na foto do seu candidato</span></div></div>
    <div class="ugrid">${cs.map(cartaoCand).join('')}<button class="ucard ubranco" data-vc="branco"><span class="usem">∅</span><b>Voto em branco</b><span>&nbsp;</span></button></div>
    <button class="ucanc" id="uCanc">Cancelar (mesa)</button></div>`);
   $$('#urna [data-vc]').forEach(b => b.onclick = () => confirmaVoto(eleitor, b.dataset.vc));
@@ -2638,7 +2632,7 @@ function reuniaoForm(id, data, tipo) {
 const CSS_DOC = `<style>
  .cdoc{font-family:Arial,Helvetica,sans-serif;color:#1d2b26;background:#fff;font-size:10.5pt;line-height:1.55}
  .cdoc *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
- .cdoc .ch{display:flex;align-items:center;gap:14px;border-bottom:2px solid #007f68;padding-bottom:8px;margin-bottom:18px}.cdoc .ch img{height:44px}
+ .cdoc .ch{display:flex;align-items:center;gap:14px;border-bottom:2px solid #007f68;padding-bottom:8px;margin-bottom:18px}.cdoc .ch img{height:32px}
  .cdoc .ch div{flex:1}.cdoc .ch b{display:block;font-size:10pt}.cdoc .ch span{font-size:8.5pt;color:#5d6b66}
  .cdoc h1{text-align:center;font-size:14pt;margin:8px 0 18px;letter-spacing:.02em}
  .cdoc p{text-align:justify;margin:0 0 10px}
@@ -2647,7 +2641,7 @@ const CSS_DOC = `<style>
  .cdoc .ass{display:flex;flex-wrap:wrap;gap:30px 40px;margin-top:46px}.cdoc .ass div{position:relative;flex:1 1 40%;border-top:1px solid #333;padding-top:4px;text-align:center;font-size:9pt}
  .cdoc .pq{page-break-inside:avoid}.cdoc .quebra{page-break-before:always}
 </style>`;
-function cabDoc() { const e = empresa(S.empresaId) || {}; return `<div class="ch"><img src="img/logo.png"><div><b>${esc(e.razao || nomeEmp(e))}</b><span>${e.cnpj ? 'CNPJ ' + esc(e.cnpj) : ''}</span></div></div>`; }
+function cabDoc() { const e = empresa(S.empresaId) || {}; return `<div class="ch"><img src="img/logo-doc.png"><div><b>${esc(e.razao || nomeEmp(e))}</b><span>${e.cnpj ? 'CNPJ ' + esc(e.cnpj) : ''}</span></div></div>`; }
 async function pdfHtml(html, nome, paisagem) {
   busy(true, 'Gerando PDF…'); const w = document.createElement('div');
   try {
@@ -2693,7 +2687,7 @@ function docCipa(tipo, extra) {
       .cartaz .cf img{height:16mm;background:#fff;border-radius:3mm;padding:1.5mm}</style>
      <div class="ct"><small>ELEIÇÃO DA CIPA</small><h1>Conheça os candidatos</h1><p>${esc(nomeEmp(e))} · Gestão ${esc(d.gestao)}</p></div>
      <div class="cg">${cs.map(c => `<div class="cc">${c.foto && c.foto.src ? `<img src="${c.foto.src}">` : `<div class="sem">${esc((c.apelido || c.nome)[0] || '?')}</div>`}<b>${esc(c.apelido || c.nome)}</b><span>${esc([c.funcao, c.setor].filter(Boolean).join(' · '))}</span></div>`).join('')}</div>
-     <div class="cf"><div><b>Vote! ${ed.eleicaoData ? fmtD(ed.eleicaoData) : ''}</b><span>${ed.locais.filter(x => x.local).map(x => `${esc(x.local)}: ${esc(x.ini)} às ${esc(x.fim)}`).join(' · ') || 'Local e horário a definir'} · Seu voto é secreto.</span></div><img src="img/logo.png"></div></div>`;
+     <div class="cf"><div><b>Vote! ${ed.eleicaoData ? fmtD(ed.eleicaoData) : ''}</b><span>${ed.locais.filter(x => x.local).map(x => `${esc(x.local)}: ${esc(x.ini)} às ${esc(x.fim)}`).join(' · ') || 'Local e horário a definir'} · Seu voto é secreto.</span></div><img src="img/logo-doc.png"></div></div>`;
   } else if (tipo === 'votantes') {
     nome = nomeArq('Lista_de_votacao_CIPA', d);
     const vs = totaisUrnas(urnasDe(d.id)).votantes.slice().sort((a, b) => a.nome.localeCompare(b.nome));
@@ -2748,9 +2742,9 @@ function docCipa(tipo, extra) {
     const tr = d.treino; nome = nomeArq('Certificados_CIPA', d); pais = true;
     const ps = membrosCipa(d).filter(m => tr.presentes[m.nome]);
     html = `<div><style>.cert{width:281mm;height:190mm;font-family:Arial,Helvetica,sans-serif;border:3mm solid #245b43;padding:12mm 18mm;display:flex;flex-direction:column;align-items:center;text-align:center;color:#1d2b26;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-      .cert img{height:20mm}.cert h1{font-size:30pt;letter-spacing:.12em;color:#245b43;margin:6mm 0 4mm}.cert p{font-size:13pt;line-height:1.6;margin:0 0 3mm;max-width:230mm}.cert .nm{font-size:22pt;font-weight:bold;margin:3mm 0 4mm;border-bottom:1px solid #9aa8a3;padding:0 10mm 2mm}
+      .cert img{height:16mm}.cert h1{font-size:30pt;letter-spacing:.12em;color:#245b43;margin:6mm 0 4mm}.cert p{font-size:13pt;line-height:1.6;margin:0 0 3mm;max-width:230mm}.cert .nm{font-size:22pt;font-weight:bold;margin:3mm 0 4mm;border-bottom:1px solid #9aa8a3;padding:0 10mm 2mm}
       .cert .as{display:flex;gap:30mm;margin-top:auto;width:100%;justify-content:center}.cert .as div{position:relative;border-top:1px solid #333;padding-top:2mm;width:80mm;font-size:10pt}</style>
-     ${ps.map((m, i) => `<div class="cert ${i ? 'quebra' : ''}"><img src="img/logo.png"><h1>CERTIFICADO</h1><p>Certificamos que</p><div class="nm">${esc(m.nome)}</div>
+     ${ps.map((m, i) => `<div class="cert ${i ? 'quebra' : ''}"><img src="img/logo-doc.png"><h1>CERTIFICADO</h1><p>Certificamos que</p><div class="nm">${esc(m.nome)}</div>
       <p>participou do <b>Treinamento para membros da CIPA</b> – Comissão Interna de Prevenção de Acidentes e de Assédio, conforme a NR-5, realizado ${tr.fim && tr.fim !== tr.ini ? `de ${fmtD(tr.ini)} a ${fmtD(tr.fim)}` : 'em ' + fmtD(tr.ini)}, com carga horária de <b>${esc(tr.carga)} horas</b>, na empresa ${razao}.</p>
       <p style="font-size:11pt;color:#5d6b66">${esc(m.rep)} · ${esc(m.tipo)} · Gestão ${esc(d.gestao)}</p>
       <div class="as"><div>${assImg(tr.instrutor)}${esc(tr.instrutor) || '&nbsp;'}<br>Instrutor(a)</div><div>${esc(po.repLegal) || '&nbsp;'}<br>Responsável pela empresa</div></div></div>`).join('')}</div>`;
@@ -3334,7 +3328,7 @@ function instrForm(r) {
 const arqTr = (t, r) => [t, r.dados.curso, nomeEmp(empresa(r.empresa)), r.dados.data].join('_').replace(/[^\wÀ-ú-]+/g, '_').slice(0, 110) + '.pdf';
 async function pdfLista(r) {
   const d = r.dados, c = (curso(d.cursoId) || { dados: { blocos: [] } }).dados, e = empresa(r.empresa) || {}, ins = (instrutores().find(x => x.id === d.instrutor) || { dados: {} }).dados, ps = d.participantes || [], n = Math.max(25, ps.length + 3), td = 'border:1px solid #222;padding:4px 7px;vertical-align:middle', vd = 'background:#00a651;color:#fff;font-weight:bold;text-align:center;' + td;
-  const cab = `<table style="width:100%;border-collapse:collapse;margin-bottom:12px"><tr><td style="${td};width:22%"><img src="img/logo.png" style="height:38px;display:block;margin:auto"></td><td style="${td};text-align:center;font-weight:bold;font-size:12pt">LISTA DE PRESENÇA</td></tr></table>`, sn = '<span style="display:inline-block;width:10px;height:10px;border:1px solid #222;margin-right:5px"></span>';
+  const cab = `<table style="width:100%;border-collapse:collapse;margin-bottom:12px"><tr><td style="${td};width:22%"><img src="img/logo-doc.png" style="height:28px;display:block;margin:auto"></td><td style="${td};text-align:center;font-weight:bold;font-size:12pt">LISTA DE PRESENÇA</td></tr></table>`, sn = '<span style="display:inline-block;width:10px;height:10px;border:1px solid #222;margin-right:5px"></span>';
   const fant = e.fantasia && e.fantasia !== e.razao ? ` (${e.fantasia})` : '';
   return await pdfHtml(`<div style="font-family:Arial,Helvetica,sans-serif;font-size:9.5pt;color:#111;background:#fff">${cab}<table style="width:100%;border-collapse:collapse">
     <tr><td colspan="3" style="${td}"><b>Evento / Tema:</b> Treinamento – ${esc(d.curso)}</td></tr><tr><td colspan="3" style="${td}"><b>Empresa:</b> <b>${esc((e.razao || nomeEmp(e)) + fant)}</b></td></tr><tr><td colspan="3" style="${td}"><b>Local:</b> ${esc(d.local)}</td></tr>
@@ -3669,7 +3663,7 @@ async function pdfCampo(t, l) {
   const e = empresa(t.empresa) || {}; busy(true, 'Preparando…'); let m = {}; try { m = await obterMidias(l.flatMap(x => x.dados.riscos.map(y => y.foto).concat((x.dados.assin || {}).chave)).filter(Boolean)); } finally { busy(false); }
   const semFoto = l.some(x => x.dados.riscos.some(y => y.foto && !m[y.foto]) || ((x.dados.assin || {}).chave && !m[x.dados.assin.chave])); if (semFoto && !(await confirma('Algumas fotos ou assinaturas só estão disponíveis com internet. Gerar o PDF sem elas?', 'Gerar'))) return;
   await pdfHtml(`<div class="cdoc">${CSS_DOC}<style>.agf{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}.agf>div{width:31.8%;font-size:8.5pt}.agf img{width:100%;height:190px;object-fit:contain;background:#f3f6f5;display:block;margin-bottom:3px}</style>${l.map((x, i) => { const fo = ordAg(x.dados).filter(y => m[y.foto]), nf = new Map(fo.map((y, j) => [y, j + 1])), lin = []; for (let j = 0; j < fo.length; j += 3) lin.push(fo.slice(j, j + 3));
-    return `<div class="${i ? 'quebra' : ''}"><div class="ch"><img src="img/logo.png"><div><b style="font-size:12pt;text-align:center">FORMULÁRIO DE CAMPO PARA ELABORAÇÃO DO PROGRAMA DE GERENCIAMENTO DE RISCOS - PGR</b></div><span>${fmtD(x.dados.data)}</span></div>
+    return `<div class="${i ? 'quebra' : ''}"><div class="ch"><img src="img/logo-doc.png"><div><b style="font-size:12pt;text-align:center">FORMULÁRIO DE CAMPO PARA ELABORAÇÃO DO PROGRAMA DE GERENCIAMENTO DE RISCOS - PGR</b></div><span>${fmtD(x.dados.data)}</span></div>
     <table><tbody><tr><td style="width:26%"><b>EMPRESA</b></td><td>${esc(e.razao || nomeEmp(e))}</td></tr><tr><td><b>CNPJ</b></td><td>${esc(e.cnpj)}</td></tr><tr><td><b>TÉCNICO RESPONSÁVEL</b></td><td>${esc(nomeUsr(x.criadoPorId || S.user.id))}</td></tr>${x.dados.resp ? `<tr><td><b>ACOMPANHADO POR</b></td><td>${esc(x.dados.resp)}</td></tr>` : ''}</tbody></table>
     <p style="font-size:8.5pt">Obs.: Visita em campo na avaliação qualitativa dos riscos ocupacionais e participação dos colaboradores quanto à percepção de riscos ocupacionais existentes.</p>${tabCampo(x.dados, nf)}
     <p style="font-size:8pt;margin-top:8px"><b>Legenda – Exposição:</b> Eventual: até 30 min · Intermitente: até 400 min · Permanente/contínua: acima de 400 min</p>
@@ -4432,7 +4426,7 @@ function controleVisitas() {
   $('#cRel').onclick = () => relatorioVisitas(linhas.map(x => x.e), filtrosTxt());
   window.scrollTo(0, 0);
 }
-const cabRel = (titulo, sub) => `<style>@page{size:A4 landscape;margin:8mm}</style><div class="rel"><div style="display:flex;align-items:center;gap:14px;margin-bottom:8px"><img src="img/logo.png" style="height:40px"><div><h2 style="color:#245b43;margin:0">${esc(titulo)}</h2><div style="font-size:9pt;color:#444">${esc(sub)} · emitido em ${new Date().toLocaleString('pt-BR')}</div></div></div>`;
+const cabRel = (titulo, sub) => `<style>@page{size:A4 landscape;margin:8mm}</style><div class="rel"><div style="display:flex;align-items:center;gap:14px;margin-bottom:8px"><img src="img/logo-doc.png" style="height:32px"><div><h2 style="color:#245b43;margin:0">${esc(titulo)}</h2><div style="font-size:9pt;color:#444">${esc(sub)} · emitido em ${new Date().toLocaleString('pt-BR')}</div></div></div>`;
 /* Quadro de visitas na tela da empresa */
 function quadroVisitas(e) {
   const v = visitasPorEmpresa()[e.id] || { real: [], prev: [], nao: [] }, s = situacaoEmpresa(e, v), h = hoje();
