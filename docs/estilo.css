@@ -419,7 +419,7 @@ table.ctl .tag{white-space:normal}table.ctl td.tot{border-left:1px solid var(--b
 .ocor{display:flex;gap:20px;align-items:flex-start}.ocor .in{flex:1;min-width:0;display:grid;grid-template-columns:repeat(12,1fr);gap:14px}
 .ofoto{width:210px;flex:none;display:flex;flex-direction:column;gap:8px;align-items:stretch;text-align:center}.ofoto img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px}
 .sigprev{border:1px solid var(--bd);border-radius:10px;min-height:120px;display:flex;align-items:center;justify-content:center;padding:14px;background:#fff}.sigprev img{max-width:100%;max-height:120px}
-.desv{display:grid;grid-template-columns:1.2fr 1.3fr 1.3fr 100px auto;gap:12px;align-items:end;margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid #edf1ef}.desv button{min-height:42px}
+.desv{display:grid;grid-template-columns:1.2fr 1.3fr 1.3fr 100px auto;gap:12px;align-items:end;margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid #edf1ef}.desv button{min-height:42px}.desv.tr2{grid-template-columns:1fr 130px auto}
 .tile>span.tag{display:inline-block;margin:0}.tile>span.tag.s-ok{color:#0f5c3f}.tile>span.tag.s-ab{color:#7d4a00}.tile>span.tag.s-na{color:#3b4944}
 [hidden]{display:none!important}
 @media (max-width:900px){.itens.dois{grid-template-columns:1fr 1fr}}

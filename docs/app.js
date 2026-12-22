@@ -1695,7 +1695,7 @@ const mesExt = m => /^\d{4}-\d{2}$/.test(m || '') ? MESES_EXT[+m.slice(5) - 1].r
 const IND_SECOES = [
   ['Acidentes e incidentes', [['fatais', 'Acidentes fatais'], ['comAfast', 'Acidentes com afastamento (sem contar os fatais)'], ['semAfast', 'Acidentes sem afastamento'], ['diasPerdidos', 'Dias perdidos no mês (com os debitados, se houver)'], ['incidentes', 'Incidentes'], ['trajeto', 'Acidentes de trajeto (informe só aqui)']]],
   ['Não conformidades das inspeções', [['conformes', 'Itens conformes'], ['naoConformes', 'Itens não conformes']]],
-  ['Horas e custos', [['efetivo', 'Número de empregados no mês'], ['horasTrab', 'Horas trabalhadas no mês', 1], ['horasTreino', 'Horas de treinamento no mês', 1], ['custoEpi', 'Custo dos EPIs no mês (R$)', 2]]]];
+  ['Horas e custos', [['efetivo', 'Número de empregados no mês'], ['horasTrab', 'Horas trabalhadas no mês', 1], ['horasTreino', 'Horas de treinamento no mês', 1], ['custoEpi', 'Custo dos EPIs no mês (R$), se a empresa controlar', 2]]]];
 const IND_CAMPOS = IND_SECOES.flatMap(x => x[1]);
 const CAT_DESVIO = ['Uso de EPI', 'Posição das pessoas', 'Ferramentas e equipamentos', 'Máquinas e proteções', 'Procedimentos', 'Ordem, limpeza e arrumação', 'Movimentação de cargas', 'Trabalho em altura', 'Eletricidade', 'Produtos químicos', 'Outros'];
 /* "1.234,56" ou "1234.56" → 1234.56 ; inválido → null */
@@ -1707,7 +1707,7 @@ function numBR(t) {
 }
 const fmtN = (v, tipo) => v === '' || v == null ? '' : Number(v).toLocaleString('pt-BR', tipo === 2 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumFractionDigits: 2 });
 const totDesv = d => (d.desvios || []).reduce((a, x) => a + (+x.qtd || 0), 0);
-const faltaInd = d => IND_CAMPOS.filter(([k]) => d[k] === '' || d[k] == null).length + (d.semDesvios ? 0 : !(d.desvios || []).length || d.desvTratados === '' || d.desvTratados == null ? 1 : 0);
+const faltaInd = d => IND_CAMPOS.filter(([k]) => k !== 'custoEpi' && d[k] === '' || d[k] == null).length + (d.semDesvios ? 0 : !(d.desvios || []).length || d.desvTratados === '' || d.desvTratados == null ? 1 : 0);
 let IANO = '';
 function indLista() {
   if (ehCliente()) { const m = S.user.empresas || []; if (!m.includes(S.empresaId)) S.empresaId = m.find(empresa) || m[0] || ''; }
@@ -1730,13 +1730,14 @@ function indLista() {
 }
 function indForm(mes) {
   VIEW = null; SUJO = false;
-  const id = 'ind-' + S.empresaId + '-' + mes, r = S.registros.find(x => x.id === id && !x.excluido), d = Object.assign({ mes, desvios: [], semDesvios: false, obs: '' }, r ? JSON.parse(JSON.stringify(r.dados)) : {});
+  const id = 'ind-' + S.empresaId + '-' + mes, r = S.registros.find(x => x.id === id && !x.excluido), d = Object.assign({ mes, desvios: [], treinos: [], semDesvios: false, obs: '' }, r ? JSON.parse(JSON.stringify(r.dados)) : {});
   const pode = ehCliente() || perm().lancar;
   $('#view').innerHTML = topo(mesExt(mes)) + `<div id="inF"><p class="hint" style="margin-top:-10px">${esc(nomeEmp(empresa(S.empresaId)))} · Se não houve nada no mês, informe 0. Deixe em branco só o que ainda não sabe.</p>
    ${IND_SECOES.slice(0, 1).map(secInd).join('')}
    <div class="sec"><h2>Desvios · <span id="dT"></span></h2><div class="in"><div class="c12"><div id="dL"></div></div>
     <div class="c12 opts"><label><input type="checkbox" id="dN" ${d.semDesvios ? 'checked' : ''}>Não houve desvios neste mês</label></div><div class="f c4" id="dTr"><label for="i_desvTratados">Desvios já tratados</label><input id="i_desvTratados" inputmode="numeric" autocomplete="off" value="${esc(fmtN(d.desvTratados))}"></div></div></div>
    ${IND_SECOES.slice(1).map(secInd).join('')}
+   <div class="sec"><h2>Treinamentos realizados no mês</h2><div class="in"><div class="c12"><p class="hint" style="margin:0 0 12px">Informe os que a própria empresa fez. Os realizados pela Romseg entram sozinhos no relatório.</p><div id="tL"></div></div></div></div>
    <div class="sec"><h2>Observações</h2><div class="in"><div class="f c12"><textarea id="iO" rows="2" aria-label="Observações">${esc(d.obs)}</textarea></div></div></div>
    <div class="formbar"><button id="iV">Voltar</button>${pode ? '<button class="pri" id="iS">Salvar</button>' : ''}</div></div>`;
   function secInd([t, cs]) { return `<div class="sec"><h2>${t}</h2><div class="in">${cs.map(([k, l, tp]) => `<div class="f c4"><label for="i_${k}">${l}</label><input id="i_${k}" data-n="${k}" inputmode="${tp ? 'decimal' : 'numeric'}" autocomplete="off" value="${esc(fmtN(d[k], tp))}"></div>`).join('')}</div></div>`; }
@@ -1750,7 +1751,13 @@ function indForm(mes) {
     $$('[data-dd]').forEach(b => b.onclick = () => { d.desvios.splice(+b.dataset.dd, 1); SUJO = true; lin(); });
     if ($('#dA')) $('#dA').onclick = () => { d.desvios.push({ setor: '', categoria: '', epi: '', qtd: '1' }); d.semDesvios = false; $('#dN').checked = false; SUJO = true; lin(); };
   };
-  lin();
+  const linT = () => {
+    $('#tL').innerHTML = d.treinos.map((x, i) => `<div class="desv tr2"><div class="f"><label>Treinamento</label><input data-t="${i}.nome" maxlength="120" value="${esc(x.nome)}"></div><div class="f"><label>Nº de pessoas</label><input data-t="${i}.qtd" inputmode="numeric" value="${esc(x.qtd)}"></div>${pode ? `<button type="button" class="sm dan" data-td="${i}" aria-label="Remover treinamento">✕</button>` : ''}</div>`).join('') + (pode ? '<button type="button" class="sm" id="tA">+ Adicionar treinamento</button>' : d.treinos.length ? '' : '<p class="hint">Nenhum informado.</p>');
+    $$('[data-t]').forEach(el => el.oninput = () => { const [i, k] = el.dataset.t.split('.'); d.treinos[+i][k] = el.value; SUJO = true; });
+    $$('[data-td]').forEach(b => b.onclick = () => { d.treinos.splice(+b.dataset.td, 1); SUJO = true; linT(); });
+    if ($('#tA')) $('#tA').onclick = () => { d.treinos.push({ nome: '', qtd: '' }); SUJO = true; linT(); $(`[data-t="${d.treinos.length - 1}.nome"]`).focus(); };
+  };
+  lin(); linT();
   $('#dN').onchange = e => { d.semDesvios = e.target.checked; SUJO = true; };
   $$('[data-n]').forEach(el => el.oninput = () => { SUJO = true; }); $('#iO').oninput = $('#i_desvTratados').oninput = () => { SUJO = true; };
   if (!pode) $$('#inF input,#inF select,#inF textarea').forEach(x => x.disabled = true);
@@ -1763,6 +1770,10 @@ function indForm(mes) {
     }
     const ruim = d.desvios.findIndex(x => !String(x.setor || '').trim() || !x.categoria || !/^[1-9]\d{0,5}$/.test(String(x.qtd).trim()));
     if (ruim >= 0) return toast(`Preencha setor, categoria e quantidade do desvio ${ruim + 1}.`, 5000);
+    d.treinos = d.treinos.filter(x => String(x.nome).trim() || String(x.qtd).trim());
+    const rt = d.treinos.findIndex(x => !String(x.nome).trim() || !/^[1-9]\d{0,4}$/.test(String(x.qtd).trim()));
+    if (rt >= 0) { linT(); return toast(`Preencha o nome e o número de pessoas do treinamento ${rt + 1}.`, 5000); }
+    d.treinos = d.treinos.map(x => ({ nome: String(x.nome).trim(), qtd: +x.qtd }));
     const vt = numBR($('#i_desvTratados').value); if (vt === null || (vt !== '' && !Number.isInteger(vt)) || (d.desvios.length && vt > totDesv(d))) return toast('Confira os desvios já tratados: use um número inteiro, até o total de desvios do mês.', 5000);
     d.desvTratados = d.desvios.length ? vt : '';
     d.desvios = d.desvios.map(x => ({ setor: x.setor.trim(), categoria: x.categoria, epi: String(x.epi || '').trim(), qtd: +x.qtd })); d.obs = $('#iO').value;
@@ -1787,12 +1798,13 @@ function rpNice(t) { const b = Math.pow(10, Math.floor(Math.log10(t / 4))), r = 
 /* linhas (series) e barras (vals) no mesmo desenho */
 function rpGraf(w, h, o) {
   const ml = o.ml || 46, mr = 16, mt = 20, mb = o.mb || 26, pw = w - ml - mr, ph = h - mt - mb, cats = o.cats || RP_M, n = cats.length, ser = o.series || [], lim = o.lim === '' || o.lim == null ? null : +o.lim;
-  const tudo = ser.flatMap(s => s.v).concat(o.vals || []).filter(v => v != null).concat(lim == null ? [] : [lim]), { st, mx } = rpNice(Math.max(o.min || 1, ...tudo) * 1.18);
+  const tudo = ser.flatMap(s => s.v).concat(o.vals || [], (o.grupos || []).flatMap(s => s.v)).filter(v => v != null).concat(lim == null ? [] : [lim]), { st, mx } = rpNice(Math.max(o.min || 1, ...tudo) * 1.18);
   const X = i => ml + pw * (i + .5) / n, Y = v => mt + ph - v / mx * ph, dec = st % 1 ? (st * 10 % 1 ? 2 : 1) : 0, fy = o.fy || (v => rpN(v, dec)), fv = o.fv || (v => rpN(v)); let g = '';
   const tx = (x, y, t, c, a, neg, extra) => `<text x="${x}" y="${y}" font-size="10" fill="${c}" text-anchor="${a}" ${neg ? 'font-weight="700"' : ''} ${extra || ''}>${esc(t)}</text>`;
   for (let v = 0; v <= mx + 1e-9; v += st) g += `<line x1="${ml}" x2="${w - mr}" y1="${Y(v)}" y2="${Y(v)}" stroke="${RP.grey}"/>` + tx(ml - 6, Y(v) + 3, fy(v), RP.mut, 'end');
   cats.forEach((c, i) => { g += o.rot ? tx(X(i), h - mb + 13, c, RP.mut, 'end', 0, `transform="rotate(-38 ${X(i)} ${h - mb + 13})"`) : tx(X(i), h - 8, c, RP.mut, 'middle'); });
   (o.vals || []).forEach((v, i) => { if (v == null) return; const bw = Math.min(54, pw / n * .55); if (v) g += `<rect x="${X(i) - bw / 2}" y="${Y(v)}" width="${bw}" height="${mt + ph - Y(v)}" rx="3" fill="${o.cor || RP.ac}"/>`; g += tx(X(i), Y(v) - 5, fv(v), RP.txt, 'middle', 1); });
+  (o.grupos || []).forEach((s, k, gs) => s.v.forEach((v, i) => { if (v == null) return; const bw = Math.min(26, pw / n * .82 / gs.length), x = X(i) + (k - gs.length / 2) * bw; if (v) g += `<rect x="${x + .75}" y="${Y(v)}" width="${bw - 1.5}" height="${mt + ph - Y(v)}" rx="2" fill="${s.c}"/>`; g += tx(x + bw / 2, Y(v) - 5, fv(v), s.c, 'middle', 1); }));
   if (lim != null) g += `<line x1="${ml}" x2="${w - mr}" y1="${Y(lim)}" y2="${Y(lim)}" stroke="${RP.red}" stroke-width="1.5" stroke-dasharray="5 4"/>` + tx(w - mr, Y(lim) - 5, o.limTxt || 'limite ' + rpN(lim, lim % 1 ? 1 : 0), RP.red, 'end');
   ser.forEach((s, k) => { const p = s.v.map((v, i) => v == null ? null : [X(i), Y(v), v]).filter(Boolean); if (!p.length) return;
     if (s.area && p.length > 1) g += `<path d="M${p[0][0]},${mt + ph} ${p.map(q => 'L' + q[0] + ',' + q[1]).join(' ')} L${p[p.length - 1][0]},${mt + ph} Z" fill="${s.c}" opacity=".12"/>`;
@@ -1827,10 +1839,11 @@ function dadosRel(emp, mes) {
   const grupo = f => { const o = {}; ((L[mi - 1] || {}).desvios || []).forEach(x => { const k = f(x); if (k) o[k] = (o[k] || 0) + (+x.qtd || 0); }); return Object.keys(o).map(k => [k, o[k]]).sort((a, b) => b[1] - a[1]).slice(0, 9); };
   const cap = t => { t = String(t || '').trim(); return t && t[0].toUpperCase() + t.slice(1).toLowerCase(); };
   D.porCat = grupo(x => x.categoria); D.porEpi = grupo(x => cap(x.epi)); D.porSetor = grupo(x => cap(x.setor));
-  // turmas feitas pelo portal, com presença confirmada (clientes não recebem estes dados)
-  const te = {}; if (perm().trei) S.registros.filter(r => r.modulo === 'treinamento' && !r.excluido && r.empresa === emp && r.dados.k === 'turma' && r.dados.presOkEm && r.dados.status !== 'Cancelada' && String(r.dados.data).slice(0, 4) === ano && r.dados.data.slice(0, 7) <= mes)
-    .forEach(r => { const d = r.dados, n = (d.participantes || []).filter(p => p.ok).length, t = te[d.curso] = te[d.curso] || [0, 0]; t[0] += n * (+d.carga || 0); t[1] += n; });
-  D.temas = Object.keys(te).map(k => [k, te[k][0], te[k][1]]).sort((a, b) => b[1] - a[1]);
+  // treinamentos do mês: os lançados no portal (turma com presença confirmada ou anterior ao portal) e os que a empresa informou
+  const te = {}, poe = (nome, n) => { nome = String(nome || '').trim(); if (!nome) return; const k = norm(nome).replace(/\s+/g, ' '); te[k] = te[k] || [nome, 0]; te[k][1] += n; };
+  if (perm().trei) eventosTr(emp).filter(r => fimTr(r.dados).slice(0, 7) === mes).forEach(r => poe(r.dados.curso, (r.dados.participantes || []).filter(p => r.dados.k === 'hist' || p.ok).length));
+  ((L[mi - 1] || {}).treinos || []).forEach(x => poe(x.nome, +x.qtd || 0));
+  D.treinos = Object.values(te).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'pt-BR'));
   D.falta = L.slice(0, mi).map((d, i) => d ? faltaInd(d) ? RP_M[i] + ' (incompleto)' : '' : RP_M[i]).filter(Boolean);
   return D;
 }
@@ -1846,7 +1859,7 @@ const CSS_REL = `<style>
  .rpPt{width:100%;border-collapse:collapse}.rpPt th{font-size:12px;color:#5a6963;text-align:right;padding:6px;font-weight:600}.rpPt td{padding:10px 6px;border-bottom:1px solid #e4eae7;text-align:right;font-family:Kanit,Arial,sans-serif;font-size:21px;font-weight:500;color:#1f4d3a}.rpPt td:first-child{text-align:left;font-family:"Public Sans",Arial,sans-serif;font-size:13.5px;font-weight:600;color:#16241e}.rpPt i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:8px}.rpPt tr.hh td{font-size:16px}
  .rpHb{display:flex;align-items:center;gap:8px;font-size:12px;margin:6px 0}.rpHb span{width:44%;flex:none}.rpHb i{height:11px;border-radius:5px;display:block;flex:none}
  .rpLgd{font-size:12px;color:#5a6963;text-align:center}.rpLgd i{display:inline-block;width:10px;height:10px;border-radius:3px;margin:0 5px 0 14px}.rpVz{color:#5a6963;font-size:12.5px;margin:8px 0}
- .rpTb{width:100%;border-collapse:collapse;font-size:12px}.rpTb th{background:#1f4d3a;color:#fff;padding:6px 8px;font-weight:600;text-align:right}.rpTb td{padding:5px 8px;border-bottom:1px solid #edf1ef;text-align:right}.rpTb th:first-child,.rpTb td:first-child{text-align:left}
+ .rpTb{width:100%;border-collapse:collapse;font-size:12px}.rpTb th{background:#1f4d3a;color:#fff;padding:6px 8px;font-weight:600;text-align:right}.rpTb td{padding:5px 8px;border-bottom:1px solid #edf1ef;text-align:right}.rpTb tr.tt td{font-weight:600;border-top:1px solid #1f4d3a}.rpTb th:first-child,.rpTb td:first-child{text-align:left}
  .rpNt{font-size:11.5px;color:#5a6963;margin:0 0 8px}.rpFt{position:absolute;left:40px;right:40px;bottom:16px;display:flex;justify-content:space-between;font-size:11px;color:#5a6963;border-top:1px solid #e4eae7;padding-top:8px}
 </style>`;
 function rpPaginas(emp, mes) {
@@ -1869,18 +1882,17 @@ function rpPaginas(emp, mes) {
    <div class="rpCard"><div class="rpCt">Desvios detectados e tratados em ${D.ano}</div>${rpGraf(W, 240, { series: [{ v: ate(D.desvios), c: RP.red }, { v: ate(D.desvTratados), c: RP.blue }] })}<div class="rpLgd"><i style="background:${RP.red}"></i>Detectados<i style="background:${RP.blue}"></i>Tratados</div></div>
    <div class="rpRow"><div class="rpCard" style="flex:1"><div class="rpCt">Por categoria em ${mL}</div>${rpHbar(D.porCat, RP.blue, 'Sem desvios registrados no mês.')}</div><div class="rpCard" style="flex:1"><div class="rpCt">Por tipo de EPI em ${mL}</div>${rpHbar(D.porEpi, RP.ac, 'Sem desvios de EPI no mês.')}</div></div>
    <div class="rpCard"><div class="rpCt">Por setor em ${mL}</div>${rpHbar(D.porSetor, RP.nav, 'Sem desvios registrados no mês.')}</div>`);
-  const ks = (a, cor, fv) => ate(a), cA = D.soma(D.conformes), nA = D.soma(D.naoConformes), cM = D.mesDe(D.conformes), nM = D.mesDe(D.naoConformes), pf = (c, n) => c + n ? rpN(c / (c + n) * 100, 1) + '%' : nd;
+  const cA = D.soma(D.conformes), nA = D.soma(D.naoConformes), cM = D.mesDe(D.conformes), nM = D.mesDe(D.naoConformes), pf = (c, n) => c + n ? rpN(c / (c + n) * 100, 1) + '%' : nd;
   pag('Inspeções de segurança', 'Itens conformes e não conformes por mês', `<div class="rpKp">${kpi(pf(cA, nA), 'Conformidade no ano')}${kpi(cM == null || nM == null ? nd : pf(cM, nM), 'Conformidade em ' + mL)}${kpi(rpN(nA), 'Itens não conformes no ano', v0(nM) + ' em ' + mL, nA ? RP.red : RP.nav)}</div>
-   <div class="rpCard"><div class="rpCt">Itens conformes</div>${rpGraf(W, 330, { vals: ks(D.conformes), cor: RP.ac })}</div><div class="rpCard"><div class="rpCt">Itens não conformes</div>${rpGraf(W, 300, { vals: ks(D.naoConformes), cor: RP.red })}</div>`);
+   <div class="rpCard"><div class="rpCt">Itens conformes e não conformes em ${D.ano}</div>${rpGraf(W, 460, { grupos: [{ v: ate(D.conformes), c: RP.ac }, { v: ate(D.naoConformes), c: RP.red }] })}<div class="rpLgd"><i style="background:${RP.ac}"></i>Conformes<i style="background:${RP.red}"></i>Não conformes</div></div>`);
+  const totP = D.treinos.reduce((n, t) => n + t[1], 0), tabTr = (l, tit) => `<div class="rpCard"><div class="rpCt">${tit}</div>${l.length ? `<table class="rpTb"><tr><th>Treinamento</th><th style="width:120px">Pessoas</th></tr>${l.map(t => `<tr><td>${esc(t[0].length > 80 ? t[0].slice(0, 79) + '…' : t[0])}</td><td>${rpN(t[1])}</td></tr>`).join('')}${l[l.length - 1] === D.treinos[D.treinos.length - 1] ? `<tr class="tt"><td>Total de participações</td><td>${rpN(totP)}</td></tr>` : ''}</table>` : '<p class="rpVz">Nenhum treinamento registrado no mês.</p>'}</div>`;
   const p2 = v => v == null ? nd : rpN(v, 2) + '%', corT = v => v != null && temL(L.trei) && v < L.trei ? RP.red : RP.nav, mt = temL(L.trei) ? `meta ≥ ${rpN(L.trei, L.trei % 1 ? 1 : 0)}%` : '', pM = D.mesDe(D.pTrei);
   pag('Capacitação', 'Horas de treinamento ÷ horas trabalhadas', `<div class="rpKp">${kpi(p2(pM), 'No mês', mt, corT(pM))}${kpi(p2(D.pTreiAc), 'Acumulado de ' + D.ano, mt, corT(D.pTreiAc))}${kpi(rpN(D.soma(D.horasTreino)), 'Horas de treinamento no ano')}</div>
    <div class="rpCard">${rpGraf(W, 320, { vals: ate(D.pTrei), cor: RP.gold, lim: L.trei, limTxt: mt, min: 2, fy: v => rpN(v, 1) + '%', fv: v => rpN(v, 2) + '%', ml: 52 })}</div>
-   <div class="rpCard"><table class="rpTb"><tr><th>Mês</th><th>Empregados</th><th>Horas trabalhadas</th><th>Horas de treinamento</th><th>%</th></tr>${D.L.slice(0, mi).map((_, i) => `<tr><td>${RP_M[i]}</td><td>${v0(D.efetivo[i])}</td><td>${v0(D.horasTrab[i])}</td><td>${v0(D.horasTreino[i], (D.horasTreino[i] || 0) % 1 ? 1 : 0)}</td><td>${p2(D.pTrei[i])}</td></tr>`).join('')}</table></div>`);
-  if (D.temas.length) { const T = D.temas.slice(0, 12); pag('Capacitação por tema', 'Treinamentos realizados pela Romseg com presença confirmada, no ano', `<div class="rpKp">${kpi(rpN(D.temas.reduce((n, t) => n + t[1], 0)), 'Horas treinadas')}${kpi(rpN(D.temas.reduce((n, t) => n + t[2], 0)), 'Participações')}${kpi(D.temas.length, 'Cursos')}</div>
-   <div class="rpCard"><div class="rpCt">Horas por curso</div>${rpGraf(W, 380, { vals: T.map(t => t[1]), cats: T.map(t => t[0].length > 24 ? t[0].slice(0, 23) + '…' : t[0]), rot: 1, mb: 100, ml: 90, cor: RP.gold })}</div>
-   <div class="rpCard"><table class="rpTb"><tr><th>Curso</th><th>Horas</th><th>Participantes</th></tr>${T.map(t => `<tr><td>${esc(t[0])}</td><td>${rpN(t[1], t[1] % 1 ? 1 : 0)}</td><td>${rpN(t[2])}</td></tr>`).join('')}</table></div>`); }
+   ${tabTr(D.treinos.slice(0, 12), `Treinamentos realizados em ${mL}`)}`);
+  for (let i = 12; i < D.treinos.length; i += 28) pag('Capacitação', 'Continuação', tabTr(D.treinos.slice(i, i + 28), `Treinamentos realizados em ${mL} (continuação)`));
   const eA = D.soma(D.custoEpi), eM = D.mesDe(D.custoEpi), efM = D.mesDe(D.efetivo), nE = D.custoEpi.filter(v => v != null).length;
-  pag('Investimento em EPI', 'Custo mensal informado pela empresa', `<div class="rpKp">${kpi(rpR(eA), 'No ano')}${kpi(eM == null ? nd : rpR(eM), 'Em ' + mL)}${kpi(nE ? rpR(eA / nE) : nd, 'Média mensal')}${kpi(eM != null && efM ? rpR(eM / efM) : nd, 'Por empregado em ' + mL)}</div>
+  if (nE) pag('Investimento em EPI', 'Custo mensal informado pela empresa', `<div class="rpKp">${kpi(rpR(eA), 'No ano')}${kpi(eM == null ? nd : rpR(eM), 'Em ' + mL)}${kpi(nE ? rpR(eA / nE) : nd, 'Média mensal')}${kpi(eM != null && efM ? rpR(eM / efM) : nd, 'Por empregado em ' + mL)}</div>
    <div class="rpCard"><div class="rpCt">Custo por mês (R$)</div>${rpGraf(W, 400, { vals: ate(D.custoEpi), cor: RP.ac, ml: 60 })}</div>`);
   return { D, html: pags.map(([t, s, c], i) => `<section class="rp"><div class="rpTop"><i></i></div><div class="rpHd"><div><div class="rpEy">Relatório mensal de SST · ${mesExt(mes)} · ${esc(nomeEmp(e))}</div><h1>${t}</h1>${s ? `<p class="rpSb">${s}</p>` : ''}</div><div class="rpLg"><img src="img/simbolo.png" alt=""><img src="img/nome.png" alt="Romseg"></div></div>${c}<div class="rpFt"><span>${esc(e.razao || nomeEmp(e))}${e.cnpj ? ' · CNPJ ' + esc(e.cnpj) : ''}</span><span>Emitido em ${fmtD(hoje())} · página ${i + 1} de ${pags.length}</span></div></section>`).join('') };
 }
@@ -1908,7 +1920,7 @@ async function pdfRel(html, nome) {
     await Promise.all([...w.querySelectorAll('img')].map(i => i.complete ? 1 : new Promise(z => { i.onload = i.onerror = z; }))); if (document.fonts) await document.fonts.ready;
     const v = document.createElement('div'); v.textContent = '.'; const pdf = await html2pdf().set({ margin: 0, html2canvas: { scale: 1 }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(v).toPdf().get('pdf'), ps = [...w.querySelectorAll('.rp')], css = w.querySelector('style').outerHTML;
     for (let i = 0; i < ps.length; i++) {
-      busy(true, `Gerando PDF… página ${i + 1} de ${ps.length}`); const b = document.createElement('div'); b.innerHTML = css + ps[i].outerHTML;
+      $('#busyT').textContent = `Gerando PDF… página ${i + 1} de ${ps.length}`; const b = document.createElement('div'); b.innerHTML = css + ps[i].outerHTML;
       const cv = await html2pdf().set({ margin: 0, html2canvas: { scale: 2, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0 }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(b).toCanvas().get('canvas');
       pdf.addPage('a4', 'portrait'); pdf.addImage(cv.toDataURL('image/jpeg', .93), 'JPEG', 0, 0, 210, 210 * cv.height / cv.width);
     }

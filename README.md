@@ -139,11 +139,14 @@ O mural mostra prazos do processo eleitoral, reuniões sem ata e mandatos termin
 
 - Em **Usuários e perfis**, escolha o perfil *Cliente* e a(s) empresa(s) que a pessoa acessa.
 - O cliente só recebe do servidor os dados da empresa dele e do módulo `indicador`; a regra está no `Codigo.gs` (`sincronizar`, `salvarRegistro_`, `midias`).
-- Um registro por empresa e mês (`ind-<empresa>-<AAAA-MM>`): acidentes com e sem afastamento, dias perdidos, incidentes, desvios (setor, categoria, EPI, quantidade), conformes e não conformes, horas de treinamento, custo dos EPIs e horas trabalhadas.
+- Um registro por empresa e mês (`ind-<empresa>-<AAAA-MM>`): acidentes com e sem afastamento, dias perdidos, incidentes, desvios (setor, categoria, EPI, quantidade), conformes e não conformes, horas de treinamento, custo dos EPIs (opcional) e horas trabalhadas.
 
 ## Relatório mensal de indicadores
 
-Em **Empresa › Indicadores › Relatório mensal**, só para a equipe da Romseg. Mesma diagramação do relatório mensal do Portal SMS: pirâmide, taxas de frequência, gravidade e trajeto, desvios, inspeções, capacitação, capacitação por tema (turmas do portal) e investimento em EPI.
+Em **Empresa › Indicadores › Relatório mensal**, só para a equipe da Romseg. Mesma diagramação do relatório mensal do Portal SMS: pirâmide, taxas de frequência, gravidade e trajeto, desvios, inspeções, capacitação com a lista de treinamentos do mês e investimento em EPI.
+
+- Lista de treinamentos do mês: os do portal (turmas com presença confirmada e os anteriores ao portal) somados aos que a empresa informa no lançamento mensal (`treinos`).
+- A página de EPI só sai se a empresa informou o custo em pelo menos um mês do ano.
 
 - Taxas acumuladas: ocorrências (ou dias perdidos) × 1.000.000 ÷ horas trabalhadas. Meses sem horas ficam fora da conta. Acidente de trajeto tem campo próprio e não entra nas taxas.
 - Limites em **Administração › Limites dos indicadores** (`ind_limites`). Os valores iniciais vieram do Portal SMS.
