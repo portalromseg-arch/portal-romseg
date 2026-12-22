@@ -446,11 +446,9 @@ table.ctl .tag{white-space:normal}table.ctl td.tot{border-left:1px solid var(--b
 @media (max-width:900px){.topoNome,header.top .tit{display:none}header.top .marca{flex:1}header.top button{padding:8px 12px;font-size:13px}}
 .abas{overflow-x:auto;overflow-y:hidden}.abas button{flex:none}.nab{display:inline-block;background:#fbe6e4;color:#96201a;border-radius:6px;padding:0 7px;font-size:12px;font-weight:600}
 /* pendências do cliente */
-.pend{background:#fdf6e9;border:1px solid #f1dfbd;border-radius:12px;padding:16px 20px 6px;margin-bottom:20px}.pend.dest{background:#fdf1f0;border-color:#efc9c5}
-.ptop{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:6px;color:#7d4a00}.pend.dest .ptop{color:#96201a}.ptop h2{margin:0;flex:1;min-width:180px;font-family:var(--tit);font-weight:500;font-size:18px}
 .pl{display:flex;align-items:center;gap:12px;border-top:1px solid rgba(22,36,30,.09);padding:4px 0}.pb{flex:1;min-width:0;border:0;background:none;text-align:left;white-space:normal;padding:9px 0;color:var(--ink)}.pb:hover{background:none}.pb:hover b{text-decoration:underline}
 .pb b{display:block}.pb span{display:block;font-size:13px;color:#4f5d57}
-.pvazio{display:flex;align-items:center;gap:12px;margin-bottom:18px}.pvazio .hint{flex:1}
+.plista{padding:0 20px 6px}.plista>.cbtns{margin-bottom:12px}
 @media (max-width:720px){.pl{flex-wrap:wrap}.pb{flex-basis:100%;padding-bottom:2px}.pl .tag{margin-bottom:8px}.pl [data-pc]{margin:0 0 8px auto}}
 .duo{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 @media (max-width:720px){table.list th,table.list td{padding:12px 9px}table.list td:first-child{min-width:118px}table.list .tag{white-space:normal}}
