@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.13';
+const VERSAO_APP = '0.20.14';
 const VERSAO_SERVIDOR = 18;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -603,7 +603,7 @@ function home() {
     { k: 'atr', t: 'Ações atrasadas', d: 'Ações abertas com o prazo já vencido.', n: atr, lin: atX.map(linAc), vazio: 'Nenhuma ação atrasada.' },
     { k: 'rio', t: 'RIOs em aberto', d: 'Investigações sem plano de ação ou com alguma ação ainda não concluída.', n: riosAb, lin: rios.filter(r => rioSt(r.dados) === 'ab').map(r => `<tr class="cl" data-rio="${esc(r.id)}"><td><b>RIO ${numStr(r.dados)}</b> · ${esc(r.dados.tipoOcorr)}<br><span class="hint">${esc([fmtD(r.dados.data), r.dados.nome, r.dados.local].filter(Boolean).join(' · '))}</span></td><td><span class="tag s-ab">Em aberto</span></td></tr>`), vazio: 'Nenhum RIO em aberto.' },
     { k: 'val', t: 'Validades em alerta', d: `Documentos da empresa vencidos ou que vencem em até ${DIAS_AVISO} dias.`, n: vv.length + va.length, lin: vv.concat(va).map(x => `<tr class="cl" data-vd="${esc(x.doc.nome)}"><td><b>${esc(x.doc.nome)}</b><br><span class="hint">Vencimento: ${fmtD(x.d.vencimento)}</span></td><td>${tagVal(x)}</td></tr>`), vazio: `Nenhum documento vencido ou a vencer em ${DIAS_AVISO} dias.` },
-    ...(perm().sol ? [{ k: 'sol', t: 'Solicitações', d: 'Pedidos de visitas ou serviços que aguardam resposta do administrador.', tit: 'Solicitações desta empresa', n: solP.length, lin: solP.concat(solEmp.filter(r => !solP.includes(r))).map(r => `<tr class="cl" data-sol="${esc(r.id)}"><td><b>${esc(txtSol(r))}</b><br><span class="hint">Pedido por ${esc(nomeUsr(r.criadoPorId))} para ${fmtD(r.dados.data)} às ${esc(r.dados.hora)}</span></td><td>${tagSol(r)}</td></tr>`), vazio: 'Nenhuma solicitação aguardando nem respondida nos últimos 30 dias.' }] : [])], qAb = quadros.find(q => q.k === HQ);
+    ...(perm().sol ? [{ k: 'sol', t: 'Solicitações', d: 'Pedidos de visitas ou serviços.', tit: 'Solicitações desta empresa', n: solP.length, lin: solP.concat(solEmp.filter(r => !solP.includes(r))).map(r => `<tr class="cl" data-sol="${esc(r.id)}"><td><b>${esc(txtSol(r))}</b><br><span class="hint">Pedido por ${esc(nomeUsr(r.criadoPorId))} para ${fmtD(r.dados.data)} às ${esc(r.dados.hora)}</span></td><td>${tagSol(r)}</td></tr>`), vazio: 'Nenhuma solicitação aguardando nem respondida nos últimos 30 dias.' }] : [])], qAb = quadros.find(q => q.k === HQ);
   $('#view').innerHTML = `
    <div class="cab"><div><small>Empresa em atendimento</small><h1>${esc(nomeEmp(e))}</h1></div><div class="cbtns">${perm().sol ? '<button id="bSol">Solicitar visita ou serviço</button>' : ''}${isAdm() ? '<button id="bEdE">Editar cadastro</button>' : ''}<button id="bTroca">Trocar empresa</button></div></div>
    <p class="hint" style="margin:-18px 0 22px">${esc(e.razao || '')}${e.cnpj ? ' · CNPJ ' + esc(e.cnpj) : ''}${e.cnae ? ' · CNAE ' + esc(e.cnae) : ''}${e.grau ? ' · Grau de risco ' + esc(e.grau) : ''}${tipoCli(e) ? ' · ' + esc(tipoCli(e)) + (e.periodicidade && tipoCli(e) !== 'Serviço pontual' ? ' (' + esc(e.periodicidade.toLowerCase()) + ')' : '') : ''}</p>
