@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 17;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 18;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 30;              // sem usar por 30 dias, precisa entrar de novo; cada uso renova
 const TENTATIVAS = 5, MIN_BLOQUEIO = 15;   // senha errada: 5 tentativas e o usuário fica 15 minutos bloqueado
@@ -56,7 +56,7 @@ const PERM = {
   'Secretária': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: 'ver', interno: true, sol: true, tar: 'psico', trei: true },
   'Cliente': { lancar: false, editar: false, excluir: false, admin: false, agenda: false, cliente: true }
 };
-const MODULOS = ['rio', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao', 'indicador', 'interno', 'pendencia', 'solicitacao', 'tarefa', 'pgrcampo', 'pgrcliente'];
+const MODULOS = ['rio', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao', 'indicador', 'interno', 'pendencia', 'solicitacao', 'tarefa', 'pgrcampo', 'pgrcliente', 'servico'];
 /* módulos que só vão para quem tem a permissão indicada */
 const RESTRITOS = { treinamento: 'trei', interno: 'interno', pendencia: 'pend', solicitacao: 'sol', tarefa: 'tar', pgrcampo: 'tar', pgrcliente: 'tar' };
 /* quem pode receber/alterar cada registro restrito; a secretária só alcança pendência ligada a tarefa */
@@ -108,7 +108,7 @@ function limparLancamentosDeTeste() {
   lock_(() => {
     const p = PropertiesService.getScriptProperties(), quando = agora_();
     const regs = rows_('Registros'), mids = rows_('Midias');
-    const fica = regs.filter(r => r.modulo === 'agenda' || r.modulo === 'interno' || (r.modulo === 'treinamento' && r.empresa === '*')), ficaM = mids.filter(m => /^(assinatura|contrato)/.test(m.registro));
+    const fica = regs.filter(r => r.modulo === 'agenda' || r.modulo === 'servico' || r.modulo === 'interno' || (r.modulo === 'treinamento' && r.empresa === '*')), ficaM = mids.filter(m => /^(assinatura|contrato)/.test(m.registro));
     // 1. cópia de segurança: se falhar aqui, nada é apagado
     const pasta = pastaRaiz_().createFolder('Backup antes da limpeza ' + quando.slice(0, 16).replace('T', ' ').replace(':', 'h'));
     const copia = db_().copy('Portal ROMSEG – Banco de dados (backup ' + quando.slice(0, 10) + ')');
@@ -540,11 +540,12 @@ function salvarRegistro_(u, o, todos) {
   if (!/^[\w-]{8,80}$/.test(String(o.id || ''))) throw Error('Identificador inválido.');
   if (MODULOS.indexOf(o.modulo) < 0) throw Error('Módulo inválido.');
   if (!o.empresa) throw Error('Registro sem empresa.');
-  if (o.empresa === '*' && ['agenda', 'interno', 'treinamento'].indexOf(o.modulo) < 0) throw Error('Registro sem empresa.');
+  if (o.empresa === '*' && ['agenda', 'servico', 'interno', 'treinamento'].indexOf(o.modulo) < 0) throw Error('Registro sem empresa.');
   const ex = todos.find(x => x.id === o.id);
   if (ex && (ex.modulo !== o.modulo || (o.modulo !== 'agenda' && ex.empresa !== String(o.empresa)))) throw Error('Identificador já usado em outro registro.');
   if (ex && !podeVer_(u, ex.modulo, ex.json)) throw Error('Sem permissão.');
   if (o.modulo === 'agenda') return salvarAgenda_(u, o, ex, todos);
+  if (o.modulo === 'servico') return salvarServico_(u, o, ex, todos);
   if (o.modulo === 'indicador') return salvarIndicador_(u, o, ex, todos);
   if (o.modulo === 'interno') return salvarInterno_(u, o, ex, todos);
   if (o.modulo === 'pendencia') return salvarPendencia_(u, o, ex, todos);
@@ -828,7 +829,7 @@ function salvarSolicitacao_(u, o, ex, todos) {
   const d = o.dados || {}; let ant = {};
   if (ex) { try { ant = JSON.parse(ex.json || '{}'); } catch (e) { } }
   if (ex && !adm && (ex.criadoPorId !== u.id || ant.status !== 'Pendente')) throw Error('Esta solicitação não pode mais ser alterada por você.');
-  if (['Visita', 'Treinamento', 'Levantamento de PGR', 'Medições'].indexOf(d.tipo) < 0) throw Error('Tipo de solicitação inválido.');
+  if (['Visita', 'Treinamento', 'Levantamento de PGR', 'Medições', 'Outro serviço'].indexOf(d.tipo) < 0) throw Error('Tipo de solicitação inválido.');
   if (!dia(d.data) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(d.hora || '')) throw Error('Informe a data e o horário sugeridos.');
   if ((adm ? ['Pendente', 'Cancelada', 'Alocada', 'Recusada'] : ['Pendente', 'Cancelada']).indexOf(d.status) < 0) throw Error('Só o administrador aloca ou recusa.');
   if (d.status !== (ant.status || 'Pendente')) { d.decididoPor = u.nome; d.decididoEm = agora_(); }
@@ -1075,6 +1076,26 @@ function salvarAtendimentos(token, lista) {
   });
 }
 
+/* Serviços gerais: só o administrador monta. Quem está escalado apenas confirma se o serviço foi realizado. */
+function salvarServico_(u, o, ex, todos) {
+  let d = o.dados || {}, ant = {}; const dia = x => /^\d{4}-\d{2}-\d{2}$/.test(x || '');
+  if (ex) { try { ant = JSON.parse(ex.json || '{}'); } catch (e) { } }
+  if (PERM[u.perfil].agenda !== true) {
+    const meu = ex && (ant.equipe || []).some(p => { if (p.u) return p.u === u.id; if (!p.i) return false; const i = todos.find(x => x.id === p.i && x.modulo === 'treinamento'); try { return !!i && JSON.parse(i.json || '{}').usuario === u.id; } catch (e) { return false; } });
+    if (!meu || ant.status === 'Cancelado' || ['Realizado', 'Não realizado'].indexOf(d.status) < 0) throw Error('Sem permissão para alterar o cronograma de serviços.');
+    d = Object.assign({}, ant, { status: d.status, motivo: String(d.motivo || '').slice(0, 300), confirmadoPor: u.nome, confirmadoEm: agora_().slice(0, 10) });
+  }
+  if (ex && (o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
+  if (!d.empresa || !String(d.servico || '').trim()) throw Error('Informe a empresa e o serviço.');
+  if (!dia(d.data) || (d.dataFim && (!dia(d.dataFim) || d.dataFim < d.data))) throw Error('Data do serviço inválida.');
+  if (!Array.isArray(d.equipe) || !d.equipe.length || d.equipe.some(p => !p || !(p.u || p.i || String(p.n || '').trim()))) throw Error('Inclua pelo menos uma pessoa no serviço.');
+  if (['Previsto', 'Realizado', 'Não realizado', 'Cancelado'].indexOf(d.status) < 0) throw Error('Situação inválida.');
+  const json = JSON.stringify(d); if (json.length > 20000) throw Error('Serviço com texto grande demais.');
+  const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, criadoPorId: u.id, excluido: '' };
+  r.empresa = '*'; r.modulo = 'servico'; r.data = d.data; r.json = json; r.atualizado = agora_(); r.atualizadoPor = u.login;
+  if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
+  return { obj: regPub_(r) };
+}
 function excluirRegistro_(u, id, todos) {
   if (ehCliente_(u)) throw Error('Sem permissão para excluir.');
   const ex = todos.find(x => x.id === id);

@@ -29,6 +29,7 @@ main{flex:1 0 auto;width:100%;max-width:1240px;margin:0 auto;padding:36px 40px 4
 .i-user{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4 20c0-4 3.500-6 8-6s8 2 8 6'/%3E%3C/svg%3E")}
 .i-empresa{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 20V5h9v15M14 10h5v10M3 20h18M8 9h3M8 13h3'/%3E%3C/svg%3E")}
 .i-cal{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6h16v14H4zM4 10h16M8 3v4M16 3v4'/%3E%3C/svg%3E")}
+.i-serv{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M8 14h3M8 17h6'/%3E%3C/svg%3E")}
 .i-graf{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 20V11M12 20V4M19 20v-6'/%3E%3C/svg%3E")}
 .i-ajuste{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h10M18 7h2M4 17h2M10 17h10M16 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4M8 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4'/%3E%3C/svg%3E")}
 .i-aviso{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 10v4h3l8 4V6L7 10zM18 9.500c1.200 1.500 1.200 3.500 0 5'/%3E%3C/svg%3E")}
@@ -270,6 +271,13 @@ table.crono tr.av td{height:auto;background:#fbfcfb}table.crono tr.av td:first-c
 .vis.folga{background:#f1f4f3}.vis.folga b{color:var(--mut);font-weight:400}
 tr.av .vis{background:#fdf1dc}tr.av .vis b{color:#7d4a00}
 .tdt{display:block;font-size:12px;color:var(--mut);margin:2px 0 3px}
+/* calendário mensal de serviços gerais */
+table.mes{border-collapse:separate;border-spacing:0;width:100%;min-width:900px;table-layout:fixed;background:#fff;border:1px solid var(--bd);border-radius:12px;overflow:clip}
+table.mes th{color:var(--mut);font-weight:400;font-size:13px;padding:10px 6px;border-bottom:1px solid var(--bd)}table.mes td{height:104px;vertical-align:top;padding:6px;border-right:1px solid #edf1ef;border-bottom:1px solid #edf1ef}
+table.mes tr>*:last-child{border-right:0}table.mes tbody tr:last-child td{border-bottom:0}table.mes td.fora{background:#f8faf9}table.mes td[data-dd]{cursor:pointer}table.mes td.hj{background:var(--soft)}
+.nd{font-style:normal;font-size:12.5px;color:var(--mut);display:block;margin:0 0 4px 2px}.hj .nd{color:var(--gd);font-weight:600}
+.sv{border-radius:8px;padding:7px 9px;margin-bottom:5px;line-height:1.35;cursor:pointer;overflow-wrap:anywhere;-webkit-print-color-adjust:exact;print-color-adjust:exact}.sv b{display:block;font-size:12.5px;color:var(--ink)}.sv span{display:block;font-size:12px;color:var(--ink)}.sv small{display:block;font-size:12px;color:#4b5a54}.sv em:not(.i){font-style:normal;font-size:12px;font-weight:600}.sv.canc b,.sv.canc span{text-decoration:line-through}
+@media print{table.mes{min-width:0;font-family:Arial,sans-serif}table.mes td{height:70px}.sv{break-inside:avoid;padding:4px 6px}}
 @media print{table.crono{min-width:0;font-family:Arial,sans-serif}}
 /* ---------- controle de visitas ---------- */
 table.ctl th.mc,table.ctl td.mc{text-align:center;min-width:46px;font-size:12px;padding:6px 4px}

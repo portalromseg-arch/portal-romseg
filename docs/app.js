@@ -3,8 +3,8 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.19.0';
-const VERSAO_SERVIDOR = 17;   // versão do Codigo.gs que este app espera
+const VERSAO_APP = '0.20.0';
+const VERSAO_SERVIDOR = 18;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -268,8 +268,8 @@ function status() {
    Ficam o cronograma, as empresas, os usuários e a assinatura; depois baixa tudo de novo. */
 async function limpaAparelho(marca) {
   const ag = {};
-  for (const x of await DB.all('registros')) if (x.modulo === 'agenda' || x.modulo === 'interno') ag[x.id] = 1; else await DB.del('registros', x.id);
-  for (const f of await DB.all('fila')) if (!(f.tipo === 'empresa' || (f.tipo === 'registro' && (f.obj.modulo === 'agenda' || f.obj.modulo === 'interno')) || (f.tipo === 'excluir' && ag[f.id]))) await DB.del('fila', f.opId);
+  for (const x of await DB.all('registros')) if (x.modulo === 'agenda' || x.modulo === 'servico' || x.modulo === 'interno') ag[x.id] = 1; else await DB.del('registros', x.id);
+  for (const f of await DB.all('fila')) if (!(f.tipo === 'empresa' || (f.tipo === 'registro' && (f.obj.modulo === 'agenda' || f.obj.modulo === 'servico' || f.obj.modulo === 'interno')) || (f.tipo === 'excluir' && ag[f.id]))) await DB.del('fila', f.opId);
   for (const m of await DB.all('midias')) if (m.chave !== (S.user || {}).assinatura) await DB.del('midias', m.chave);
   await kv.set('conflitos', []); await kv.set('desde', ''); await kv.set('limpeza', marca);
 }
@@ -285,14 +285,14 @@ let AREA = 'mural';
 function menu(qual) {
   if (qual) AREA = qual;
   document.body.classList.remove('entrada');
-  const itens = ehCliente() ? [['graf', 'Dados mensais', 1, ''], ['mais', 'Mais', 1, '']] : [['mural', 'Mural', 1, ''], ['cal', 'Cronograma<span class="so-lat"> de visita técnica</span>', !ehTec(), ''], ['aviso', 'Solicitações', perm().sol && !ehTec(), 'so-d sub'],
-    ['graf', 'Controle de visitas', veGestao(), 'so-d sub'], ['empresa', 'Empresas', 1, 'dest'], ['check', 'Tarefas', perm().tar, ehTec() ? '' : 'so-d'], ['cap', 'Treinamentos', perm().trei && !ehTec(), 'so-d'], ['escudo', 'Controle interno', perm().interno, 'so-d'], ['ajuste', 'Administração', isAdm(), 'so-d'], ['mais', 'Mais', 1, 'so-m']].filter(x => x[2]);
-  const mob = ehCliente() ? AREA : AREA === 'graf' || AREA === 'aviso' ? 'cal' : AREA === 'ajuste' || AREA === 'escudo' || (AREA === 'check' && !ehTec()) || AREA === 'cap' ? 'mais' : AREA, pend = isAdm() ? pendUsr() : 0, nSol = isAdm() ? solAbertas().length : 0;
+  const itens = ehCliente() ? [['graf', 'Dados mensais', 1, ''], ['mais', 'Mais', 1, '']] : [['mural', 'Mural', 1, ''], ['cal', 'Cronograma<span class="so-lat"> de visita técnica</span>', !ehTec(), ''],
+    ['graf', 'Controle de visitas', veGestao(), 'so-d sub'], ['serv', 'Cronograma de serviços gerais', !ehTec(), 'so-d'], ['aviso', 'Solicitações', perm().sol && !ehTec(), 'so-d sub'], ['empresa', 'Empresas', 1, 'dest'], ['check', 'Tarefas', perm().tar, ehTec() ? '' : 'so-d'], ['cap', 'Treinamentos', perm().trei && !ehTec(), 'so-d'], ['escudo', 'Controle interno', perm().interno, 'so-d'], ['ajuste', 'Administração', isAdm(), 'so-d'], ['mais', 'Mais', 1, 'so-m']].filter(x => x[2]);
+  const mob = ehCliente() ? AREA : AREA === 'graf' || AREA === 'aviso' || AREA === 'serv' ? 'cal' : AREA === 'ajuste' || AREA === 'escudo' || (AREA === 'check' && !ehTec()) || AREA === 'cap' ? 'mais' : AREA, pend = isAdm() ? pendUsr() : 0, nSol = isAdm() ? solAbertas().length : 0;
   $('#menuI').classList.toggle('dois', itens.length === 2); $('#menuI').style.setProperty('--n', itens.filter(x => !/so-d/.test(x[3])).length);
   $('#menuI').innerHTML = itens.map(([k, l, , c]) => `<button class="${c} ${k === AREA || (k === 'mais' && k === mob) ? 'on' : k === mob ? 'on-m' : ''}" ${k === AREA ? 'aria-current="page"' : ''} data-ir="${k}"><em class="i i-${k}"></em><span>${l}</span>${pend && (k === 'ajuste' || k === 'mais') ? `<span class="n">${pend}</span>` : ''}${nSol && k === 'aviso' ? `<span class="n">${nSol}</span>` : ''}</button>`).join('');
   $('#topoNome').textContent = (S.user || {}).nome || '';
   $('#bQuem').innerHTML = `<b>${esc((S.user || {}).nome)}</b><span>${esc((S.user || {}).perfil)}</span>`;
-  const ir = { mural: () => { MW = ''; mural(); }, empresa: telaEmpresas, cal: () => { CW = segunda(hoje()); cronograma(); }, graf: ehCliente() ? indLista : controleVisitas, ajuste: administracao, escudo: interno, aviso: solLista, check: () => tarLista(''), cap: () => trTela(''), mais: telaMais };
+  const ir = { mural: () => { MW = ''; mural(); }, empresa: telaEmpresas, cal: () => { CW = segunda(hoje()); cronograma(); }, serv: () => { SM = ''; servicosMes(); }, graf: ehCliente() ? indLista : controleVisitas, ajuste: administracao, escudo: interno, aviso: solLista, check: () => tarLista(''), cap: () => trTela(''), mais: telaMais };
   $$('[data-ir]').forEach(b => b.onclick = () => sairTela(ir[b.dataset.ir]));
 }
 function semMenu() { document.body.classList.add('entrada'); }
@@ -452,6 +452,8 @@ let TE = { q: '', tipo: '', per: '', serv: '', n: 100 }, TEA = {}, TES = new Set
 function servicosEmp() {
   const m = {}, p = (id, s) => { if (id && id !== '*' && s) (m[id] = m[id] || new Set()).add(s); };
   agenda().forEach(r => { const d = r.dados; (d.status === 'Realizada' ? d.empresas || [] : d.status === 'Realizada em outra empresa' ? [d.empresaRealizada] : []).forEach(id => (d.realizadas || []).forEach(a => p(id, a))); });
+  const DE = { 'PGR': 'Levantamento/atualização de PGR', 'CIPA': 'Processo da CIPA' };
+  servicos().forEach(r => { const d = r.dados; if (stServ(d) === 'Realizado') p(d.empresa, d.servico === 'Outros' ? d.detalhe : DE[d.servico] || d.servico); });
   const N = { inspecao: 'Inspeção', auditoria: 'Auditoria', cipa: 'Processo da CIPA', rio: 'Investigação de acidente' };
   S.registros.forEach(r => { if (r.excluido) return; const d = r.dados;
     if (N[r.modulo]) p(r.empresa, N[r.modulo]); else if (r.modulo === 'tarefa' && d.status === 'Concluída') p(r.empresa, 'Levantamento/atualização de PGR');
@@ -621,7 +623,7 @@ function home() {
 function topo(t) { return `<div class="ttl"><button id="bVolta"><em class="i i-volta"></em> Voltar</button><h2>${esc(t)}</h2></div>`; }
 async function sairTela(fn) { if (SUJO && !(await confirma('Há alterações não salvas. Sair mesmo assim?', 'Sair'))) return; SUJO = false; fn(); }
 function ligaVolta(fn) { const b = $('#bVolta'); if (b) b.onclick = () => sairTela(fn || home); }
-function tituloReg(r) { if (!r) return ''; const d = r.dados || {}; return r.modulo === 'agenda' ? 'Cronograma – ' + fmtD(d.data) + ' – ' + ondeVisita(d) : r.modulo === 'treinamento' ? 'Treinamento – ' + (d.curso || d.nome || 'acompanhamento') : r.modulo === 'tarefa' ? 'Tarefa – ' + ((MODELOS_TAR[d.tipo] || {}).nome || '') : r.modulo === 'pgrcampo' ? 'PGR – campo: ' + (d.setor || '') + ' / ' + (d.funcao || '') : r.modulo === 'pgrcliente' ? 'PGR – formulário do cliente' : r.modulo === 'solicitacao' ? 'Solicitação – ' + d.tipo + ' em ' + fmtD(d.data) : r.modulo === 'pendencia' ? 'Pendência – ' + String(d.texto || '').slice(0, 60) : r.modulo === 'interno' ? 'Controle interno – ' + (d.nome || '') : r.modulo === 'indicador' ? 'Dados mensais – ' + mesExt(d.mes) : r.modulo === 'auditoria' ? 'Auditoria – ' + fmtD(d.data) : r.modulo === 'validade' ? 'Validade – ' + (d.doc || '') : r.modulo === 'cipa' ? (d.tipo === 'reuniao' ? 'CIPA – reunião ' + fmtD(d.data) : d.tipo === 'urna' ? 'CIPA – ' + (d.nome || 'urna') : 'CIPA – Gestão ' + (d.gestao || '')) : r.modulo === 'inspecao' ? 'Inspeção – ' + fmtD(d.data) + ' – ' + ((CHECKLISTS[d.modelo] || {}).nome || '') : r.modulo === 'rio' ? 'RIO ' + numStr(d) + ' – ' + (d.tipoOcorr || '') + (d.local ? ' – ' + d.local : '') : d.acao || d.titulo || d.descricao || r.modulo; }
+function tituloReg(r) { if (!r) return ''; const d = r.dados || {}; return r.modulo === 'servico' ? 'Serviço – ' + fmtD(d.data) + ' – ' + nomeEmp(empresa(d.empresa)) : r.modulo === 'agenda' ? 'Cronograma – ' + fmtD(d.data) + ' – ' + ondeVisita(d) : r.modulo === 'treinamento' ? 'Treinamento – ' + (d.curso || d.nome || 'acompanhamento') : r.modulo === 'tarefa' ? 'Tarefa – ' + ((MODELOS_TAR[d.tipo] || {}).nome || '') : r.modulo === 'pgrcampo' ? 'PGR – campo: ' + (d.setor || '') + ' / ' + (d.funcao || '') : r.modulo === 'pgrcliente' ? 'PGR – formulário do cliente' : r.modulo === 'solicitacao' ? 'Solicitação – ' + d.tipo + ' em ' + fmtD(d.data) : r.modulo === 'pendencia' ? 'Pendência – ' + String(d.texto || '').slice(0, 60) : r.modulo === 'interno' ? 'Controle interno – ' + (d.nome || '') : r.modulo === 'indicador' ? 'Dados mensais – ' + mesExt(d.mes) : r.modulo === 'auditoria' ? 'Auditoria – ' + fmtD(d.data) : r.modulo === 'validade' ? 'Validade – ' + (d.doc || '') : r.modulo === 'cipa' ? (d.tipo === 'reuniao' ? 'CIPA – reunião ' + fmtD(d.data) : d.tipo === 'urna' ? 'CIPA – ' + (d.nome || 'urna') : 'CIPA – Gestão ' + (d.gestao || '')) : r.modulo === 'inspecao' ? 'Inspeção – ' + fmtD(d.data) + ' – ' + ((CHECKLISTS[d.modelo] || {}).nome || '') : r.modulo === 'rio' ? 'RIO ' + numStr(d) + ' – ' + (d.tipoOcorr || '') + (d.local ? ' – ' + d.local : '') : d.acao || d.titulo || d.descricao || r.modulo; }
 
 /* ===================== PLANO DE AÇÃO INTEGRADO ===================== */
 const ST_PLANO = ['Aberta', 'Em andamento', 'Concluída'];
@@ -3665,21 +3667,22 @@ async function pdfCampo(t, l) {
 /* ===================== SOLICITAÇÕES PARA O CRONOGRAMA =====================
    Técnica, secretária ou administrador pede visita, treinamento, PGR ou medição com data e horário sugeridos.
    O administrador aloca (vira visita no cronograma) ou recusa com o motivo. */
-const TIPOS_SOL = { 'Visita': '', 'Treinamento': 'Treinamento', 'Levantamento de PGR': 'Levantamento/atualização de PGR', 'Medições': 'Medições' };   // tipo → atividade do cronograma
+const TIPOS_SOL = { 'Visita': '', 'Treinamento': 'Treinamento', 'Levantamento de PGR': 'Levantamento/atualização de PGR', 'Medições': 'Medições', 'Outro serviço': '' };   // tipo → atividade do cronograma
 const MEDICOES = ['Calor', 'Ruído', 'Iluminância (lux)', 'Vibração', 'Agentes químicos', 'Outra'];
-const visitaSol = r => r.dados.visita && S.registros.find(x => x.id === r.dados.visita && !x.excluido);
-const stSol = r => r.dados.status === 'Alocada' && !visitaSol(r) ? 'Pendente' : r.dados.status;   // a visita foi excluída do cronograma: volta para a fila
+const alocSol = r => [r.dados.visita, r.dados.servico].filter(Boolean).map(id => S.registros.find(x => x.id === id && !x.excluido)).filter(Boolean);   // visita técnica e/ou serviços gerais
+const visitaSol = r => alocSol(r)[0];
+const stSol = r => r.dados.status === 'Alocada' && !visitaSol(r) ? 'Pendente' : r.dados.status;   // foi excluída dos cronogramas: volta para a fila
 const solTodas = () => S.registros.filter(r => r.modulo === 'solicitacao' && !r.excluido && empresa(r.empresa)).sort((a, b) => a.dados.data.localeCompare(b.dados.data) || a.dados.hora.localeCompare(b.dados.hora));
 const solAbertas = () => perm().sol ? solTodas().filter(r => stSol(r) === 'Pendente') : [];
 const txtSol = r => r.dados.tipo + (r.dados.detalhe ? ' · ' + r.dados.detalhe : '');
-const quando = v => `${fmtD(v.dados.data)}${v.dados.hora ? ' às ' + v.dados.hora : ', ' + v.dados.turno.toLowerCase()}`;
+const quando = v => `${fmtD(v.dados.data)}${v.dados.hora ? ' às ' + v.dados.hora : v.dados.turno ? ', ' + v.dados.turno.toLowerCase() : ''}`;
 const tagSol = r => { const s = stSol(r), v = visitaSol(r); return s === 'Alocada' ? `<span class="tag s-ok">Alocada: ${esc(quando(v))}</span>` : `<span class="tag ${{ Pendente: 's-ab', Recusada: 's-nc' }[s] || 's-na'}">${s === 'Pendente' ? 'Aguardando' : esc(s)}</span>`; };
 let SOLF = 'abertas';
 function solLista() {
   if (!perm().sol || ehTec()) return mural();
   VIEW = solLista; SUJO = false; menu('aviso'); $('#empTopo').textContent = 'Solicitações';
   const l = SOLF === 'abertas' ? solAbertas() : (SOLF === 'minhas' ? solTodas().filter(r => r.criadoPorId === S.user.id) : solTodas()).reverse();
-  $('#view').innerHTML = topo('Cronograma de visita técnica') + abasCrono('sol') + `
+  $('#view').innerHTML = topo('Solicitações') + abasCrono('sol') + `
    <div class="toolbar"><select id="sF" aria-label="Filtro" style="flex:0 1 240px">${[['abertas', 'Aguardando alocação'], ['minhas', 'Feitas por mim'], ['todas', 'Todas']].map(([v, t]) => `<option value="${v}" ${SOLF === v ? 'selected' : ''}>${t}</option>`).join('')}</select><div class="sp"></div><button class="pri" id="sN">+ Nova solicitação</button></div>
    ${l.length ? `<div style="overflow:auto"><table class="list"><thead><tr><th>Empresa</th><th class="hide-m">Observação</th><th>Sugestão</th><th class="hide-m">Pedido por</th><th>Situação</th></tr></thead><tbody>${l.map(r => { const p = stSol(r) === 'Pendente';
      return `<tr class="cl" data-id="${esc(r.id)}"><td><b>${esc(nomeEmp(empresa(r.empresa)))}</b><br><span class="hint">${esc(txtSol(r))}</span>${r._pendente ? ' <em class="i i-relogio" title="Ainda não enviada"></em>' : ''}</td><td class="hide-m">${esc(r.dados.obs) || '—'}</td><td style="white-space:nowrap" class="${p && r.dados.data < hoje() ? 'late' : ''}">${fmtD(r.dados.data)}<br>${esc(r.dados.hora)}</td><td class="hide-m">${esc(nomeUsr(r.criadoPorId))}</td>
@@ -3691,18 +3694,29 @@ function solLista() {
   $$('tr[data-id]').forEach(t => t.onclick = () => solDet(acha(t.dataset.id)));
   window.scrollTo(0, 0);
 }
+/* o administrador escolhe o cronograma na hora de alocar: visita técnica, serviços gerais ou os dois */
 function solAloca(r) {
+  const serv = r.dados.tipo !== 'Visita';
+  dialogo(`<h3 style="margin-top:0">Alocar em qual cronograma?</h3><p style="margin:0 0 12px"><b>${esc(nomeEmp(empresa(r.empresa)))}</b><br>${esc(txtSol(r))}</p><div class="opts" style="flex-direction:column;align-items:stretch">${[['v', 'Visita técnica'], ['s', 'Serviços gerais'], ['d', 'Nos dois']].map(([v, t]) => `<label><input type="radio" name="oC" value="${v}" ${v === (serv ? 's' : 'v') ? 'checked' : ''}>${t}</label>`).join('')}</div><div class="dlgbar"><button id="oF">Cancelar</button><button class="pri" id="oS">Continuar</button></div>`, fim => {
+    $('#oF').onclick = () => fim(); $('#oS').onclick = () => { const c = $('input[name=oC]:checked').value; fim(); if (c === 's') solServ(r); else solVisita(r, c === 'd' ? () => solServ(S.registros.find(x => x.id === r.id)) : null); };
+  });
+}
+function solServ(r) {
+  const d = r.dados, s = SERV_DE_SOL[d.tipo] || (d.tipo === 'Outro serviço' ? 'Outros' : ''), u = S.usuarios.find(x => x.id === r.criadoPorId && x.perfil === 'Técnico');
+  servForm(null, { empresa: r.empresa, servico: s, detalhe: d.detalhe, data: d.data, hora: d.hora, equipe: u ? [{ u: u.id, n: u.nome }] : [], obs: d.obs }, r);
+}
+function solVisita(r, depois) {
   const d = r.dados, at = TIPOS_SOL[d.tipo];
-  agendaForm(null, { data: d.data, hora: d.hora, turno: d.diaTodo ? 'Dia todo' : d.hora < '12:00' ? 'Manhã' : 'Tarde', tecnico: tecnicos().some(u => u.id === r.criadoPorId) ? r.criadoPorId : '', empresas: [r.empresa], atividades: at ? [at] : [], obs: [d.detalhe, d.obs].filter(Boolean).join(' – ') }, r);
+  agendaForm(null, { data: d.data, hora: d.hora, turno: d.diaTodo ? 'Dia todo' : d.hora < '12:00' ? 'Manhã' : 'Tarde', tecnico: tecnicos().some(u => u.id === r.criadoPorId) ? r.criadoPorId : '', empresas: [r.empresa], atividades: at ? [at] : [], obs: [d.detalhe, d.obs].filter(Boolean).join(' – ') }, r, depois);
 }
 function solDet(r) {
-  const d = r.dados, s = stSol(r), v = visitaSol(r), meu = r.criadoPorId === S.user.id, p = s === 'Pendente';
+  const d = r.dados, s = stSol(r), als = alocSol(r), v = als[0], meu = r.criadoPorId === S.user.id, p = s === 'Pendente';
   dialogo(`<h3 style="margin-top:0">${esc(d.tipo)}</h3><p style="margin:0 0 4px"><b>${esc(nomeEmp(empresa(r.empresa)))}</b></p>${d.detalhe ? `<p style="margin:0 0 4px">${esc(d.detalhe)}</p>` : ''}
    <p>Sugestão: <b>${fmtD(d.data)} às ${esc(d.hora)}</b>${d.diaTodo ? ' · dia todo' : ''}<br><span class="hint">Pedido por ${esc(nomeUsr(r.criadoPorId))} em ${fmtD(diaLocal(r.criado))}</span></p>${d.obs ? `<p>${esc(d.obs)}</p>` : ''}
-   <p>${tagSol(r)}</p>${v ? `<p class="hint">Técnica: ${esc(nomeUsr(v.dados.tecnico))}</p>` : ''}${d.status === 'Alocada' && !v ? '<p class="hint">A visita foi excluída do cronograma e a solicitação voltou para a fila.</p>' : ''}${s === 'Recusada' ? `<p><b>Motivo:</b> ${esc(d.motivo)}<br><span class="hint">Por ${esc(d.decididoPor)}</span></p>` : ''}
+   <p>${tagSol(r)}</p>${als.map(a => `<p class="hint">${a.modulo === 'servico' ? 'Serviços gerais: ' + esc(quandoServ(a.dados)) + ' · ' + esc(equipeServ(a.dados)) : 'Visita técnica: ' + esc(quando(a)) + ' · ' + esc(nomeUsr(a.dados.tecnico))}</p>`).join('')}${d.status === 'Alocada' && !v ? '<p class="hint">O lançamento foi excluído do cronograma e a solicitação voltou para a fila.</p>' : ''}${s === 'Recusada' ? `<p><b>Motivo:</b> ${esc(d.motivo)}<br><span class="hint">Por ${esc(d.decididoPor)}</span></p>` : ''}
    <div class="dlgbar"><button id="sX">Fechar</button>${v && !ehTec() ? '<button id="sV">Ver no cronograma</button>' : ''}${d.status === 'Pendente' && (meu || isAdm()) ? '<button class="dan" id="sC">Cancelar pedido</button><button id="sE">Editar</button>' : ''}${p && isAdm() ? '<button class="dan" id="sR">Recusar</button><button class="pri" id="sA">Alocar</button>' : ''}</div>`, fim => {
     const muda = async x => { await salvarRegistro('solicitacao', r.id, d.data, Object.assign({}, d, x)); if (VIEW) VIEW(); };
-    $('#sX').onclick = () => fim(); if ($('#sV')) $('#sV').onclick = () => { fim(); CW = segunda(v.dados.data); cronograma(); };
+    $('#sX').onclick = () => fim(); if ($('#sV')) $('#sV').onclick = () => { fim(); if (v.modulo === 'servico') { SM = v.dados.data.slice(0, 7); servicosMes(); } else { CW = segunda(v.dados.data); cronograma(); } };
     if ($('#sE')) $('#sE').onclick = () => { fim(); solForm(r); }; if ($('#sA')) $('#sA').onclick = () => { fim(); solAloca(r); };
     if ($('#sC')) $('#sC').onclick = async () => { fim(); if (!(await confirma('Cancelar esta solicitação?', 'Cancelar pedido'))) return; await muda({ status: 'Cancelada' }); toast('Solicitação cancelada'); };
     if ($('#sR')) $('#sR').onclick = () => { fim(); dialogo('<h3 style="margin-top:0">Recusar solicitação</h3><div class="f"><label>Motivo *</label><textarea id="sM"></textarea></div><p class="hint">Quem pediu vê o motivo no mural.</p><div class="dlgbar"><button id="sN2">Voltar</button><button class="pri" id="sO">Recusar</button></div>', f2 => {
@@ -3722,15 +3736,114 @@ function solForm(r, emp, tipoIni) {
     <div class="f"><label>Observação</label><textarea id="sOb" style="min-height:60px" placeholder="Ex.: contato no local, nº de participantes, setores">${esc(d.obs)}</textarea></div></div>
    <div class="dlgbar"><button id="sF2">Fechar</button><button class="pri" id="sG">${r ? 'Salvar' : 'Enviar solicitação'}</button></div>`, fim => {
     const tipo = () => $('input[name=sT]:checked').value, chip = () => { $('#sEc').innerHTML = e ? `<span class="chip">${esc(nomeEmp(empresa(e)))}</span>` : ''; };
-    const modo = () => { const t = tipo(); $('#sMd').hidden = t !== 'Medições'; $('#sTx').hidden = t === 'Medições'; $('#sTl').textContent = t === 'Treinamento' ? 'Qual treinamento? *' : t === 'Visita' ? 'Motivo da visita *' : 'Detalhe (opcional)'; $('#sD').setAttribute('list', t === 'Treinamento' ? 'sLt' : ''); };
+    const modo = () => { const t = tipo(); $('#sMd').hidden = t !== 'Medições'; $('#sTx').hidden = t === 'Medições'; $('#sTl').textContent = t === 'Treinamento' ? 'Qual treinamento? *' : t === 'Visita' ? 'Motivo da visita *' : t === 'Outro serviço' ? 'Qual serviço? *' : 'Detalhe (opcional)'; $('#sD').setAttribute('list', t === 'Treinamento' ? 'sLt' : ''); };
     $$('input[name=sT]').forEach(x => x.onchange = modo); modo(); chip(); if (!r) buscaEmpresa('#sQ', '#sQr', id => { e = id; chip(); });
     $('#sF2').onclick = () => fim();
     $('#sG').onclick = async () => {
       const t = tipo(), det = t === 'Medições' ? $$('input[name=sMe]:checked').map(x => x.value).join(', ') : $('#sD').value.trim(), n = { tipo: t, detalhe: det, data: $('#sDt').value, hora: $('#sH').value, diaTodo: $('#sAll').checked, obs: $('#sOb').value.trim() };
-      if (!e) return toast('Escolha a empresa.'); if (!det && t !== 'Levantamento de PGR') return toast(t === 'Medições' ? 'Marque as medições.' : t === 'Treinamento' ? 'Informe o treinamento.' : 'Informe o motivo da visita.');
+      if (!e) return toast('Escolha a empresa.'); if (!det && t !== 'Levantamento de PGR') return toast(t === 'Medições' ? 'Marque as medições.' : t === 'Treinamento' ? 'Informe o treinamento.' : t === 'Outro serviço' ? 'Informe qual é o serviço.' : 'Informe o motivo da visita.');
       if (!n.data || !n.hora) return toast('Sugira a data e o horário.'); if (n.data < hoje()) return toast('A data sugerida já passou.');
       await salvarRegistro('solicitacao', r && r.id, n.data, Object.assign({}, r ? d : { status: 'Pendente', visita: '', motivo: '' }, n), e);
       fim(); toast(navigator.onLine ? 'Solicitação enviada' : 'Salva no aparelho. Será enviada quando houver internet.', 4000); if (VIEW) VIEW();
+    };
+  });
+}
+
+/* ===================== CRONOGRAMA DE SERVIÇOS GERAIS =====================
+   Calendário mensal: empresa, serviço e quem vai (uma ou mais pessoas: equipe, instrutores ou gente de fora).
+   O administrador monta; quem está escalado confirma pelo mural; os demais só consultam. */
+const SERVICOS = ['Treinamento', 'Medições', 'PGR', 'PCMSO', 'LTCAT', 'Laudo de insalubridade', 'Laudo de periculosidade', 'AET (ergonomia)', 'Auditoria', 'CIPA', 'Palestra / SIPAT', 'Perícia'].sort((a, b) => a.localeCompare(b, 'pt-BR')).concat('Outros');
+const SERV_DE_SOL = { 'Treinamento': 'Treinamento', 'Levantamento de PGR': 'PGR', 'Medições': 'Medições' };
+const corServ = s => s === 'Treinamento' ? '#e0f1ea' : s === 'Medições' ? '#fdf0d5' : /^(PGR|PCMSO|LTCAT)$/.test(s) ? '#e1ecf7' : /^(Laudo|AET|Perícia)/.test(s) ? '#ede6f5' : '#ecf0ee';
+const servicos = () => S.registros.filter(r => r.modulo === 'servico' && !r.excluido).sort((a, b) => a.dados.data.localeCompare(b.dados.data) || (a.dados.hora || '99').localeCompare(b.dados.hora || '99'));
+const fimServ = d => d.dataFim || d.data, stServ = d => d.status || 'Previsto';
+const nomeServ = d => (d.servico === 'Outros' ? d.detalhe || 'Outros' : d.servico + (d.detalhe ? ' · ' + d.detalhe : ''));
+const chPes = p => p.u ? 'u:' + p.u : p.i ? 'i:' + p.i : 'n:' + norm(p.n).trim();
+const nomePes = p => (p.u && nomeUsr(p.u) !== '—' ? nomeUsr(p.u) : p.i && (instrutores().find(x => x.id === p.i) || {}).dados ? instrutores().find(x => x.id === p.i).dados.nome : p.n) || '—';
+const curto = n => { const p = String(n).trim().split(/\s+/); return p.length > 1 ? p[0] + ' ' + p[p.length - 1] : p[0]; };
+const equipeServ = d => (d.equipe || []).map(p => curto(nomePes(p))).join(', ');
+const estouNo = d => (d.equipe || []).some(p => p.u === S.user.id || (p.i && ((instrutores().find(x => x.id === p.i) || {}).dados || {}).usuario === S.user.id));
+const quandoServ = d => fmtD(d.data) + (d.dataFim ? ' a ' + fmtD(d.dataFim) : '') + (d.hora ? ' às ' + d.hora : '');
+const tagServ = d => { const s = stServ(d); return s === 'Previsto' ? fimServ(d) < hoje() ? '<span class="tag s-ab">Confirmar</span>' : `<span class="tag s-na">${fmtD(d.data).slice(0, 5)}</span>` : `<span class="tag ${s === 'Realizado' ? 's-ok' : 's-nc'}">${esc(s)}</span>`; };
+let SM = '', SVF = { s: '', p: '' };
+function servicosMes() {
+  if (ehTec() || ehCliente()) return mural();
+  VIEW = servicosMes; SUJO = false; menu('serv'); $('#empTopo').textContent = 'Serviços gerais';
+  SM = SM || hoje().slice(0, 7); const gere = perm().agenda === true, h = hoje(), ini = SM + '-01', ult = fimMes(SM), muda = n => { const d = new Date(Date.UTC(+SM.slice(0, 4), +SM.slice(5) - 1 + n, 1)); return d.toISOString().slice(0, 7); };
+  const doMes = servicos().filter(r => r.dados.data <= ult && fimServ(r.dados) >= ini), pes = new Map(); doMes.forEach(r => (r.dados.equipe || []).forEach(p => pes.set(chPes(p), nomePes(p))));
+  if (SVF.p && !pes.has(SVF.p)) SVF.p = '';
+  const l = doMes.filter(r => (!SVF.s || r.dados.servico === SVF.s) && (!SVF.p || (r.dados.equipe || []).some(p => chPes(p) === SVF.p)));
+  const no = iso => l.filter(r => r.dados.data <= iso && fimServ(r.dados) >= iso);
+  const box = r => { const d = r.dados, s = stServ(d); return `<div class="sv ${s === 'Cancelado' || s === 'Não realizado' ? 'canc' : ''}" style="background:${corServ(d.servico)}" data-sv="${esc(r.id)}"><b>${esc(nomeEmp(empresa(d.empresa)))}</b><span>${esc(nomeServ(d))}</span><small>${esc([d.hora, equipeServ(d)].filter(Boolean).join(' · '))}</small>${s !== 'Previsto' ? `<em>${s === 'Realizado' ? '✔ ' : '✖ '}${esc(s)}</em>` : ''}${r._pendente ? '<em class="i i-relogio" title="Ainda não enviado"></em>' : ''}</div>`; };
+  const sems = []; for (let d = segunda(ini); d <= ult; d = addDias(d, 7)) sems.push(Array.from({ length: 7 }, (_, i) => addDias(d, i)));
+  const op = (v, t, s) => `<option value="${esc(v)}" ${s === v ? 'selected' : ''}>${esc(t)}</option>`, dn = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
+  const dias = []; for (let d = ini; d <= ult; d = addDias(d, 1)) if (no(d).length) dias.push(d);
+  $('#view').innerHTML = topo('Cronograma de serviços gerais') + abasCrono('serv') + `
+   <div class="toolbar"><button id="mA" aria-label="Mês anterior"><em class="i i-volta"></em></button><b style="min-width:160px;text-align:center">${mesExt(SM)}</b><button id="mP" aria-label="Próximo mês"><em class="i i-vai"></em></button><button id="mH">Hoje</button><div class="sp"></div>${gere ? '<button class="pri" id="mN">+ Serviço</button>' : ''}<button id="mI"><em class="i i-print"></em> Imprimir mês</button></div>
+   <div class="toolbar"><select id="mS" aria-label="Filtrar por serviço" style="flex:0 1 240px">${op('', 'Todos os serviços', SVF.s)}${SERVICOS.map(s => op(s, s, SVF.s)).join('')}</select><select id="mQ" aria-label="Filtrar por pessoa" style="flex:0 1 240px">${op('', 'Todas as pessoas', SVF.p)}${[...pes].sort((a, b) => a[1].localeCompare(b[1], 'pt-BR')).map(([k, n]) => op(k, n, SVF.p)).join('')}</select></div>
+   <section class="bloco so-desk"><div style="overflow:auto"><table class="mes"><thead><tr>${dn.map(n => `<th>${n}</th>`).join('')}</tr></thead><tbody>${sems.map(s => `<tr>${s.map(d => `<td class="${d.slice(0, 7) !== SM ? 'fora' : ''} ${d === h ? 'hj' : ''}" ${d.slice(0, 7) === SM ? `data-dd="${d}"` : ''}>${d.slice(0, 7) === SM ? `<i class="nd">${+d.slice(8)}</i>${no(d).map(box).join('')}` : ''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${gere ? '<p class="hint">Toque num dia para lançar; toque num serviço para alterar.</p>' : '<p class="hint">Só o administrador altera o cronograma.</p>'}</section>
+   <section class="bloco so-cel">${dias.length ? dias.map(d => `<div class="dia ${d === h ? 'hj' : ''}"><b>${dn[difDias(segunda(d), d)]} ${d.slice(8)}${d === h ? ' · hoje' : ''}</b>${no(d).map(box).join('')}</div>`).join('') : '<div class="empty">Nenhum serviço neste mês.</div>'}</section>`;
+  ligaVolta(mural); ligaAbas();
+  $('#mA').onclick = () => { SM = muda(-1); servicosMes(); }; $('#mP').onclick = () => { SM = muda(1); servicosMes(); }; $('#mH').onclick = () => { SM = ''; servicosMes(); };
+  $('#mS').onchange = e => { SVF.s = e.target.value; servicosMes(); }; $('#mQ').onchange = e => { SVF.p = e.target.value; servicosMes(); };
+  if ($('#mN')) $('#mN').onclick = () => servForm(null, { data: h.slice(0, 7) === SM ? h : ini });
+  $('#mI').onclick = () => imprimir(cabRel('Cronograma de serviços gerais', mesExt(SM) + (SVF.s ? ' · ' + SVF.s : '') + (SVF.p ? ' · ' + pes.get(SVF.p) : '')) + $('table.mes').outerHTML + '</div>');
+  $$('#view [data-sv]').forEach(b => b.onclick = e => { e.stopPropagation(); abrirServ(S.registros.find(r => r.id === b.dataset.sv)); });
+  if (gere) $$('#view [data-dd]').forEach(t => t.onclick = () => servForm(null, { data: t.dataset.dd }));
+}
+function abrirServ(r) { if (!r) return; if (perm().agenda === true) return servForm(r); servVer(r); }
+/* quem está escalado confirma; os demais só veem */
+function servVer(r) {
+  const d = r.dados, meu = estouNo(d), s = stServ(d);
+  dialogo(`<h3 style="margin-top:0">${esc(nomeServ(d))}</h3><p style="margin:0 0 4px"><b>${esc(nomeEmp(empresa(d.empresa)))}</b></p><p>${esc(quandoServ(d))}${d.horaFim ? ' até ' + esc(d.horaFim) : ''}${d.local ? '<br>' + esc(d.local) : ''}<br><span class="hint">Equipe: ${esc((d.equipe || []).map(nomePes).join(', ') || '—')}</span></p>${d.obs ? `<p>${esc(d.obs)}</p>` : ''}${s !== 'Previsto' ? `<p>${tagServ(d)}${d.motivo ? ' ' + esc(d.motivo) : ''}</p>` : ''}
+   ${meu && s !== 'Cancelado' ? '<div class="f"><label for="vM">Motivo (se não foi realizado)</label><input id="vM" maxlength="300"></div>' : ''}
+   <div class="dlgbar"><button id="vF">Fechar</button>${meu && s !== 'Cancelado' ? '<button id="vN">Não foi realizado</button><button class="pri" id="vS">Foi realizado</button>' : ''}</div>`, fim => {
+    $('#vF').onclick = () => fim(); if (!$('#vS')) return;
+    const g = async (status, motivo) => { if (d.data > hoje()) return toast('Este serviço ainda não aconteceu.'); await salvarRegistro('servico', r.id, d.data, Object.assign({}, d, { status, motivo, confirmadoPor: S.user.nome, confirmadoEm: hoje() }), '*'); fim(); toast('Serviço confirmado'); if (VIEW) VIEW(); };
+    $('#vS').onclick = () => g('Realizado', ''); $('#vN').onclick = () => { const m = $('#vM').value.trim(); if (!m) return toast('Escreva o motivo.'); g('Não realizado', m); };
+  });
+}
+function servForm(r, pre, sol) {
+  const d = r ? r.dados : Object.assign({ empresa: '', servico: '', detalhe: '', data: hoje(), dataFim: '', hora: '', horaFim: '', equipe: [], local: '', obs: '', status: 'Previsto' }, pre || {});
+  let emp = d.empresa; const eq = (d.equipe || []).map(p => Object.assign({}, p));
+  const us = S.usuarios.filter(u => u.ativo === 'Sim' && u.perfil !== 'Cliente'), ins = instrutores().filter(i => !i.dados.usuario || !us.some(u => u.id === i.dados.usuario));
+  const ops = us.map(u => ['u:' + u.id, u.nome]).concat(ins.map(i => ['i:' + i.id, i.dados.nome + ' (instrutor)'])).sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'));
+  dialogo(`<h3 style="margin-top:0">${r ? 'Serviço programado' : sol ? 'Alocar em serviços gerais' : 'Programar serviço'}</h3>
+   ${sol ? `<div class="cdim" style="margin-bottom:12px"><b>${esc(txtSol(sol))}</b><br>Sugestão de ${esc(nomeUsr(sol.criadoPorId))}: <b>${fmtD(sol.dados.data)} às ${esc(sol.dados.hora)}</b></div>` : ''}
+   <div class="in2"><div class="f"><label>Empresa *</label><div id="gE"></div><input id="gQ" placeholder="Buscar empresa…" autocomplete="off"><div id="gR"></div></div>
+    <div class="duo"><div class="f"><label for="gS">Serviço *</label><select id="gS"><option value="">Escolha</option>${SERVICOS.map(s => `<option ${d.servico === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div><div class="f"><label for="gD" id="gDl">Detalhe</label><input id="gD" list="gL" autocomplete="off" maxlength="200" value="${esc(d.detalhe)}"><datalist id="gL">${INT_TIPOS.treino.sug.map(x => `<option value="${esc(x)}">`).join('')}</datalist></div></div>
+    <div class="duo"><div class="f"><label for="gI">Data *</label><input type="date" id="gI" value="${esc(d.data)}"></div><div class="f"><label for="gT">Término (se tiver mais de um dia)</label><input type="date" id="gT" value="${esc(d.dataFim)}"></div></div>
+    <div class="duo"><div class="f"><label for="gH">Início</label><input type="time" id="gH" value="${esc(d.hora)}"></div><div class="f"><label for="gF">Fim</label><input type="time" id="gF" value="${esc(d.horaFim)}"></div></div>
+    <div class="f"><label for="gP">Quem vai *</label><div id="gC"></div><select id="gP"><option value="">Incluir pessoa…</option>${ops.map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join('')}<option value="fora">Alguém de fora…</option></select><div id="gX" hidden style="display:flex;gap:8px;margin-top:8px"><input id="gN" placeholder="Nome da pessoa de fora" maxlength="80"><button type="button" class="sm" id="gNa">Incluir</button></div><div id="gW"></div></div>
+    <div class="f"><label for="gO">Local</label><input id="gO" maxlength="200" value="${esc(d.local)}"></div><div class="f"><label for="gB">Observação</label><textarea id="gB" style="min-height:60px">${esc(d.obs)}</textarea></div>
+    ${r ? `<div class="f"><label for="gZ">Situação</label><select id="gZ">${['Previsto', 'Realizado', 'Não realizado', 'Cancelado'].map(s => `<option ${stServ(d) === s ? 'selected' : ''}>${s}</option>`).join('')}</select>${d.confirmadoPor ? `<p class="hint" style="margin:6px 0 0">Confirmado por ${esc(d.confirmadoPor)} em ${fmtD(d.confirmadoEm)}${d.motivo ? ': ' + esc(d.motivo) : ''}</p>` : ''}</div>` : ''}</div>
+   <div class="dlgbar">${r ? '<button class="dan" id="gDel">Excluir</button><div style="flex:1"></div>' : ''}<button id="gFe">Fechar</button><button class="pri" id="gSv">Salvar</button></div>`, fim => {
+    const x = $('#gX'); x.style.display = 'none'; x.hidden = false;
+    const chipE = () => { $('#gE').innerHTML = emp ? `<span class="chip">${esc(nomeEmp(empresa(emp)))}</span>` : ''; };
+    /* avisa, sem impedir, quem já tem compromisso nos mesmos dias, nos dois cronogramas */
+    const choque = () => { const a = $('#gI').value, b = $('#gT').value || a; if (!a) return; const out = [];
+      eq.forEach(p => { const k = chPes(p), usr = p.u || ((instrutores().find(i => i.id === p.i) || {}).dados || {}).usuario;
+        servicos().filter(s => (!r || s.id !== r.id) && !['Cancelado', 'Não realizado'].includes(stServ(s.dados)) && s.dados.data <= b && fimServ(s.dados) >= a && (s.dados.equipe || []).some(q => chPes(q) === k)).forEach(s => out.push(`${curto(nomePes(p))}: ${nomeServ(s.dados)} em ${nomeEmp(empresa(s.dados.empresa))} (${quandoServ(s.dados)})`));
+        if (usr) agenda().filter(v => v.dados.tecnico === usr && v.dados.data >= a && v.dados.data <= b).forEach(v => out.push(`${curto(nomePes(p))}: ${ehFolga(v.dados) ? 'folga' : 'visita em ' + ondeVisita(v.dados)} (${fmtD(v.dados.data)}, ${v.dados.turno.toLowerCase()})`)); });
+      $('#gW').innerHTML = out.length ? `<div class="aviso" style="margin:10px 0 0"><b>Já tem compromisso:</b><br>${out.slice(0, 6).map(esc).join('<br>')}${out.length > 6 ? `<br>e mais ${out.length - 6}` : ''}</div>` : ''; };
+    const chips = () => { $('#gC').innerHTML = eq.map((p, i) => `<span class="chip">${esc(nomePes(p))} <a href="#" data-gx="${i}" aria-label="Retirar">✕</a></span>`).join(''); $$('#gC [data-gx]').forEach(a => a.onclick = e => { e.preventDefault(); eq.splice(+a.dataset.gx, 1); chips(); }); choque(); };
+    const inclui = p => { if (!eq.some(q => chPes(q) === chPes(p))) eq.push(p); chips(); };
+    const rot = () => { const s = $('#gS').value; $('#gDl').textContent = s === 'Treinamento' ? 'Qual treinamento? *' : s === 'Outros' ? 'Qual serviço? *' : 'Detalhe'; $('#gD').setAttribute('list', s === 'Treinamento' ? 'gL' : ''); };
+    chipE(); chips(); rot(); buscaEmpresa('#gQ', '#gR', id => { emp = id; chipE(); });
+    $('#gS').onchange = rot; $('#gI').onchange = $('#gT').onchange = choque;
+    $('#gP').onchange = e => { const v = e.target.value; e.target.value = ''; if (v === 'fora') { x.style.display = 'flex'; return $('#gN').focus(); } if (v) inclui(v[0] === 'u' ? { u: v.slice(2), n: nomeUsr(v.slice(2)) } : { i: v.slice(2), n: ins.find(i => i.id === v.slice(2)).dados.nome }); };
+    $('#gNa').onclick = () => { const n = $('#gN').value.trim(); if (!n) return toast('Escreva o nome.'); $('#gN').value = ''; x.style.display = 'none'; inclui({ n }); };
+    $('#gFe').onclick = () => fim();
+    if ($('#gDel')) $('#gDel').onclick = async () => { if (!(await confirma('Excluir este serviço do cronograma?', 'Excluir'))) return; await excluirRegistro(r); toast('Excluído'); if (VIEW) VIEW(); };
+    $('#gSv').onclick = async () => {
+      const n = Object.assign({}, d, { empresa: emp, servico: $('#gS').value, detalhe: $('#gD').value.trim(), data: $('#gI').value, dataFim: $('#gT').value, hora: $('#gH').value, horaFim: $('#gF').value, equipe: eq, local: $('#gO').value.trim(), obs: $('#gB').value.trim(), status: r ? $('#gZ').value : 'Previsto' });
+      if (!emp) return toast('Escolha a empresa.'); if (!n.servico) return toast('Escolha o serviço.'); if (!n.detalhe && (n.servico === 'Treinamento' || n.servico === 'Outros')) return toast(n.servico === 'Outros' ? 'Informe qual é o serviço.' : 'Informe o treinamento.');
+      if (!n.data) return toast('Informe a data.'); if (n.dataFim && n.dataFim < n.data) return toast('O término não pode ser antes do início.'); if (n.dataFim === n.data) n.dataFim = ''; if (n.dataFim && difDias(n.data, n.dataFim) > 60) return toast('O serviço pode ter até 60 dias. Confira o término.');
+      if (!n.dataFim && n.hora && n.horaFim && n.horaFim <= n.hora) return toast('O horário de fim precisa ser depois do início.'); if ($('#gN').value.trim()) return toast('Toque em Incluir para acrescentar a pessoa de fora.'); if (!eq.length) return toast('Inclua pelo menos uma pessoa.');
+      if (n.status === 'Previsto' || n.status !== stServ(d)) { n.motivo = ''; n.confirmadoPor = n.status === 'Previsto' ? '' : S.user.nome; n.confirmadoEm = n.status === 'Previsto' ? '' : hoje(); }
+      const nv = await salvarRegistro('servico', r && r.id, n.data, n, '*');
+      if (sol) await salvarRegistro('solicitacao', sol.id, sol.dados.data, Object.assign({}, sol.dados, { status: 'Alocada', servico: nv.id, motivo: '' }));
+      fim(); toast(sol ? 'Solicitação alocada em serviços gerais' : 'Cronograma atualizado'); if (VIEW) VIEW();
     };
   });
 }
@@ -3928,9 +4041,9 @@ function visitaBox(r, compacto) {
   return `<div class="vis ${classeSt(d.status)}" data-v="${esc(r.id)}"><b>${!aviso && d.hora ? esc(d.hora) + ' · ' : ''}${esc(aviso ? (d.obs || d.local || '') : ondeVisita(d))}</b>${!aviso && (ativ.length || d.detalhe) ? `<span>${esc(ativ.concat(d.detalhe ? [d.detalhe] : []).join(' · '))}</span>` : ''}${!aviso && d.obs ? `<small>${esc(d.obs)}</small>` : ''}${sit}${compacto ? '' : r._pendente ? '<i><em class="i i-relogio"></em></i>' : ''}</div>`;
 }
 /* Cronograma tem duas partes: a semana e o controle de visitas por empresa */
-const abasCrono = qual => { const l = [['sem', 'Semana', 1], ['sol', 'Solicitações' + (solAbertas().length ? ` <span class="nab">${solAbertas().length}</span>` : ''), perm().sol], ['ctl', 'Controle de visitas', veGestao()]].filter(x => x[2]);
+const abasCrono = qual => { const l = [['sem', 'Visita técnica', 1], ['serv', 'Serviços gerais', 1], ['sol', 'Solicitações' + (solAbertas().length ? ` <span class="nab">${solAbertas().length}</span>` : ''), perm().sol], ['ctl', 'Controle de visitas', veGestao()]].filter(x => x[2]);
   return l.length > 1 ? `<div class="abas">${l.map(([k, t]) => `<button class="${qual === k ? 'on' : ''}" data-aba="${k}">${t}</button>`).join('')}</div>` : ''; };
-const ligaAbas = () => $$('[data-aba]').forEach(b => b.onclick = () => ({ sem: cronograma, sol: solLista, ctl: controleVisitas })[b.dataset.aba]());
+const ligaAbas = () => $$('[data-aba]').forEach(b => b.onclick = () => ({ sem: cronograma, serv: servicosMes, sol: solLista, ctl: controleVisitas })[b.dataset.aba]());
 function cronograma() {
   if (ehTec()) return mural();
   VIEW = cronograma; SUJO = false; menu('cal');
@@ -3998,7 +4111,7 @@ const chkAtiv = (nome, marcadas) => `<div class="opts">${ATIVIDADES.map(a => `<l
 
 /* Programação (administrador e secretária) */
 const ehFolga = d => d && d.tipo === 'folga';
-function agendaForm(r, pre, sol) {
+function agendaForm(r, pre, sol, depois) {
   const d = r ? r.dados : Object.assign({ data: hoje(), turno: 'Manhã', tecnico: '', empresas: [], atividades: [], obs: '', status: 'Prevista' }, pre || {});
   const emps = (d.empresas || []).slice();
   const tipo0 = d.turno === 'Aviso' || (r && !d.tecnico) ? 'aviso' : ehFolga(d) ? 'folga' : 'visita';
@@ -4047,7 +4160,7 @@ function agendaForm(r, pre, sol) {
       if (t === 'visita' && !n.empresas.length) return toast('Inclua a empresa.');
       const nv = await salvarRegistro('agenda', r && r.id, n.data, n, '*');
       if (sol) await salvarRegistro('solicitacao', sol.id, sol.dados.data, Object.assign({}, sol.dados, { status: 'Alocada', visita: nv.id, motivo: '' }));
-      fim(); toast(sol ? 'Solicitação alocada no cronograma' : 'Cronograma atualizado'); if (VIEW) VIEW();
+      fim(); toast(sol ? 'Solicitação alocada em visita técnica' : 'Cronograma atualizado'); if (VIEW) VIEW(); if (depois) depois();
     };
   });
 }
@@ -4657,6 +4770,8 @@ function mural() {
   const titSem = `${fmtD(segV).slice(0, 5)} a ${fmtD(sexV).slice(0, 5)}`;
   // tarefas da técnica que ainda estão no prazo (as atrasadas e as que vencem logo já aparecem em Precisa de atenção)
   const minhasTar = ehTec() && perm().tar ? tarefas().filter(r => r.dados.status === 'Em andamento' && r.dados.tecnico === S.user.id).map(r => ({ r, a: etapasTar(r).find(x => !x.fim) })).filter(x => x.a && !tarM.some(y => y.r.id === x.r.id && y.k === x.a.k)).sort((x, y) => x.a.prazo.localeCompare(y.a.prazo)) : [];
+  /* serviços gerais: quem está escalado vê os seus; administrador e secretária veem todos os próximos */
+  const gServ = veGestao(), servM = servicos().filter(r => (gServ || estouNo(r.dados)) && stServ(r.dados) === 'Previsto' && fimServ(r.dados) >= addDias(h, -60) && r.dados.data <= addDias(h, gServ ? 7 : 30));
   const hr = new Date().getHours();
   $('#view').innerHTML = `
    <div class="cab"><div><small>${(t => t[0].toUpperCase() + t.slice(1))(new Date(h + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }))}</small><h1>${hr < 12 ? 'Bom dia' : hr < 18 ? 'Boa tarde' : 'Boa noite'}, ${esc(String(S.user.nome).split(' ')[0])}</h1></div></div>
@@ -4673,6 +4788,7 @@ function mural() {
     <div class="semanaw"><table class="semana"><thead><tr><th scope="col">Técnica</th>${diasSem.map(d => `<th scope="col" class="${d.iso === h ? 'hj' : ''}">${d.n} ${d.iso.slice(8)}${d.iso === h ? ' · hoje' : ''}</th>`).join('')}</tr></thead><tbody>
     ${idsSem.map(id => `<tr><th scope="row"><i class="pto" style="background:${corTec(id)}"></i>${esc(String(nomeUsr(id)).split(' ')[0])}</th>${diasSem.map(d => `<td class="${d.iso === h ? 'hj' : ''}">${celSem(id, d.iso)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>` : ''}
    ${ehTec() ? `<section class="bloco so-cel"><div class="btit"><h2>Sua semana · ${titSem}</h2>${navSem}</div><div class="sec" style="margin:0"><div style="padding:4px 20px 8px">${diasSem.map(d => { const l = semV.filter(r => r.dados.tecnico === S.user.id && r.dados.data === d.iso); return `<div class="dia ${d.iso === h ? 'hj' : ''}"><b>${d.n} ${d.iso.slice(8)}${d.iso === h ? ' · hoje' : ''}</b>${l.map(r => { const x = r.dados; return ehFolga(x) ? '<div class="hint">Folga</div>' : `<div class="vcel" data-v="${esc(r.id)}"><div>${esc(ondeVisita(x))}<small>${esc([x.turno, x.hora, ...ativPrev(x)].filter(Boolean).join(' · '))}</small></div>${x.status && x.status !== 'Prevista' ? sitV(x) : x.data <= h ? '<span class="tag s-ab">Confirmar</span>' : ''}</div>`; }).join('') || '<div class="hint">Sem visita</div>'}</div>`; }).join('')}</div></div></section>` : ''}
+   ${servM.length ? `<div class="sec"><h2>${gServ ? 'Serviços gerais · próximos 7 dias' : 'Seus serviços programados'}</h2>${tab(servM.map(r => `<tr class="cl" data-sv="${esc(r.id)}"><td><b>${esc(nomeEmp(empresa(r.dados.empresa)))}</b><br><span class="hint">${esc(nomeServ(r.dados))} · ${esc(quandoServ(r.dados))}${r.dados.local ? ' · ' + esc(r.dados.local) : ''} · ${esc(equipeServ(r.dados))}</span></td><td>${tagServ(r.dados)}</td></tr>`).join(''))}</div>` : ''}
    ${minhasTar.length ? `<div class="sec"><h2>Suas tarefas em andamento</h2>${tab(minhasTar.map(({ r, a }) => `<tr class="cl" data-tar="${esc(r.id)}" data-tk="${esc(a.k)}"><td><b>${esc(nomeEmp(empresa(r.empresa)))}</b><br><span class="hint">${esc(MODELOS_TAR[r.dados.tipo].nome)} · ${esc(a.nome)}</span></td><td><span class="tag s-na">${txtPrazo(a.falta)}</span></td></tr>`).join(''))}</div>` : ''}
    <div class="sec"><h2>Próximos vencimentos · até ${DIAS_AVISO} dias</h2>${prox.length ? tab(prox.map(linhaVal).join('')) : `<p class="hint" style="padding:4px 20px 16px;margin:0">Nenhum outro documento vence nos próximos ${DIAS_AVISO} dias.</p>`}</div>
    ${solM.length ? `<div class="sec"><h2>Suas solicitações</h2>${tab(solM.map(linhaSol).join(''))}</div>` : ''}
@@ -4684,6 +4800,7 @@ function mural() {
   $$('#view [data-sol]').forEach(t => t.onclick = () => solDet(S.registros.find(r => r.id === t.dataset.sol)));
   $$('#view [data-int]').forEach(t => t.onclick = () => internoForm(t.dataset.int, null, mural));
   $$('[data-mw]').forEach(b => b.onclick = () => { const y = window.scrollY; MW = b.dataset.mw ? addDias(MW || segunda(hoje()), +b.dataset.mw) : ''; mural(); window.scrollTo(0, y); });
+  $$('#view [data-sv]').forEach(t => t.onclick = () => abrirServ(S.registros.find(r => r.id === t.dataset.sv)));
   if ($('#mCro')) $('#mCro').onclick = e => { e.preventDefault(); CW = segunda(hoje()); cronograma(); };
   if ($('#lUsr')) $('#lUsr').onclick = e => { e.preventDefault(); abrirUsuarios(); };
   if ($('#lPend')) $('#lPend').onclick = e => { e.preventDefault(); telaSync(); };

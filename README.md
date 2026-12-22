@@ -141,6 +141,10 @@ O mural mostra prazos do processo eleitoral, reuniões sem ata e mandatos termin
 - O cliente só recebe do servidor os dados da empresa dele e do módulo `indicador`; a regra está no `Codigo.gs` (`sincronizar`, `salvarRegistro_`, `midias`).
 - Um registro por empresa e mês (`ind-<empresa>-<AAAA-MM>`): acidentes com e sem afastamento, dias perdidos, incidentes, desvios (setor, categoria, EPI, quantidade), conformes e não conformes, horas de treinamento, custo dos EPIs (opcional) e horas trabalhadas.
 
+## Cronograma de serviços gerais
+
+Calendário mensal (`servico`, empresa `*`) com empresa, serviço e equipe (`equipe`: usuário `u`, instrutor `i` ou nome de fora `n`). O administrador monta; quem está escalado confirma pelo mural; o portal avisa se a pessoa já tem compromisso nos dois cronogramas. Ao alocar uma solicitação, o administrador escolhe visita técnica (`visita`), serviços gerais (`servico`) ou os dois.
+
 ## Cadastro de empresas
 
 Em **Empresas › + Nova empresa** e **Editar cadastro** (só administrador). *Ocultar empresa* tira das buscas e dos avisos sem apagar nada.
@@ -164,7 +168,7 @@ Em **Empresa › Indicadores › Relatório mensal**, só para a equipe da Romse
 - Cada pessoa da equipe cadastra a própria em **seu nome › Minha assinatura**. A imagem fica no Drive (`Assinaturas dos usuários`), nunca neste repositório, e o servidor só a entrega ao dono.
 - Sai nos documentos em que o nome de quem assina é igual ao nome do usuário que está gerando.
 
-Requer o Código.gs versão 17.
+Requer o Código.gs versão 18.
 
 ## Limpeza dos lançamentos de teste
 
