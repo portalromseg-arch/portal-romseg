@@ -3,8 +3,8 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.17.1';
-const VERSAO_SERVIDOR = 15;   // versão do Codigo.gs que este app espera
+const VERSAO_APP = '0.18.0';
+const VERSAO_SERVIDOR = 16;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -95,7 +95,7 @@ async function carregarMemoria() {
 /* ===================== SERVIDOR ===================== */
 async function api(fn, ...args) {
   if (!S.api) throw Error('Servidor não configurado.');
-  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), fn === 'anexar' || fn === 'baixarAnexo' ? 240000 : 60000);
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), /^(anexar|baixar)/.test(fn) ? 240000 : 60000);
   let r;
   try {
     r = await fetch(S.api, { method: 'POST', body: JSON.stringify({ fn, args }), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, signal: ctl.signal, redirect: 'follow' });
@@ -449,12 +449,32 @@ async function telaEmpresas() {
 /* Cadastro de uma empresa pela tela (administrador): nova ou edição */
 const EMP_CAMPOS = [['fantasia', 'Nome fantasia *'], ['razao', 'Razão social'], ['cnpj', 'CNPJ', 'numeric'], ['cnae', 'CNAE'], ['atividade', 'Atividade principal'], ['grau', 'Grau de risco'], ['fone', 'Telefone', 'tel'], ['celular', 'Celular', 'tel'], ['email', 'E-mail', 'email'],
   ['cep', 'CEP', 'numeric'], ['logradouro', 'Rua / avenida'], ['numero', 'Número'], ['bairro', 'Bairro'], ['cidade', 'Cidade'], ['uf', 'UF'], ['codigo', 'Código na planilha de empresas']];
+/* Tipo de atendimento: define quais periodicidades de visita valem */
+const TIPOS_CLI = { 'Consultoria': ['Diária', 'Semanal', 'Quinzenal', 'Mensal', 'Bimestral'], 'GRO': ['Trimestral', 'Semestral'], 'Serviço pontual': [] };
+const tipoCli = e => e.tipoCliente || Object.keys(TIPOS_CLI).find(t => TIPOS_CLI[t].includes(e.periodicidade)) || '';
+const htmlTipo = (e, dis) => `<div class="f"><label for="tcT">Tipo de atendimento</label><select id="tcT" ${dis ? 'disabled' : ''}>${['', ...Object.keys(TIPOS_CLI)].map(t => `<option value="${t}" ${tipoCli(e) === t ? 'selected' : ''}>${t || '— não definido —'}</option>`).join('')}</select></div><div class="f" id="tcD"><label for="tcP">Frequência das visitas</label><select id="tcP" ${dis ? 'disabled' : ''}></select></div>`;
+function ligaTipo(e) {
+  const f = () => { const t = $('#tcT').value, ant = $('#tcP').value || e.periodicidade || '', l = t ? TIPOS_CLI[t] : PERIODOS, ops = tipoCli(e) === t && e.periodicidade && t !== 'Serviço pontual' && !l.includes(e.periodicidade) ? l.concat(e.periodicidade) : l;
+    $('#tcP').innerHTML = `<option value="">— escolha —</option>` + ops.map(p => `<option value="${esc(p)}" ${ant === p ? 'selected' : ''}>${esc(p)}${p === 'Bimestral' ? ' (a cada 2 meses)' : ''}</option>`).join(''); $('#tcD').hidden = t === 'Serviço pontual'; };
+  $('#tcT').onchange = f; f();
+}
+/* devolve os campos para gravar, ou null se faltar a frequência */
+function lerTipo() { const t = $('#tcT').value, p = t === 'Serviço pontual' ? '' : $('#tcP').value; if (t && t !== 'Serviço pontual' && !p) { toast('Escolha a frequência das visitas.'); return null; } return { tipoCliente: t, periodicidade: p }; }
 function empresaForm(e) {
   if (!isAdm()) return; const novo = !e, d = e || {}, dig = t => String(t || '').replace(/\D/g, '');
   dialogo(`<h3 style="margin-top:0">${novo ? 'Nova empresa' : 'Editar cadastro'}</h3><div class="in2" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">${EMP_CAMPOS.map(([k, t, m]) => `<div class="f"><label for="e_${k}">${t}</label>${k === 'grau' ? `<select id="e_grau">${['', '1', '2', '3', '4'].concat(d.grau && !/^[1-4]$/.test(d.grau) ? [d.grau] : []).map(g => `<option value="${esc(g)}" ${String(d.grau || '') === g ? 'selected' : ''}>${esc(g) || '—'}</option>`).join('')}</select>` : `<input id="e_${k}" value="${esc(d[k] || '')}" maxlength="${k === 'uf' ? 2 : 200}" autocomplete="off" ${m ? `inputmode="${m}"` : ''}>`}</div>`).join('')}</div>
+   <div class="grp">Atendimento</div><div class="in2" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">${htmlTipo(d)}</div>
+   <div class="grp">Contrato</div><p class="hint" style="margin-top:0">Só o administrador vê. PDF, Word ou imagem, até 10 MB.</p><div id="eCt"></div><label class="btn"><em class="i i-clipe"></em> <span id="eCn">Anexar contrato</span><input type="file" id="eCa" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" hidden></label>
    <p class="hint">Só o nome é obrigatório; o resto pode ser completado depois. O código evita cadastro repetido quando a planilha for importada.</p>
    <div class="dlgbar">${novo ? '' : '<button class="dan" id="eH">Ocultar empresa</button>'}<button id="eF">Cancelar</button><button class="pri" id="eS">Salvar</button></div>`, fim => {
-    $('#eF').onclick = () => fim();
+    $('#eF').onclick = () => fim(); ligaTipo(d); let arq = null;
+    $('#eCa').onchange = ev => { const f = ev.target.files[0]; if (!f) return; if (f.size > 10 * 1048576) { ev.target.value = ''; return toast('O arquivo precisa ter até 10 MB.'); } arq = f; $('#eCn').textContent = f.name + ' (será enviado ao salvar)'; };
+    const lista = async () => { const b = $('#eCt'); if (novo || !b) return; if (!navigator.onLine) { b.innerHTML = '<p class="hint">Os contratos aparecem quando houver internet.</p>'; return; } if (servidorVelho()) { b.innerHTML = '<p class="hint">Atualize o servidor (Código.gs) para usar os contratos.</p>'; return; }
+      b.innerHTML = '<p class="hint">Carregando…</p>'; let l; try { l = await api('contratos', S.token, d.id); } catch (x) { l = null; } if (!b.isConnected) return;
+      b.innerHTML = !l ? '<p class="hint">Não foi possível carregar os contratos.</p>' : l.map(c => `<div class="tax"><button type="button" class="lnk" data-ct="${esc(c.chave)}"><em class="i i-doc"></em> ${esc(c.nome)}</button><span>${fmtD(c.em)}</span><button type="button" class="lnk dan" data-cr="${esc(c.chave)}" aria-label="Retirar contrato">✕</button></div>`).join('') || '<p class="hint">Nenhum contrato anexado.</p>';
+      $$('[data-ct]').forEach(t => t.onclick = async () => { let f; try { f = await call('Abrindo…', 'baixarContrato', S.token, t.dataset.ct); } catch (x) { return; } const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([Uint8Array.from(atob(f.b64), c => c.charCodeAt(0))], { type: f.mime })); a.download = l.find(c => c.chave === t.dataset.ct).nome; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); });
+      $$('[data-cr]').forEach(t => t.onclick = async () => { if (t.dataset.ok !== '1') { t.dataset.ok = '1'; t.textContent = 'Retirar?'; return; } try { await call('Retirando…', 'retirarContrato', S.token, t.dataset.cr); } catch (x) { return; } lista(); }); };
+    lista();
     if ($('#eH')) $('#eH').onclick = async () => { fim(); if (!(await confirma(`Ocultar ${nomeEmp(e)}? Ela sai das buscas e dos avisos em todos os aparelhos. Nada é apagado, e dá para mostrar de novo em Empresas › Empresas ocultas.`, 'Ocultar'))) return;
       await salvarEmpresa(Object.assign({}, e, { ativo: 'Não' })); S.empresaId = ''; await kv.set('empresa', ''); toast('Empresa ocultada'); telaEmpresas(); };
     $('#eS').onclick = async () => {
@@ -462,9 +482,13 @@ function empresaForm(e) {
       if (!o.fantasia) return toast('Informe o nome da empresa.');
       if (o.cnpj !== (d.cnpj || '')) { if (c && c.length !== 14) return toast('O CNPJ precisa ter 14 números. Se ainda não tiver, deixe em branco.', 5000); o.cnpj = c.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5'); }
       if (!o.razao) o.razao = o.fantasia;
+      const tp = lerTipo(); if (!tp) return; Object.assign(o, tp);
       const outra = (await DB.all('empresas')).find(x => x.id !== d.id && ((c && dig(x.cnpj) === c && o.cnpj !== d.cnpj) || (o.codigo && x.codigo === o.codigo && o.codigo !== d.codigo)));
       if (outra) return toast(`Já existe empresa com este ${c && dig(outra.cnpj) === c ? 'CNPJ' : 'código'}: ${nomeEmp(outra)}${outra.ativo === 'Não' ? ' (oculta)' : ''}.`, 6000);
-      $('#eS').disabled = true; const n = Object.assign({}, d, o, { id: d.id || uid(), ativo: 'Sim' }); fim(); await salvarEmpresa(n); toast(novo ? 'Empresa cadastrada' : 'Cadastro atualizado'); await escolher(n.id);
+      $('#eS').disabled = true; const n = Object.assign({}, d, o, { id: d.id || uid(), ativo: 'Sim' }); fim(); await salvarEmpresa(n); toast(novo ? 'Empresa cadastrada' : 'Cadastro atualizado');
+      if (arq) { let ok = false; if (navigator.onLine && !servidorVelho()) { busy(true, 'Enviando contrato…'); try { await sincronizar(); await esperarSync(); await api('anexarContrato', S.token, { empresa: n.id, nome: arq.name, b64: await lerB64(arq) }); ok = true; } catch (x) { } finally { busy(false); } }
+        toast(ok ? 'Cadastro salvo e contrato anexado' : 'Cadastro salvo, mas o contrato não foi enviado. Anexe de novo em Editar cadastro, com internet.', ok ? 3200 : 7000); }
+      await escolher(n.id);
     };
   });
 }
@@ -504,7 +528,7 @@ function home() {
   const val = validadesDe(S.empresaId), vv = val.filter(x => x.st === 'vencido'), va = val.filter(x => x.st === 'avencer');
   $('#view').innerHTML = `
    <div class="cab"><div><small>Empresa em atendimento</small><h1>${esc(nomeEmp(e))}</h1></div><div class="cbtns">${perm().sol ? '<button id="bSol">Solicitar visita ou serviço</button>' : ''}${isAdm() ? '<button id="bEdE">Editar cadastro</button>' : ''}<button id="bTroca">Trocar empresa</button></div></div>
-   <p class="hint" style="margin:-18px 0 22px">${esc(e.razao || '')}${e.cnpj ? ' · CNPJ ' + esc(e.cnpj) : ''}${e.cnae ? ' · CNAE ' + esc(e.cnae) : ''}${e.grau ? ' · Grau de risco ' + esc(e.grau) : ''}</p>
+   <p class="hint" style="margin:-18px 0 22px">${esc(e.razao || '')}${e.cnpj ? ' · CNPJ ' + esc(e.cnpj) : ''}${e.cnae ? ' · CNAE ' + esc(e.cnae) : ''}${e.grau ? ' · Grau de risco ' + esc(e.grau) : ''}${tipoCli(e) ? ' · ' + esc(tipoCli(e)) + (e.periodicidade && tipoCli(e) !== 'Serviço pontual' ? ' (' + esc(e.periodicidade.toLowerCase()) + ')' : '') : ''}</p>
    ${blocoPend(e.id)}
    ${vv.length ? `<button class="al v" data-m="validade"><em class="i i-alerta"></em> <span><b>Documento(s) vencido(s):</b> ${vv.map(x => esc(x.doc.nome.split(' - ')[0]) + ' (' + fmtD(x.d.vencimento) + ')').join(' · ')}</span><u>Ver</u></button>` : ''}
    ${va.length ? `<button class="al a" data-m="validade"><em class="i i-relogio"></em> <span><b>A vencer em ${DIAS_AVISO} dias:</b> ${va.map(x => esc(x.doc.nome.split(' - ')[0]) + ' (' + fmtD(x.d.vencimento) + ')').join(' · ')}</span><u>Ver</u></button>` : ''}
@@ -4239,16 +4263,17 @@ function contratoForm(e) {
   const adm = isAdm();
   dialogo(`<h3 style="margin-top:0">${esc(nomeEmp(e))}</h3><p class="hint" style="margin-top:-6px">${esc(e.razao || '')}</p>
    <div class="in2">
-    <div class="f"><label>Periodicidade das visitas</label><select id="kP" ${adm ? '' : 'disabled'}><option value="">— sem visita periódica —</option>${PERIODOS.map(p => `<option ${e.periodicidade === p ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
+    ${htmlTipo(e, !adm)}
     <div class="f"><label>Técnica responsável</label><select id="kT" ${adm ? '' : 'disabled'}><option value="">—</option>${tecnicos().map(u => `<option value="${esc(u.id)}" ${e.tecnicoResp === u.id ? 'selected' : ''}>${esc(u.nome)}</option>`).join('')}</select></div>
     <div class="f"><label>Contrato</label><select id="kC" ${adm ? '' : 'disabled'}>${['Ativo', 'Suspenso'].map(c => `<option ${(e.contrato || 'Ativo') === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
     <div class="f"><label>Local / região</label><input id="kL" value="${esc(e.localVisita || '')}" placeholder="Ex.: Distrito Industrial, Centro" ${adm ? '' : 'disabled'}></div>
    </div>
    ${hist.length ? `<div class="grp">Visitas no cronograma</div><div style="max-height:200px;overflow:auto">${hist.map(([i, x]) => `<div class="hint" style="padding:2px 0">${i} ${fmtD(x.data)} · ${x.r ? `${esc(x.r.dados.turno)} · ${esc(nomeUsr(x.r.dados.tecnico))}${(x.r.dados.realizadas || []).length ? ' · ' + esc(x.r.dados.realizadas.join(', ')) : ''}` : 'planilha (histórico)'}</div>`).join('')}</div>` : ''}
    <div class="dlgbar"><button id="kF">Fechar</button><button id="kE">Abrir empresa</button>${adm ? '<button class="pri" id="kS">Salvar</button>' : ''}</div>`, fim => {
-    $('#kF').onclick = () => fim(); $('#kE').onclick = () => { fim(); escolher(e.id); };
+    ligaTipo(e); $('#kF').onclick = () => fim(); $('#kE').onclick = () => { fim(); escolher(e.id); };
     if ($('#kS')) $('#kS').onclick = async () => {
-      await salvarEmpresa(Object.assign({}, e, { periodicidade: $('#kP').value, tecnicoResp: $('#kT').value, contrato: $('#kC').value, localVisita: $('#kL').value.trim() }));
+      const tp = lerTipo(); if (!tp) return;
+      await salvarEmpresa(Object.assign({}, e, tp, { tecnicoResp: $('#kT').value, contrato: $('#kC').value, localVisita: $('#kL').value.trim() }));
       fim(); toast('Empresa atualizada'); if (VIEW) VIEW();
     };
   });

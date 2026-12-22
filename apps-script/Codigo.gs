@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 15;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 16;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 30;              // sem usar por 30 dias, precisa entrar de novo; cada uso renova
 const TENTATIVAS = 5, MIN_BLOQUEIO = 15;   // senha errada: 5 tentativas e o usuário fica 15 minutos bloqueado
@@ -23,7 +23,7 @@ const ABAS = {
   Sessoes: ['token', 'usuario', 'criado', 'expira'],
   Empresas: ['id', 'codigo', 'razao', 'fantasia', 'cnpj', 'cpf', 'cnae', 'atividade', 'grau', 'fone', 'celular', 'email',
     'cep', 'logradouro', 'numero', 'bairro', 'cidade', 'uf', 'matriz', 'situacao', 'ativo', 'atualizado', 'atualizadoPor',
-    'periodicidade', 'tecnicoResp', 'contrato', 'localVisita', 'histVisitas'],
+    'periodicidade', 'tecnicoResp', 'contrato', 'localVisita', 'histVisitas', 'tipoCliente'],
   Registros: ['id', 'empresa', 'modulo', 'data', 'json', 'criado', 'criadoPor', 'atualizado', 'atualizadoPor', 'excluido', 'criadoPorId'],
   Midias: ['chave', 'arquivo', 'registro', 'mime', 'criado', 'criadoPor', 'copia'],
   Config: ['chave', 'valor'],
@@ -108,7 +108,7 @@ function limparLancamentosDeTeste() {
   lock_(() => {
     const p = PropertiesService.getScriptProperties(), quando = agora_();
     const regs = rows_('Registros'), mids = rows_('Midias');
-    const fica = regs.filter(r => r.modulo === 'agenda' || r.modulo === 'interno' || (r.modulo === 'treinamento' && r.empresa === '*')), ficaM = mids.filter(m => /^assinatura:/.test(m.registro));
+    const fica = regs.filter(r => r.modulo === 'agenda' || r.modulo === 'interno' || (r.modulo === 'treinamento' && r.empresa === '*')), ficaM = mids.filter(m => /^(assinatura|contrato)/.test(m.registro));
     // 1. cópia de segurança: se falhar aqui, nada é apagado
     const pasta = pastaRaiz_().createFolder('Backup antes da limpeza ' + quando.slice(0, 16).replace('T', ' ').replace(':', 'h'));
     const copia = db_().copy('Portal ROMSEG – Banco de dados (backup ' + quando.slice(0, 10) + ')');
@@ -149,6 +149,7 @@ function aba_(n) {
     sh.getRange('A:Z').setNumberFormat('@');
   } else if (sh.getLastColumn() < ABAS[n].length) {
     // atualização de versão: acrescenta as colunas novas no cabeçalho
+    const n0 = sh.getMaxColumns(); if (n0 < ABAS[n].length) { sh.insertColumnsAfter(n0, ABAS[n].length - n0); sh.getRange(1, n0 + 1, sh.getMaxRows(), ABAS[n].length - n0).setNumberFormat('@'); }
     sh.getRange(1, 1, 1, ABAS[n].length).setValues([ABAS[n]]).setFontWeight('bold').setBackground('#245b43').setFontColor('#fff');
   }
   return sh;
@@ -207,6 +208,7 @@ const API = {
   midias: midias,
   salvarConfig: salvarConfig,
   limparCronograma: limparCronograma,
+  contratos: contratos, anexarContrato: anexarContrato, baixarContrato: baixarContrato, retirarContrato: retirarContrato,
   encerrarAcessos: encerrarAcessos,
   salvarAssinatura: salvarAssinatura, salvarAssinaturaInstrutor: salvarAssinaturaInstrutor, assinaturaInstrutor: assinaturaInstrutor,
   anexar: anexar,
@@ -457,7 +459,7 @@ function salvarAssinatura(token, b64) {
 
 /* ===================== EMPRESAS ===================== */
 const CAMPOS_EMPRESA = ['codigo', 'razao', 'fantasia', 'cnpj', 'cpf', 'cnae', 'atividade', 'grau', 'fone', 'celular', 'email',
-  'cep', 'logradouro', 'numero', 'bairro', 'cidade', 'uf', 'matriz', 'situacao', 'ativo', 'periodicidade', 'tecnicoResp', 'contrato', 'localVisita', 'histVisitas'];
+  'cep', 'logradouro', 'numero', 'bairro', 'cidade', 'uf', 'matriz', 'situacao', 'ativo', 'periodicidade', 'tecnicoResp', 'contrato', 'localVisita', 'histVisitas', 'tipoCliente'];
 
 function importarEmpresas(token, linhas) {
   const adm = auth_(token, true);
@@ -493,6 +495,32 @@ function salvarEmpresa_(u, o) {
   e.ativo = e.ativo || 'Sim'; e.atualizado = agora_(); e.atualizadoPor = u.login;
   if (novo) append_('Empresas', e); else write_('Empresas', e._row, e);
   return limpa_(e);
+}
+
+/* Contratos dos clientes: só o administrador anexa, vê e retira. Não entram na sincronização:
+   os outros perfis nem ficam sabendo que o arquivo existe. Pasta: Portal ROMSEG / Contratos dos clientes / EMPRESA */
+function contratos(token, emp) {
+  auth_(token, true);
+  return rows_('Midias').filter(m => m.registro === 'contrato:' + String(emp)).map(m => { let nome = 'Contrato'; try { nome = DriveApp.getFileById(m.arquivo).getName(); } catch (e) { } return { chave: m.chave, nome: nome, em: m.criado.slice(0, 10), por: m.criadoPor }; });
+}
+function anexarContrato(token, a) {
+  const u = auth_(token, true); a = a || {};
+  const nome = limpaNome_(a.nome), mime = ANEXOS_[(nome.split('.').pop() || '').toLowerCase()], b64 = String(a.b64 || '');
+  if (!mime) throw Error('Tipo de arquivo não aceito. Use PDF, Word, Excel, JPG ou PNG.');
+  if (!b64 || b64.length > 14000000) throw Error('O arquivo precisa ter até 10 MB.');
+  const e = rows_('Empresas').find(x => x.id === String(a.empresa)); if (!e) throw Error('Empresa não encontrada. Sincronize e tente de novo.');
+  const pasta = subPasta_(subPasta_(pastaRaiz_(), 'Contratos dos clientes'), limpaNome_((e.fantasia || e.razao || 'Sem empresa') + (e.codigo ? ' (cód. ' + e.codigo + ')' : ''))), chave = 'ctr-' + Utilities.getUuid();
+  const arq = pasta.createFile(Utilities.newBlob(Utilities.base64Decode(b64), mime, nome));
+  lock_(() => append_('Midias', { chave: chave, arquivo: arq.getId(), registro: 'contrato:' + e.id, mime: mime, criado: agora_(), criadoPor: u.login }));
+  log_(u, 'anexou contrato', (e.fantasia || e.razao) + ' - ' + nome);
+  return true;
+}
+function contrato_(chave) { const m = rows_('Midias').find(x => x.chave === String(chave) && /^contrato:/.test(x.registro)); if (!m) throw Error('Contrato não encontrado.'); return m; }
+function baixarContrato(token, chave) { auth_(token, true); const m = contrato_(chave); return { mime: m.mime, b64: Utilities.base64Encode(blobMidia_(m).getBytes()) }; }
+/* sai da lista do portal; o arquivo continua na pasta do Drive */
+function retirarContrato(token, chave) {
+  const u = auth_(token, true);
+  return lock_(() => { const m = contrato_(chave); m.registro = m.registro.replace('contrato:', 'contrato-retirado:'); write_('Midias', m._row, m); log_(u, 'retirou contrato', m.registro); return true; });
 }
 
 /* ===================== REGISTROS (todos os módulos) ===================== */
@@ -956,7 +984,7 @@ const EXT_ = { 'image/png': '.png', 'image/jpeg': '.jpg', 'application/pdf': '.p
 function salvarMidia_(u, op) {
   if (ehCliente_(u)) throw Error('Sem permissão.');
   const chave = String(op.chave || ''), b64 = String(op.b64 || ''), mime = String(op.mime || '');
-  if (!/^[\w-]{8,80}$/.test(chave)) throw Error('Foto com identificador inválido.');
+  if (!/^[\w-]{8,80}$/.test(chave) || /^contrato/.test(String(op.registro || ''))) throw Error('Foto com identificador inválido.');
   if (['image/jpeg', 'image/png', 'application/pdf'].indexOf(mime) < 0) throw Error('Tipo de arquivo não aceito.');
   if (b64.length > 700000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) throw Error('Arquivo inválido ou muito grande.');
   if (rows_('Midias').some(x => x.chave === chave)) return {};          // já recebida (reenvio)
@@ -972,6 +1000,7 @@ function midias(token, chaves) {
   const out = {};
   chaves.slice(0, 20).forEach(k => {
     const m = mapa[k]; if (!m) return;
+    if (/^contrato/.test(m.registro)) return;   // contrato de cliente: só por baixarContrato, para o administrador
     if (/^assinatura:/.test(m.registro) && m.registro !== 'assinatura:' + u.id) return;   // assinatura: só para o dono
     try { out[k] = { mime: m.mime, b64: Utilities.base64Encode(blobMidia_(m).getBytes()) }; } catch (e) { }
   });

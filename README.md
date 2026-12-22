@@ -141,6 +141,13 @@ O mural mostra prazos do processo eleitoral, reuniões sem ata e mandatos termin
 - O cliente só recebe do servidor os dados da empresa dele e do módulo `indicador`; a regra está no `Codigo.gs` (`sincronizar`, `salvarRegistro_`, `midias`).
 - Um registro por empresa e mês (`ind-<empresa>-<AAAA-MM>`): acidentes com e sem afastamento, dias perdidos, incidentes, desvios (setor, categoria, EPI, quantidade), conformes e não conformes, horas de treinamento, custo dos EPIs (opcional) e horas trabalhadas.
 
+## Cadastro de empresas
+
+Em **Empresas › + Nova empresa** e **Editar cadastro** (só administrador). *Ocultar empresa* tira das buscas e dos avisos sem apagar nada.
+
+- Tipo de atendimento (`tipoCliente`): Consultoria (diária a bimestral), GRO (trimestral ou semestral) ou Serviço pontual (sem visita periódica).
+- Contratos: só o administrador anexa, abre e retira (`contratos`, `anexarContrato`, `baixarContrato`, `retirarContrato`). Ficam em Portal ROMSEG › Contratos dos clientes e não entram na sincronização.
+
 ## Relatório mensal de indicadores
 
 Em **Empresa › Indicadores › Relatório mensal**, só para a equipe da Romseg. Mesma diagramação do relatório mensal do Portal SMS: pirâmide, taxas de frequência, gravidade e trajeto, desvios, inspeções, capacitação com a lista de treinamentos do mês e investimento em EPI.
@@ -156,7 +163,7 @@ Em **Empresa › Indicadores › Relatório mensal**, só para a equipe da Romse
 - Cada pessoa da equipe cadastra a própria em **seu nome › Minha assinatura**. A imagem fica no Drive (`Assinaturas dos usuários`), nunca neste repositório, e o servidor só a entrega ao dono.
 - Sai nos documentos em que o nome de quem assina é igual ao nome do usuário que está gerando.
 
-Requer o Código.gs versão 15.
+Requer o Código.gs versão 16.
 
 ## Limpeza dos lançamentos de teste
 
