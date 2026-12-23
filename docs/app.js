@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.53';
+const VERSAO_APP = '0.20.54';
 const VERSAO_SERVIDOR = 20;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -1800,7 +1800,7 @@ function audLista() {
    <div class="toolbar"><div style="flex:1"></div>${perm().lancar ? '<button class="pri" id="bNova">+ Nova auditoria</button>' : ''}</div>
    ${regs.length ? `<div style="overflow:auto"><table class="list"><thead><tr><th>Data</th><th class="hide-m">Responsável</th><th>Ocorrências</th><th>Situação</th><th>PDF</th></tr></thead><tbody>
     ${regs.map(r => { const d = r.dados, n = (d.itens || []).length, c = (d.itens || []).filter(p => p.status === 'Concluída').length;
-      return `<tr class="cl" data-id="${esc(r.id)}"><td style="white-space:nowrap">${fmtD(d.data)}${r._pendente ? ' <span class="tag s-na" title="Ainda não enviada ao servidor"><em class="i i-relogio"></em></span>' : ''}</td><td class="hide-m">${esc(d.responsavel) || '—'}</td>
+      return `<tr class="cl" data-id="${esc(r.id)}"><td style="white-space:nowrap">${fmtD(d.data)}${d.hora ? ` <span class="hint">${esc(d.hora)}</span>` : ''}${r._pendente ? ' <span class="tag s-na" title="Ainda não enviada ao servidor"><em class="i i-relogio"></em></span>' : ''}</td><td class="hide-m">${esc(d.responsavel) || '—'}</td>
       <td>${n}${n ? ` <span class="hint">· ${c} concluída(s)</span>` : ''}</td><td><span class="tag ${d.status === 'Finalizada' ? 's-ok' : 's-ab'}">${d.status === 'Finalizada' ? 'Finalizada' : 'Em andamento'}</span></td>
       <td><button class="sm" data-pdf="${esc(r.id)}" title="Baixar PDF" aria-label="Baixar PDF"><em class="i i-doc"></em></button></td></tr>`; }).join('')}
    </tbody></table></div>` : '<div class="empty">Nenhuma auditoria registrada para esta empresa.</div>'}`;
@@ -1820,7 +1820,7 @@ async function carregaAud(id) {
 }
 async function audForm(id) {
   VIEW = null;
-  AUD = id ? await carregaAud(id) : { id: '', data: hoje(), responsavel: S.user.nome, acompanhante: '', comentarios: '', status: 'Em andamento', itens: [novaOc()] };
+  AUD = id ? await carregaAud(id) : { id: '', data: hoje(), hora: new Date().toTimeString().slice(0, 5), responsavel: S.user.nome, acompanhante: '', comentarios: '', status: 'Em andamento', itens: [novaOc()] };
   SUJO = false; renderAud();
 }
 function renderAud() {
@@ -1829,9 +1829,9 @@ function renderAud() {
   $('#view').innerHTML = `<div id="auF"><div class="ttl"><button id="aBack0"><em class="i i-volta"></em> Voltar</button><h2>Auditoria / patrulha</h2>
    ${reg.criadoPor ? `<div class="hint">Criada por ${esc(reg.criadoPor)}${reg.pendente ? ' · <b>aguardando envio</b>' : ''}</div>` : ''}</div>
    <div class="sec"><h2>${esc(nomeEmp(empresa(S.empresaId)))}</h2><div class="in">
-    <div class="f c4"><label>Data</label><input type="date" data-k="data" value="${esc(d.data)}"></div>
-    <div class="f c4"><label>Responsável pela auditoria</label><input ${LS_RESP} data-k="responsavel" value="${esc(d.responsavel)}"></div>
-    <div class="f c4"><label>Acompanhado por</label><input data-k="acompanhante" value="${esc(d.acompanhante)}" placeholder="Nome de quem acompanhou"></div></div></div>
+    <div class="f c6"><label>Data</label><input type="date" data-k="data" value="${esc(d.data)}"></div><div class="f c6"><label>Horário</label><input type="time" data-k="hora" value="${esc(d.hora)}"></div>
+    <div class="f c6"><label>Responsável pela auditoria</label><input ${LS_RESP} data-k="responsavel" value="${esc(d.responsavel)}"></div>
+    <div class="f c6"><label>Acompanhado por</label><input data-k="acompanhante" value="${esc(d.acompanhante)}" placeholder="Nome de quem acompanhou"></div></div></div>
    <div class="grp">Ocorrências</div>
    ${d.itens.map((x, i) => `<div class="qcard" data-oc="${i}"><div class="ocab"><b>Ocorrência ${i + 1}</b>${pode ? `<button type="button" class="sm dan" data-rmo="${i}">Remover</button>` : ''}</div>
     <div class="ocor"><div class="ofoto">${x.foto ? `${x.foto.src ? `<img src="${x.foto.src}" alt="Foto da ocorrência ${i + 1}">` : '<span class="hint">Foto indisponível sem internet</span>'}${pode ? `<button type="button" class="sm dan" data-rmf="${i}">Remover foto</button>` : ''}`
@@ -1871,7 +1871,7 @@ async function salvaAud(finalizar) {
   try {
     for (const x of d.itens) if (x.foto && !x.foto.chave && x.foto.src) x.foto.chave = await guardarMidia(x.foto.src.split(',')[1], 'image/jpeg', d.id);
     d.status = finalizar ? 'Finalizada' : d.status || 'Em andamento';
-    await salvarRegistro('auditoria', d.id, d.data, { data: d.data, responsavel: d.responsavel, acompanhante: d.acompanhante, comentarios: d.comentarios, status: d.status,
+    await salvarRegistro('auditoria', d.id, d.data, { data: d.data, hora: d.hora || '', responsavel: d.responsavel, acompanhante: d.acompanhante, comentarios: d.comentarios, status: d.status,
       itens: d.itens.map(x => Object.assign({}, x, { foto: x.foto && x.foto.chave || '' })) });
     if (navigator.onLine) { busy(true, 'Enviando ao servidor…'); await esperarSync(); busy(false); }
   } finally { busy(false); }
@@ -1886,7 +1886,7 @@ function montaAud(d) {
   return `<div class="insp">${CSS_INSP}
   <div class="ih"><img src="img/logo-doc.png"><div style="flex:1"><div class="ik">Romseg · Segurança e Saúde do Trabalho</div><h1>Relatório de auditoria e plano de ação</h1></div></div>
   <div class="igrid"><div style="flex:2"><small>Empresa</small><b>${esc(e.razao || nomeEmp(e))}</b>${e.cnpj ? `<div style="font-size:8pt;color:#5d6b66">CNPJ ${esc(e.cnpj)}</div>` : ''}</div>
-   <div><small>Data da auditoria</small><b>${fmtD(d.data)}</b></div><div><small>Responsável</small><b>${esc(d.responsavel) || '—'}</b></div><div><small>Acompanhado por</small><b>${esc(d.acompanhante) || '—'}</b></div></div>
+   <div><small>${d.hora ? 'Data e horário' : 'Data da auditoria'}</small><b>${fmtD(d.data)}${d.hora ? ' · ' + esc(d.hora) : ''}</b></div><div><small>Responsável</small><b>${esc(d.responsavel) || '—'}</b></div><div><small>Acompanhado por</small><b>${esc(d.acompanhante) || '—'}</b></div></div>
   <div class="igrid"><div><small>Ocorrências</small><b>${its.length}</b></div><div><small>Abertas</small><b>${q('Aberta')}</b></div><div><small>Em andamento</small><b>${q('Em andamento')}</b></div><div><small>Atrasadas</small><b>${q('Atrasada')}</b></div><div><small>Concluídas</small><b>${q('Concluída')}</b></div></div>
   <h2 style="margin-bottom:6px">Ocorrências e plano de ação</h2>
   ${its.map((x, i) => `<div class="ag pq">${x.foto && x.foto.src ? `<img src="${x.foto.src}">` : ''}<div><div class="agt"><b>${String(i + 1).padStart(2, '0')}${x.local ? ' · ' + esc(x.local) : ''}</b>${chip(x)}</div>
