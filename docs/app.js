@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.68';
+const VERSAO_APP = '0.20.69';
 const VERSAO_SERVIDOR = 24;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -2006,24 +2006,27 @@ function compLista() {
    <div class="cards"><div class="card"><b>${regs.length}</b><span>Auditorias</span></div><div class="card"><b>${fmtN(regs.reduce((a, r) => a + (+r.dados.pessoas || 0), 0))}</b><span>Pessoas observadas</span></div>
     <div class="card"><b>${fmtN(tot)}</b><span>Desvios</span></div><div class="card ${atr ? 'alert' : ''}"><b>${tot ? Math.round(trat / tot * 100) + '%' : '—'}</b><span>Tratados${atr ? ` · ${atr} ${atr === 1 ? 'ação atrasada' : 'ações atrasadas'}` : ''}</span></div></div>
    <div class="toolbar">${ehCliente() && minhas.length > 1 ? `<select id="iE" aria-label="Empresa">${minhas.map(x => `<option value="${esc(x.id)}" ${x.id === S.empresaId ? 'selected' : ''}>${esc(nomeEmp(x))}</option>`).join('')}</select>` : ''}<div style="flex:1"></div><button class="pri" id="bNova">+ Nova auditoria</button></div>
-   ${regs.length ? `<div style="overflow:auto"><table class="list"><thead><tr><th>Data</th><th>Setor</th><th class="hide-m">Auditor</th><th class="hide-m">Pessoas</th><th>Desvios</th></tr></thead><tbody>
+   ${regs.length ? `<div style="overflow:auto"><table class="list"><thead><tr><th>Data</th><th>Setor</th><th class="hide-m">Auditor</th><th class="hide-m">Pessoas</th><th>Desvios</th><th>PDF</th></tr></thead><tbody>
     ${regs.map(r => { const d = r.dados, n = compTot(d), ab = (d.itens || []).filter(x => !compTrat(x)).reduce((a, x) => a + (+x.qtd || 0), 0);
       return `<tr class="cl" data-id="${esc(r.id)}"><td style="white-space:nowrap">${fmtD(d.data)}${d.hora ? ` <span class="hint">${esc(d.hora)}</span>` : ''}${r._pendente ? ' <span class="tag s-na" title="Ainda não enviada ao servidor"><em class="i i-relogio"></em></span>' : ''}</td><td>${esc(d.setor)}</td><td class="hide-m">${esc(d.auditor) || '—'}</td><td class="hide-m">${fmtN(d.pessoas)}</td>
-      <td>${n ? `${fmtN(n)} <span class="tag ${ab ? 's-ab' : 's-ok'}">${ab ? `${fmtN(ab)} a tratar` : 'Tratados'}</span>` : '<span class="tag s-ok">Sem desvio</span>'}</td></tr>`; }).join('')}
+      <td>${n ? `${fmtN(n)} <span class="tag ${ab ? 's-ab' : 's-ok'}">${ab ? `${fmtN(ab)} a tratar` : 'Tratados'}</span>` : '<span class="tag s-ok">Sem desvio</span>'}</td><td><button class="sm" data-pdf="${esc(r.id)}" title="Baixar PDF" aria-label="Baixar PDF"><em class="i i-doc"></em></button></td></tr>`; }).join('')}
    </tbody></table></div>` : '<div class="empty">Nenhuma auditoria comportamental registrada para esta empresa.</div>'}`;
   if (!ehCliente()) ligaVolta();
   if ($('#iE')) $('#iE').onchange = ev => { S.empresaId = ev.target.value; kv.set('empresa', S.empresaId); compLista(); };
   $('#bNova').onclick = () => { if (!compVelho()) compForm(); };
   $$('tr[data-id]').forEach(tr => tr.onclick = () => compForm(tr.dataset.id));
+  $$('[data-pdf]').forEach(b => b.onclick = async ev => { ev.stopPropagation(); pdfComp(await carregaComp(b.dataset.pdf)); });
   window.scrollTo(0, 0);
+}
+async function carregaComp(id) {
+    const r = S.registros.find(x => x.id === id), d = JSON.parse(JSON.stringify(r.dados)); d.id = r.id; d.itens = d.itens || []; d._reg = { criadoPor: r.criadoPor, criadoPorId: r.criadoPorId, pendente: r._pendente };
+    const ch = d.itens.map(x => x.foto).filter(Boolean); let m = {}; if (ch.length) { busy(true, 'Abrindo auditoria…'); try { m = await obterMidias(ch); } finally { busy(false); } }
+    d.itens.forEach(x => { x.foto = x.foto ? { chave: x.foto, src: m[x.foto] || null } : null; }); return d;
 }
 async function compForm(id) {
   VIEW = null;
-  if (id) {
-    const r = S.registros.find(x => x.id === id), d = JSON.parse(JSON.stringify(r.dados)); d.id = r.id; d.itens = d.itens || []; d._reg = { criadoPor: r.criadoPor, criadoPorId: r.criadoPorId, pendente: r._pendente };
-    const ch = d.itens.map(x => x.foto).filter(Boolean); let m = {}; if (ch.length) { busy(true, 'Abrindo auditoria…'); try { m = await obterMidias(ch); } finally { busy(false); } }
-    d.itens.forEach(x => { x.foto = x.foto ? { chave: x.foto, src: m[x.foto] || null } : null; }); CMP = d;
-  } else CMP = { id: '', data: hoje(), hora: new Date().toTimeString().slice(0, 5), auditor: S.user.nome, setor: '', pessoas: '', reconhecimento: '', condicao: '', obs: '', itens: [] };
+  if (id) CMP = await carregaComp(id);
+  else CMP = { id: '', data: hoje(), hora: new Date().toTimeString().slice(0, 5), auditor: S.user.nome, setor: '', pessoas: '', reconhecimento: '', condicao: '', obs: '', itens: [] };
   SUJO = false; renderComp();
 }
 function renderComp() {
@@ -2047,7 +2050,7 @@ function renderComp() {
       ${x.resolvido === 'Não' ? `${cp(i, 'acao', 'Ação ou recomendação *', 'c12', 'area')}${cp(i, 'resp', 'Responsável *', 'c4')}${cp(i, 'prazo', 'Prazo *', 'c4', 'date')}<div class="f c4"><label>Situação</label><select data-o="${i}.status">${ST_PLANO.map(t => `<option ${x.status === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div>` : ''}</div></div></div>`).join('')}
    ${pode ? '<button type="button" id="aAdd">+ Adicionar desvio</button>' : ''}
    <div class="sec" style="margin-top:24px"><h2>Comentários</h2><div class="in">${[['reconhecimento', 'Reconhecimento de trabalho seguro'], ['condicao', 'Condição insegura'], ['obs', 'Observações']].map(([k, l]) => `<div class="f c12"><label>${l}</label><textarea data-k="${k}" rows="2">${esc(d[k])}</textarea></div>`).join('')}</div></div>
-   <div class="formbar">${d.id && perm().excluir ? '<button class="dan" id="aDel">Excluir</button>' : ''}<div style="flex:1"></div><button id="aBack">Voltar</button>${pode ? '<button class="pri" id="aSave">Salvar</button>' : sit ? '<button class="pri" id="aSave">Salvar situação</button>' : ''}</div></div>`;
+   <div class="formbar">${d.id && perm().excluir ? '<button class="dan" id="aDel">Excluir</button>' : ''}<div style="flex:1"></div><button id="aBack">Voltar</button>${pode ? '<button id="aPdf">Salvar e gerar PDF</button>' : '<button id="aPdf">Gerar PDF</button>'}${pode ? '<button class="pri" id="aSave">Salvar</button>' : sit ? '<button class="pri" id="aSave">Salvar situação</button>' : ''}</div></div>`;
   const re = () => { const y = window.scrollY; renderComp(); window.scrollTo(0, y); };
   $$('#cpF [data-k]').forEach(el => el.oninput = () => { d[el.dataset.k] = el.value; SUJO = true; });
   $$('#cpF [data-o]').forEach(el => el.oninput = el.onchange = () => { const [i, k] = el.dataset.o.split('.'); d.itens[+i][k] = el.value; SUJO = true; });
@@ -2060,9 +2063,30 @@ function renderComp() {
   if (!pode) $$('#cpF input,#cpF textarea,#cpF select').forEach(x => { x.disabled = !(sit && /\.status$/.test(x.dataset.o || '')); });
   $('#aBack').onclick = $('#aBack0').onclick = () => sairTela(compLista);
   if ($('#aSave')) $('#aSave').onclick = async () => { if (await salvaComp()) compLista(); };
+  $('#aPdf').onclick = async () => { if ((pode || SUJO) && !(await salvaComp())) return; await pdfComp(d); compForm(d.id); };
   if ($('#aDel')) $('#aDel').onclick = async () => { if (!(await confirma('Excluir esta auditoria? Os desvios dela saem dos indicadores e as ações saem do plano de ação.', 'Excluir'))) return; await excluirRegistro(S.registros.find(x => x.id === d.id)); SUJO = false; toast('Auditoria excluída'); compLista(); };
   window.scrollTo(0, 0);
 }
+/* relatório da auditoria comportamental, no padrão da patrulha */
+function montaComp(d) {
+  const e = empresa(S.empresaId) || {}, its = d.itens, br = t => esc(t).replace(/\n/g, '<br>'), q = f => its.filter(f).reduce((a, x) => a + (+x.qtd || 0), 0), tot = compTot(d), trat = q(compTrat);
+  const chip = x => compTrat(x) ? '<span class="ich C">Tratado</span>' : atrasada(x) ? '<span class="ich NC">Atrasado</span>' : `<span class="ich AV">${x.status === 'Em andamento' ? 'Em andamento' : 'A tratar'}</span>`, cats = Object.keys(COMP_CAT).map(c => [COMP_CAT[c], q(x => String(x.cod)[0] === c)]).filter(x => x[1]).sort((a, b) => b[1] - a[1]), mx = Math.max(1, ...cats.map(x => x[1]));
+  const com = [['Reconhecimento de trabalho seguro', d.reconhecimento], ['Condição insegura', d.condicao], ['Observações', d.obs]].filter(x => String(x[1] || '').trim());
+  return `<div class="insp">${CSS_INSP}
+  <div class="ih"><img src="img/logo-doc.png"><div style="flex:1"><div class="ik">Romseg · Segurança e Saúde do Trabalho</div><h1>Relatório de auditoria comportamental</h1></div></div>
+  <div class="igrid"><div style="flex:2"><small>Empresa</small><b>${esc(e.razao || nomeEmp(e))}</b>${e.cnpj ? `<div style="font-size:8pt;color:#5d6b66">CNPJ ${esc(e.cnpj)}</div>` : ''}</div>
+   <div><small>${d.hora ? 'Data e horário' : 'Data'}</small><b>${fmtD(d.data)}${d.hora ? ' · ' + esc(d.hora) : ''}</b></div><div><small>Setor ou área</small><b>${esc(d.setor)}</b></div><div><small>Auditor</small><b>${esc(d.auditor)}</b></div></div>
+  <div class="igrid"><div><small>Pessoas observadas</small><b>${fmtN(d.pessoas)}</b></div><div><small>Desvios</small><b>${fmtN(tot)}</b></div><div><small>Tratados</small><b>${fmtN(trat)}</b></div><div><small>A tratar</small><b>${fmtN(tot - trat)}</b></div></div>
+  ${cats.length > 1 ? `<div class="pq"><h2 style="margin-bottom:6px">Desvios por categoria</h2>${cats.map(([t, n]) => `<div style="display:flex;align-items:center;gap:10px;margin-bottom:5px"><div style="width:210px">${t}</div><div style="flex:1"><div style="height:10px;border-radius:5px;background:#007f68;width:${(n / mx * 100).toFixed(1)}%"></div></div><b style="width:28px;text-align:right">${n}</b></div>`).join('')}</div>` : ''}
+  <h2 style="margin:16px 0 6px">Desvios observados</h2>
+  ${its.map((x, i) => `<div class="ag pq">${x.foto && x.foto.src ? `<img src="${x.foto.src}">` : ''}<div><div class="agt"><b>${String(i + 1).padStart(2, '0')} · ${esc(compCat(x.cod))}: ${esc(compItem(x.cod))}</b>${chip(x)}</div>
+    <small>Desvio${+x.qtd > 1 ? ` (${x.qtd} ocorrências)` : ''}</small>${br(x.desc) || '—'}<small>${x.resolvido === 'Sim' ? 'Tratamento' : 'Ação ou recomendação'}</small>${x.resolvido === 'Sim' ? 'Resolvido no momento da auditoria.' : br(x.acao) || '—'}
+    ${x.resolvido === 'Sim' ? '' : `<div class="agl"><div><small>Responsável</small>${esc(x.resp) || '—'}</div><div><small>Prazo</small>${fmtD(x.prazo) || '—'}</div><div><small>Situação</small>${esc(x.status || 'Aberta')}</div></div>`}</div></div>`).join('') || '<p>Nenhum desvio foi observado nesta auditoria.</p>'}
+  ${com.map(([t, v]) => `<div class="icom pq"><div class="ilbl">${t}</div>${br(v)}</div>`).join('')}
+  <div class="iass pq"><div style="flex:0 0 48%">${assImg(d.auditor, true)}<b style="color:#20352e">${esc(d.auditor) || '&nbsp;'}</b><br>Auditor</div></div>
+  <div class="irod">Portal ROMSEG · Gestão Integrada de SST</div></div>`;
+}
+const pdfComp = d => pdfHtml(montaComp(d), 'Auditoria_comportamental_' + d.data + '_' + String(nomeEmp(empresa(S.empresaId))).replace(/[^\wÀ-ú]+/g, '_').slice(0, 30) + '.pdf');
 async function salvaComp() {
   const d = CMP, no = t => (toast(t, 5000), false), vz = v => !String(v == null ? '' : v).trim(), int = v => /^[1-9]\d{0,4}$/.test(String(v).trim()); if (compVelho()) return false;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data || '')) return no('Informe a data da auditoria.');

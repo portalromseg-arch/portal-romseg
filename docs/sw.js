@@ -1,7 +1,7 @@
 /* Guarda o app no aparelho para abrir sem internet.
    Com internet, sempre busca a versão mais nova (e atualiza a cópia guardada);
    sem internet, usa a cópia guardada. */
-const VERSAO = 'romseg-v123';
+const VERSAO = 'romseg-v124';
 const ARQUIVOS = ['./', 'index.html', 'estilo.css', 'app.js', 'config.js', 'manifest.webmanifest',
   'img/logo-doc.png', 'img/simbolo.png', 'img/nome.png', 'img/entrada.svg', 'fontes/kanit-500.woff2', 'fontes/public-400.woff2', 'fontes/public-600.woff2', 'img/icon-192.png', 'img/icon-512.png', 'img/corpo.png', 'fontes/kanit-500.ttf', 'fontes/public-400.ttf', 'fontes/public-600.ttf', 'lib/html2pdf.bundle.min.js', 'lib/xlsx.full.min.js'];
 
