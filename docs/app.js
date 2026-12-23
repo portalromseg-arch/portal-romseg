@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.73';
+const VERSAO_APP = '0.20.74';
 const VERSAO_SERVIDOR = 26;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -2371,19 +2371,33 @@ function indLista() {
   $$('[data-mes]').forEach(b => b.onclick = () => indForm(b.dataset.mes));
   window.scrollTo(0, 0);
 }
+/* RIOs do mês, por data da ocorrência: já entram na contagem dos dados mensais (a pessoa acrescenta só o que não tem RIO).
+   O cliente não recebe o RIO; o servidor manda só número, data, tipo e área em cfg.rios */
+function riosMes(emp, mes) {
+  const l = (ehCliente() ? ((S.cfg || {}).rios || []).filter(x => x.empresa === emp).map(x => ({ d: x })) : S.registros.filter(r => r.modulo === 'rio' && !r.excluido && r.empresa === emp).map(r => ({ d: r.dados })).concat(rascTodos(emp).map(x => ({ d: x.d, rasc: true }))));
+  const tipo = d => d.tipoOcorr === 'Incidente' ? 'incidentes' : d.tipoOcorr !== 'Acidente' ? '' : (d.tipoAcid || []).includes('Acidente de trajeto') ? 'trajeto' : { 'Fatal': 'fatais', 'Com afastamento': 'comAfast', 'Sem afastamento': 'semAfast' }[d.classif] || '?';
+  return l.filter(x => String(x.d.data || '').slice(0, 7) === mes && x.d.tipoOcorr !== 'Desvio crítico').map(x => ({ k: x.rasc ? '' : tipo(x.d), rasc: !!x.rasc, num: x.d.num ? numStr(x.d) : '', data: x.d.data, area: String(x.d.area || '').trim().slice(0, 80), tipo: x.d.tipoOcorr, classif: x.d.classif })).sort((a, b) => a.data.localeCompare(b.data));
+}
+const RIO_TP = { fatais: 'acidente fatal', comAfast: 'acidente com afastamento', semAfast: 'acidente sem afastamento', incidentes: 'incidente', trajeto: 'acidente de trajeto', '?': 'acidente sem classificação no RIO', '': 'RIO ainda não salvo' };
 function indForm(mes) {
   VIEW = null; SUJO = false;
   const id = 'ind-' + S.empresaId + '-' + mes, r = S.registros.find(x => x.id === id && !x.excluido), d = Object.assign({ mes, desvios: [], treinos: [], semDesvios: false, obs: '' }, r ? JSON.parse(JSON.stringify(r.dados)) : {});
+  // o que já tem RIO vem contado, com a área, nos campos ainda em branco
+  const rm = riosMes(S.empresaId, mes), rN = k => rm.filter(x => x.k === k).length, rA = k => { const m = {}; rm.filter(x => x.k === k).forEach(x => { const c = norm(x.area); (m[c] = m[c] || { area: x.area, qtd: 0 }).qtd++; }); return Object.values(m); };
+  d.areas = d.areas || {};
+  if (ehCliente() || perm().lancar) ['fatais', 'comAfast', 'semAfast', 'incidentes', 'trajeto'].forEach(k => { if (rN(k) && (d[k] === '' || d[k] == null)) { d[k] = rN(k); if (IND_AREA[k]) d.areas[k] = rA(k); } });
+  const avRio = () => { if (!rm.length) return ''; const sv = rm.filter(x => !x.rasc), ab = rm.length - sv.length, sc = rN('?'), n = sv.length, menos = ['fatais', 'comAfast', 'semAfast', 'incidentes', 'trajeto'].some(k => (+d[k] || 0) < rN(k));
+    return `<div class="aviso" id="iRio"><b>${ehCliente() ? 'Sua empresa' : 'Esta empresa'} teve ${rm.length === 1 ? '1 RIO aberto' : rm.length + ' RIOs abertos'} neste mês.</b>${rm.map(x => `<div>• RIO ${x.num ? 'nº ' + esc(x.num) + ', ' : ''}${fmtD(x.data)}: ${RIO_TP[x.k]}${x.area ? ', ' + esc(x.area) : ''}</div>`).join('')}<div style="margin-top:6px">${menos ? 'Confira a contagem abaixo: ela tem menos ocorrências do que os RIOs.' : n - sc > 0 ? `${n - sc === 1 ? 'Ele já está' : 'Eles já estão'} na contagem abaixo. Acrescente só o que aconteceu e não tem RIO.` : ''}${sc ? ' O acidente sem classificação não entra sozinho: informe no campo certo.' : ''}${ab ? ' O RIO ainda não salvo só entra na contagem quando for concluído.' : ''}</div></div>`; };
   const pode = ehCliente() || perm().lancar, hc = horasPortal(S.empresaId, mes), dv = desvMes(S.empresaId, mes, d);
-  $('#view').innerHTML = topo(mesExt(mes)) + `<div id="inF"><p class="hint" style="margin-top:-10px">${esc(nomeEmp(empresa(S.empresaId)))} · Se não houve nada no mês, informe 0. Deixe em branco só o que ainda não sabe.</p>
+  $('#view').innerHTML = topo(mesExt(mes)) + `<div id="inF"><p class="hint" style="margin-top:-10px">${esc(nomeEmp(empresa(S.empresaId)))} · Se não houve nada no mês, informe 0. Deixe em branco só o que ainda não sabe.</p>${avRio()}
    ${secAc(IND_SECOES[0])}
    <div class="sec"><h2>Desvios</h2><div class="in"><div class="c12"><p style="margin:0 0 4px">${dv.n ? `<b>${fmtN(dv.tot)}</b> desvio(s), <b>${fmtN(dv.trat)}</b> tratado(s), em ${dv.n} auditoria(s) comportamental(is) neste mês.` : dv.tot == null ? 'Nenhuma auditoria comportamental neste mês.' : `<b>${fmtN(dv.tot)}</b> desvio(s) informados no modelo antigo.`}</p><p class="hint" style="margin:0 0 12px">Os desvios vêm sozinhos da auditoria comportamental. Não é preciso digitar aqui.</p><button type="button" class="sm" id="iCp">Abrir auditoria comportamental</button></div></div></div>
    ${IND_SECOES.slice(1).map(secInd).join('')}
-   <div class="sec"><h2>Treinamentos realizados no mês</h2><div class="in"><div class="c12"><p class="hint" style="margin:0 0 12px">Informe os que a própria empresa fez. Os realizados pela Romseg entram sozinhos no relatório.</p><div id="tL"></div></div></div></div>
+   <div class="sec"><h2>Treinamentos realizados no mês</h2><div class="in"><div class="c12"><p class="hint" style="margin:0 0 12px">Informe os que a própria empresa fez. Os realizados pela Romseg entram sozinhos no relatório. A foto do treinamento sai no relatório; o arquivo (lista de presença, por exemplo) fica só guardado no portal.</p><div id="tL"></div></div></div></div>
    <div class="sec"><h2>Observações</h2><div class="in"><div class="f c12"><textarea id="iO" rows="2" aria-label="Observações">${esc(d.obs)}</textarea></div></div></div>
    <div class="formbar"><button id="iV">Voltar</button>${pode ? '<button class="pri" id="iS">Salvar</button>' : ''}</div></div>`;
   // acidentes e incidentes: uma linha por tipo, com quantidade e área lado a lado
-  function secAc([t, cs]) { return `<div class="sec"><h2>${t}</h2><div class="in"><div class="c12"><datalist id="lsAr"></datalist><div class="oc och"><span>Ocorrência</span><span>Quantidade</span><span>Área</span></div>${cs.map(([k, l]) => { const m = l.match(/^(.*?)(?: \((.*)\))?$/); return `<div class="oc"><label class="ocn" for="i_${k}">${m[1]}${m[2] ? `<small>${m[2]}</small>` : ''}</label><div class="f"><label class="ocm" for="i_${k}">Quantidade</label><input id="i_${k}" data-n="${k}" inputmode="numeric" autocomplete="off" value="${esc(fmtN(d[k]))}"></div>${IND_AREA[k] ? `<div class="f"><span class="lbl ocm">Área</span><div data-arc="${k}"></div></div>` : '<span class="hint ocs">Não pede área</span>'}</div>`; }).join('')}</div></div></div>`; }
+  function secAc([t, cs]) { return `<div class="sec"><h2>${t}</h2><div class="in"><div class="c12"><datalist id="lsAr"></datalist><div class="oc och"><span>Ocorrência</span><span>Quantidade</span><span>Área</span></div>${cs.map(([k, l]) => { const m = l.match(/^(.*?)(?: \((.*)\))?$/); return `<div class="oc"><label class="ocn" for="i_${k}">${m[1]}${m[2] ? `<small>${m[2]}</small>` : ''}${rN(k) ? `<small class="ocr">${rN(k)} com RIO</small>` : ''}</label><div class="f"><label class="ocm" for="i_${k}">Quantidade</label><input id="i_${k}" data-n="${k}" inputmode="numeric" autocomplete="off" value="${esc(fmtN(d[k]))}"></div>${IND_AREA[k] ? `<div class="f"><span class="lbl ocm">Área</span><div data-arc="${k}"></div></div>` : '<span class="hint ocs">Não pede área</span>'}</div>`; }).join('')}</div></div></div>`; }
   function secInd([t, cs]) { return `<div class="sec"><h2>${t}</h2><div class="in">${cs.map(([k, l, tp]) => `<div class="f c4"><label for="i_${k}">${l}</label><input id="i_${k}" data-n="${k}" inputmode="${tp ? 'decimal' : 'numeric'}" autocomplete="off" value="${esc(fmtN(d[k], tp))}">${k === 'horasTreino' ? `<span class="hint">${hc.length ? 'Somadas sozinhas no relatório, não inclua aqui:<br>' + hc.map(x => `${esc(x.nome)}: ${x.n} pessoa(s) × ${fmtN(x.h)} h = <b>${fmtN(x.t)} h</b>`).join('<br>') : 'Informe só os treinamentos que a própria empresa fez. Os da Romseg, o relatório soma sozinho.'}</span>` : ''}</div>`).join('')}</div></div>`; }
   // onde aconteceu: o campo Área abre quando a quantidade é maior que zero; com mais de uma área, a soma das áreas tem de dar o total
   d.areas = d.areas || {};
@@ -2391,10 +2405,12 @@ function indForm(mes) {
   const vAr = k => { const v = numBR($('#i_' + k).value); return Number.isInteger(v) && v > 0 ? v : 0; };
   $('#lsAr').innerHTML = areasSug.map(x => `<option value="${esc(x)}">`).join('');
   const linA = k => {
-    const v = vAr(k), cx = $(`[data-arc="${k}"]`); if (v && !(d.areas[k] || []).length) d.areas[k] = [{ area: '', qtd: '' }];
+    const v = vAr(k), cx = $(`[data-arc="${k}"]`);
+    // passou do que tem RIO: a área do RIO fica como está e abre uma linha para o restante
+    { const l = d.areas[k] || [], rc = rN(k), ex = l.find(x => x._r); if (rc) { if (ex) { const o = l.filter(x => x !== ex).reduce((a, x) => a + (+x.qtd || 0), 0); if (v > o) ex.qtd = v - o; else l.splice(l.indexOf(ex), 1); } else if (v > rc && l.length && l.every(x => x.area) && JSON.stringify(l.map(x => [norm(x.area), +x.qtd]).sort()) === JSON.stringify(rA(k).map(x => [norm(x.area), x.qtd]).sort())) l.push({ area: '', qtd: v - rc, _r: 1 }); } } if (v && !(d.areas[k] || []).length) d.areas[k] = [{ area: '', qtd: '' }];
     const l = v ? d.areas[k] : [{ area: '', qtd: '' }], n = l.length > 1; if (v && !n) l[0].qtd = v;
     cx.innerHTML = l.map((x, i) => `<div class="ocl"><input data-ar="${k}.${i}.area" list="lsAr" autocomplete="off" maxlength="80" aria-label="${IND_AREA[k]}: área${n ? ' ' + (i + 1) : ''}" placeholder="${v ? 'Onde aconteceu' : ''}" value="${esc(x.area)}"${v && pode ? '' : ' disabled'}>${n ? `<input class="ocq" data-ar="${k}.${i}.qtd" inputmode="numeric" aria-label="Quantidade na área ${i + 1}" placeholder="Qtd." value="${esc(x.qtd)}"${pode ? '' : ' disabled'}>${pode ? `<button type="button" class="sm dan" data-arx="${i}" aria-label="Remover área">✕</button>` : ''}` : ''}</div>`).join('') + (pode && v > 1 ? '<button type="button" class="lnk" data-arn>+ Outra área</button>' : '');
-    cx.querySelectorAll('[data-ar]').forEach(el => el.oninput = () => { const [, i, c] = el.dataset.ar.split('.'); d.areas[k][+i][c] = el.value; SUJO = true; });
+    cx.querySelectorAll('[data-ar]').forEach(el => el.oninput = () => { const [, i, c] = el.dataset.ar.split('.'); d.areas[k][+i][c] = el.value; if (c === 'qtd') delete d.areas[k][+i]._r; SUJO = true; });
     cx.querySelectorAll('[data-arx]').forEach(b => b.onclick = () => { d.areas[k].splice(+b.dataset.arx, 1); SUJO = true; linA(k); });
     const nv = cx.querySelector('[data-arn]'); if (nv) nv.onclick = () => { if (!n) d.areas[k][0].qtd = ''; d.areas[k].push({ area: '', qtd: '' }); SUJO = true; linA(k); $(`[data-ar="${k}.${d.areas[k].length - 1}.area"]`).focus(); };
   };
@@ -2410,7 +2426,7 @@ function indForm(mes) {
     $$('[data-td]').forEach(b => b.onclick = () => { d.treinos.splice(+b.dataset.td, 1); SUJO = true; linT(); });
     $$('[data-tf]').forEach(el => el.onchange = () => { const f = el.files[0]; el.value = ''; if (f && !anxVelho()) poeFoto(+el.dataset.tf, f); });
     $$('[data-ta]').forEach(el => el.onchange = () => { const f = el.files[0], i = +el.dataset.ta; el.value = ''; if (!f || anxVelho()) return;
-      if (/\.(jpe?g|png)$/i.test(f.name)) { if (!d.treinos[i].foto && !d.treinos[i]._foto) return poeFoto(i, f); } else if (!/\.(pdf|docx?|xlsx?)$/i.test(f.name)) return toast('Use PDF, Word, Excel, JPG ou PNG.', 5000);
+      if (!/\.(pdf|docx?|xlsx?|jpe?g|png)$/i.test(f.name)) return toast('Use PDF, Word, Excel, JPG ou PNG.', 5000);
       if (!navigator.onLine) return toast('Para anexar arquivos é preciso estar conectado. A foto pode ser anexada sem internet.', 6000); if (f.size > 10e6) return toast('O arquivo precisa ter até 10 MB.', 5000);
       d.treinos[i]._arq = f; SUJO = true; linT(); });
     $$('[data-tfx]').forEach(b => b.onclick = () => { const x = d.treinos[+b.dataset.tfx]; x.foto = ''; delete x._foto; SUJO = true; linT(); });
@@ -2429,6 +2445,8 @@ function indForm(mes) {
       if (v === null || (!tp && v !== '' && !Number.isInteger(v))) { el.focus(); return toast(`Confira "${l}": use só números${tp ? ' (ex.: 1.250,50)' : ' inteiros'}.`, 5000); }
       d[k] = v;
     }
+    { const f = ['fatais', 'comAfast', 'semAfast', 'incidentes', 'trajeto'].filter(k => d[k] !== '' && d[k] < rN(k));
+      if (f.length && !(await confirma(`Há mais RIOs do que o informado: ${f.map(k => `${RIO_TP[k]}, ${d[k]} informado(s) e ${rN(k)} com RIO`).join('; ')}. Salvar assim mesmo?`, 'Salvar assim'))) return $('#i_' + f[0]) && $('#i_' + f[0]).focus(); }
     for (const k of Object.keys(IND_AREA)) {
       if (!(d[k] > 0)) { delete d.areas[k]; continue; }
       const l = (d.areas[k] || []).filter(x => String(x.area).trim() || (String(x.qtd).trim() && d.areas[k].length > 1)), foco = c => { const el = $(`[data-ar="${k}.${c}"]`); if (el) el.focus(); };
@@ -2461,21 +2479,21 @@ function indForm(mes) {
    Taxas: nº × 1.000.000 ÷ horas trabalhadas, acumuladas no ano. Mês sem horas não entra na conta das taxas. */
 const RP = { nav: '#1f4d3a', ac: '#007f68', gold: '#e0a100', blue: '#2f6fb3', red: '#c0392b', grey: '#e4eae7', txt: '#16241e', mut: '#5a6963' };
 const RP_M = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
-const LIM_PADRAO = { caf: 0.9, saf: 1.9, grav: 38, trei: 1.5 };
-const limInd = () => { try { return Object.assign({}, LIM_PADRAO, JSON.parse((S.cfg || {}).ind_limites || '{}')); } catch (e) { return LIM_PADRAO; } };
 const rpN = (v, d) => Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 });
 const rpR = v => 'R$ ' + rpN(v, 2);
 function rpNice(t) { const b = Math.pow(10, Math.floor(Math.log10(t / 4))), r = t / 4 / b, st = (r <= 1 ? 1 : r <= 2 ? 2 : r <= 2.5 ? 2.5 : r <= 5 ? 5 : 10) * b; return { st, mx: Math.ceil(t / st) * st }; }
 /* linhas (series) e barras (vals) no mesmo desenho */
 function rpGraf(w, h, o) {
   const ml = o.ml || 46, mr = 16, mt = 20, mb = o.mb || 26, pw = w - ml - mr, ph = h - mt - mb, cats = o.cats || RP_M, n = cats.length, ser = o.series || [], lim = o.lim === '' || o.lim == null ? null : +o.lim;
-  const tudo = ser.flatMap(s => s.v).concat(o.vals || [], (o.grupos || []).flatMap(s => s.v)).filter(v => v != null).concat(lim == null ? [] : [lim]), { st, mx } = rpNice(Math.max(o.min || 1, ...tudo) * 1.18);
+  const tudo = ser.flatMap(s => s.v).concat(o.vals || [], (o.grupos || []).flatMap(s => s.v), o.pilha ? cats.map((_, i) => o.pilha.reduce((a, s) => a + (s.v[i] || 0), 0)) : []).filter(v => v != null).concat(lim == null ? [] : [lim]), nc = rpNice(Math.max(o.min || 1, ...tudo) * 1.18), st = o.int ? Math.ceil(nc.st) : nc.st, mx = Math.ceil(nc.mx / st - 1e-9) * st;   // int: contagem, sem fração no eixo
   const X = i => ml + pw * (i + .5) / n, Y = v => mt + ph - v / mx * ph, dec = st % 1 ? (st * 10 % 1 ? 2 : 1) : 0, fy = o.fy || (v => rpN(v, dec)), fv = o.fv || (v => rpN(v)); let g = '';
   const tx = (x, y, t, c, a, neg, extra) => `<text x="${x}" y="${y}" font-size="10" fill="${c}" text-anchor="${a}" ${neg ? 'font-weight="700"' : ''} ${extra || ''}>${esc(t)}</text>`;
   for (let v = 0; v <= mx + 1e-9; v += st) g += `<line x1="${ml}" x2="${w - mr}" y1="${Y(v)}" y2="${Y(v)}" stroke="${RP.grey}"/>` + tx(ml - 6, Y(v) + 3, fy(v), RP.mut, 'end');
   cats.forEach((c, i) => { g += o.rot ? tx(X(i), h - mb + 13, c, RP.mut, 'end', 0, `transform="rotate(-38 ${X(i)} ${h - mb + 13})"`) : tx(X(i), h - 8, c, RP.mut, 'middle'); });
   (o.vals || []).forEach((v, i) => { if (v == null) return; const bw = Math.min(54, pw / n * .55); if (v) g += `<rect x="${X(i) - bw / 2}" y="${Y(v)}" width="${bw}" height="${mt + ph - Y(v)}" rx="3" fill="${o.cor || RP.ac}"/>`; g += tx(X(i), Y(v) - 5, fv(v), RP.txt, 'middle', 1); });
   (o.grupos || []).forEach((s, k, gs) => s.v.forEach((v, i) => { if (v == null) return; const bw = Math.min(26, pw / n * .82 / gs.length), x = X(i) + (k - gs.length / 2) * bw; if (v) g += `<rect x="${x + .75}" y="${Y(v)}" width="${bw - 1.5}" height="${mt + ph - Y(v)}" rx="2" fill="${s.c}"/>`; g += tx(x + bw / 2, Y(v) - 5, fv(v), s.c, 'middle', 1); }));
+  // barras empilhadas: o valor de cada parte dentro da barra (se não couber, logo acima dela) e o total em cima
+  if (o.pilha) cats.forEach((_, i) => { if (o.pilha.every(s => s.v[i] == null)) return; const bw = Math.min(40, pw / n * .62); let t = 0; const fora = []; o.pilha.forEach(s => { const v = s.v[i] || 0; if (!v) return; const y1 = Y(t), y0 = Y(t + v); g += `<rect x="${X(i) - bw / 2}" y="${y0}" width="${bw}" height="${y1 - y0}" fill="${s.c}"/>`; if (y1 - y0 >= 13) g += tx(X(i), (y0 + y1) / 2 + 3.5, fv(v), '#fff', 'middle', 1); else fora.push([v, s.c]); t += v; }); if (fora.length && fora[0][0] === t) fora.length = 0; fora.forEach((q, j) => { g += tx(X(i), Y(t) - 5 - j * 12, fv(q[0]), q[1], 'middle', 1); }); g += tx(X(i), Y(t) - 5 - fora.length * 12, fv(t), RP.txt, 'middle', 1); });
   if (lim != null) g += `<line x1="${ml}" x2="${w - mr}" y1="${Y(lim)}" y2="${Y(lim)}" stroke="${RP.red}" stroke-width="1.5" stroke-dasharray="5 4"/>` + tx(w - mr, Y(lim) - 5, o.limTxt || 'limite ' + rpN(lim, lim % 1 ? 1 : 0), RP.red, 'end');
   ser.forEach((s, k) => { const p = s.v.map((v, i) => v == null ? null : [X(i), Y(v), v]).filter(Boolean); if (!p.length) return;
     if (s.area && p.length > 1) g += `<path d="M${p[0][0]},${mt + ph} ${p.map(q => 'L' + q[0] + ',' + q[1]).join(' ')} L${p[p.length - 1][0]},${mt + ph} Z" fill="${s.c}" opacity=".12"/>`;
@@ -2510,19 +2528,15 @@ function dadosRel(emp, mes) {
   D.desvios = dv.map(x => x.tot); D.desvTratados = dv.map(x => x.trat); D.comp = dv[mi - 1];
   D.soma = a => a.reduce((s, v) => s + (v || 0), 0);
   D.mesDe = a => a[mi - 1];
-  const caf = L.map((d, i) => D.fatais[i] == null && D.comAfast[i] == null ? null : (D.fatais[i] || 0) + (D.comAfast[i] || 0));
-  // acumulada: só entram os meses com horas e com o número informados
-  const taxa = a => { let x = 0, hh = 0; return a.map((v, i) => { if (i >= mi || v == null || !D.horasTrab[i]) return null; x += v; hh += D.horasTrab[i]; return x * 1e6 / hh; }); };
-  D.tCaf = taxa(caf); D.tSaf = taxa(D.semAfast); D.tGrav = taxa(D.diasPerdidos);
   D.pTrei = L.map((d, i) => D.horasTrab[i] && D.horasTreino[i] != null ? D.horasTreino[i] / D.horasTrab[i] * 100 : null);
   const okT = L.map((d, i) => D.pTrei[i] != null), hT = D.soma(D.horasTreino.map((v, i) => okT[i] ? v : 0)), hH = D.soma(D.horasTrab.map((v, i) => okT[i] ? v : 0)); D.pTreiAc = hH ? hT / hH * 100 : null;
   const grupo = f => { const o = {}; D.comp.l.forEach(x => { const k = f(x); if (k) o[k] = (o[k] || 0) + (+x.qtd || 0); }); return Object.keys(o).map(k => [k, o[k]]).sort((a, b) => b[1] - a[1]).slice(0, 9); };
   const cap = t => { t = String(t || '').trim(); return t && t[0].toUpperCase() + t.slice(1).toLowerCase(); };
   D.porCat = grupo(x => x.categoria); D.porEpi = grupo(x => cap(x.epi)); D.porSetor = grupo(x => cap(x.setor));
   // treinamentos do mês: os lançados no portal (turma com presença confirmada ou anterior ao portal) e os que a empresa informou
-  const te = {}, poe = (nome, n) => { nome = String(nome || '').trim(); if (!nome) return; const k = norm(nome).replace(/\s+/g, ' '); te[k] = te[k] || [nome, 0]; te[k][1] += n; };
+  const te = {}, poe = (nome, n, foto) => { nome = String(nome || '').trim(); if (!nome) return; const k = norm(nome).replace(/\s+/g, ' '); te[k] = te[k] || [nome, 0, '']; te[k][1] += n; if (foto && !te[k][2]) te[k][2] = foto; };
   if (perm().trei) eventosTr(emp).filter(r => fimTr(r.dados).slice(0, 7) === mes).forEach(r => poe(r.dados.curso, (r.dados.participantes || []).filter(p => r.dados.k === 'hist' || p.ok).length));
-  ((L[mi - 1] || {}).treinos || []).forEach(x => poe(x.nome, +x.qtd || 0));
+  ((L[mi - 1] || {}).treinos || []).forEach(x => poe(x.nome, +x.qtd || 0, x.foto));
   D.treinos = Object.values(te).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'pt-BR'));
   D.falta = L.slice(0, mi).map((d, i) => d ? faltaInd(d) ? RP_M[i] + ' (incompleto)' : '' : RP_M[i]).filter(Boolean);
   return D;
@@ -2539,50 +2553,48 @@ const CSS_REL = `<style>
  .rpPt{width:100%;border-collapse:collapse}.rpPt th{font-size:12px;color:#5a6963;text-align:right;padding:6px;font-weight:600}.rpPt td{padding:10px 6px;border-bottom:1px solid #e4eae7;text-align:right;font-family:Kanit,Arial,sans-serif;font-size:21px;font-weight:500;color:#1f4d3a}.rpPt td:first-child{text-align:left;font-family:"Public Sans",Arial,sans-serif;font-size:13.5px;font-weight:600;color:#16241e}.rpPt i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:8px}.rpPt tr.hh td{font-size:16px}
  .rpHb{display:flex;align-items:center;gap:8px;font-size:12px;margin:6px 0}.rpHb span{width:44%;flex:none}.rpHb i{height:11px;border-radius:5px;display:block;flex:none}
  .rpLgd{font-size:12px;color:#5a6963;text-align:center}.rpLgd i{display:inline-block;width:10px;height:10px;border-radius:3px;margin:0 5px 0 14px}.rpVz{color:#5a6963;font-size:12.5px;margin:8px 0}
- .rpTb{width:100%;border-collapse:collapse;font-size:12px}.rpTb th{background:#1f4d3a;color:#fff;padding:6px 8px;font-weight:600;text-align:right}.rpTb td{padding:5px 8px;border-bottom:1px solid #edf1ef;text-align:right}.rpTb tr.tt td{font-weight:600;border-top:1px solid #1f4d3a}.rpTb th:first-child,.rpTb td:first-child{text-align:left}
+ .rpTb{width:100%;border-collapse:collapse;font-size:12px}.rpTb th{background:#1f4d3a;color:#fff;padding:6px 8px;font-weight:600;text-align:right}.rpTb td{padding:5px 8px;border-bottom:1px solid #edf1ef;text-align:right}.rpTb tr.tt td{font-weight:600;border-top:1px solid #1f4d3a}.rpTb th:first-child,.rpTb td:first-child{text-align:left}.rpTr td{vertical-align:middle;padding:7px 8px}.rpTr td:first-child{font-size:12.5px}.rpFo{width:112px;height:70px;margin:0 auto;border-radius:6px;background:#f3f7f5 center/cover no-repeat}
+ .rpTo{margin-left:auto;margin-right:8px;font-size:11.5px;color:#5a6963;align-self:center}
+ .rpAr{border-top:1px solid #dfe6e3;margin-top:8px;padding-top:8px}.rpAr p{margin:0 0 4px;font-size:12.5px;line-height:1.45;color:#2c3b35}
  .rpNt{font-size:11.5px;color:#5a6963;margin:0 0 8px}.rpFt{position:absolute;left:40px;right:40px;bottom:16px;display:flex;justify-content:space-between;font-size:11px;color:#5a6963;border-top:1px solid #e4eae7;padding-top:8px}
 </style>`;
 const FOTOS_REL = {};   // fotos dos treinamentos já carregadas neste aparelho (null: não foi possível baixar)
 function rpPaginas(emp, mes) {
-  const D = dadosRel(emp, mes), e = empresa(emp) || {}, mi = D.mi, L = limInd(), Mes = mesExt(mes).split(' ')[0], mL = Mes.toLowerCase(), W = 683, ate = a => a.map((v, i) => i < mi ? v : null), nd = '–';
+  const D = dadosRel(emp, mes), e = empresa(emp) || {}, mi = D.mi, Mes = mesExt(mes).split(' ')[0], mL = Mes.toLowerCase(), W = 683, ate = a => a.map((v, i) => i < mi ? v : null), nd = '–';
   const v0 = (v, d) => v == null ? nd : rpN(v, d), pc = (a, b) => b ? rpN(a / b * 100) + '%' : nd, ult = a => { for (let i = mi - 1; i >= 0; i--) if (a[i] != null) return a[i]; return null; };
   const kpi = (v, l, s, cor) => `<div class="rpK"><b style="color:${cor || RP.nav}">${v}</b><span>${l}</span>${s ? `<small>${s}</small>` : ''}</div>`;
-  const temL = l => l !== '' && l != null, sit = (v, l) => v == null ? [nd, RP.mut, 'sem horas informadas'] : [rpN(v, 2), temL(l) && v > l ? RP.red : RP.nav, temL(l) ? `limite ≤ ${rpN(l, l % 1 ? 1 : 0)} · ${v > l ? 'acima' : 'dentro'}` : 'acumulada no ano'];
   const pags = [], pag = (tit, sub, corpo) => pags.push([tit, sub, corpo]);
-  const cf = sit(ult(D.tCaf), L.caf), sf = sit(ult(D.tSaf), L.saf), gr = sit(ult(D.tGrav), L.grav), f2 = v => rpN(v, 2);
+  // áreas de cada ocorrência, embaixo do gráfico a que se referem: no mês e no ano
+  const arL = (ls, ks) => { const m = {}; let tot = 0, inf = 0; ls.forEach(d => ks.forEach(k => { tot += +(d && d[k]) || 0; ((d && d.areas || {})[k] || []).forEach(a => { const c = norm(a.area).replace(/\s+/g, ' ').trim(), q = +a.qtd || 0; if (!c || !q) return; inf += q; (m[c] = m[c] || [a.area, 0])[1] += q; }); }));
+    if (!tot) return ''; let l = Object.values(m).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'pt-BR')); if (l.length > 6) { const o = l.slice(5); l = l.slice(0, 5).concat([[`outras ${o.length} áreas`, o.reduce((a, x) => a + x[1], 0)]]); }
+    if (tot > inf) l.push(['sem área informada', tot - inf]); return l.map(x => `${esc(x[0].length > 40 ? x[0].slice(0, 39) + '…' : x[0])} <b>${rpN(x[1])}</b>`).join(' · '); };
+  const areasDe = (...ks) => { const a = arL(D.L.slice(0, mi), ks), m = arL([D.L[mi - 1]], ks); return a ? `<div class="rpAr">${m ? `<p><b>Áreas em ${mL}:</b> ${m}</p>` : ''}<p><b>Áreas no ano:</b> ${a}</p></div>` : ''; };
   const lv = [['Fatal', '#7a1f2b', D.fatais, 'FATAL'], ['Acidente com afastamento', '#c0392b', D.comAfast, 'C/ AFASTAMENTO'], ['Acidente sem afastamento', '#c96a12', D.semAfast, 'S/ AFASTAMENTO'], ['Incidentes', '#a87900', D.incidentes, 'INCIDENTES'], ['Desvios', '#2f6fb3', D.desvios, 'DESVIOS']];
-  pag('Pirâmide de controle de risco', '', `<div class="rpRow" style="margin-top:40px;align-items:center"><div style="width:330px;flex:none">${rpPiramide(320, 430, lv)}</div><div style="flex:1"><table class="rpPt"><tr><th></th><th>${Mes}</th><th>Acumulado ${D.ano}</th></tr>${lv.map(x => `<tr><td><i style="background:${x[1]}"></i>${x[0]}</td><td>${v0(D.mesDe(x[2]))}</td><td>${rpN(D.soma(x[2]))}</td></tr>`).join('')}<tr class="hh"><td><i style="background:#9aa7b4"></i>Horas trabalhadas</td><td>${v0(D.mesDe(D.horasTrab))}</td><td>${rpN(D.soma(D.horasTrab))}</td></tr></table></div></div>
-   <div class="rpKp" style="margin-top:56px">${kpi(cf[0], 'Frequência com afastamento (CAF)', cf[2], cf[1])}${kpi(sf[0], 'Frequência sem afastamento (SAF)', sf[2], sf[1])}${kpi(gr[0], 'Taxa de gravidade', gr[2], gr[1])}</div>
-   <p class="rpNt">Taxas acumuladas no ano: ocorrências (ou dias perdidos) × 1.000.000 ÷ horas trabalhadas. A frequência com afastamento inclui os acidentes fatais. Acidentes de trajeto não entram nas taxas.${D.falta.length ? ` <b>Meses sem dados ou incompletos: ${D.falta.join(', ')}.</b> Os acumulados consideram só o que foi informado.` : ''}</p>`);
-  const bl = (t, s, serie, lim, cor) => `<div class="rpCard"><div class="rpCh"><span class="rpCt">${t}</span><span class="rpBig" style="color:${s[1]}">${s[0]}</span></div>${rpGraf(W, 350, { series: [{ v: serie, c: cor, area: 1, f: f2 }], lim, min: temL(lim) ? +lim : 1 })}</div>`;
-  // ocorrências por área: no mês e no ano
-  const tabAr = (ls, tit, vz, max) => { const m = {}, ks = Object.keys(IND_AREA); ls.forEach(d => ks.forEach(k => ((d && d.areas || {})[k] || []).forEach(a => { const c = norm(a.area).replace(/\s+/g, ' ').trim(); if (!c) return; (m[c] = m[c] || { n: a.area, v: ks.map(() => 0) }).v[ks.indexOf(k)] += +a.qtd || 0; })));
-    let l = Object.values(m).sort((a, b) => b.v.reduce((x, y, i) => x + (i === 3 ? 0 : y), 0) - a.v.reduce((x, y, i) => x + (i === 3 ? 0 : y), 0) || b.v[3] - a.v[3] || a.n.localeCompare(b.n, 'pt-BR')); if (l.length > max) { const o = l.slice(max - 1); l = l.slice(0, max - 1).concat({ n: `Outras ${o.length} áreas`, v: ks.map((_, i) => o.reduce((x, y) => x + y.v[i], 0)) }); }
-    return `<div class="rpCard"><div class="rpCt">${tit}</div>${l.length ? `<table class="rpTb"><tr><th>Área</th>${['Fatais', 'Com afastamento', 'Sem afastamento', 'Dias perdidos', 'Incidentes'].map(t => `<th style="width:92px">${t}</th>`).join('')}</tr>${l.map(x => `<tr><td>${esc(x.n)}</td>${x.v.map(v => `<td>${v ? rpN(v) : '–'}</td>`).join('')}</tr>`).join('')}</table>` : `<p class="rpVz">${vz}</p>`}</div>`; };
-  if (D.L.slice(0, mi).some(d => d && Object.keys(d.areas || {}).length)) pag('Ocorrências por área', 'Acidentes, dias perdidos e incidentes informados pela empresa', tabAr([D.L[mi - 1]], `Em ${mL}`, `Nenhuma ocorrência informada por área em ${mL}.`, 14) + tabAr(D.L.slice(0, mi), `No ano, até ${mL}`, '', 16));
-  pag('Taxas de frequência', 'Acumuladas no ano', bl('CAF – Acidentes com afastamento', cf, D.tCaf, L.caf, RP.gold) + bl('SAF – Acidentes sem afastamento', sf, D.tSaf, L.saf, RP.blue));
-  const tj = D.soma(D.trajeto);
-  pag('Taxa de gravidade', 'Acumulada no ano', bl('Dias perdidos', gr, D.tGrav, L.grav, RP.blue) + `<h1 class="sg">Acidentes de trajeto</h1><div class="rpCard"><div class="rpCh"><span class="rpCt">Nº de acidentes registrados no ano</span><span class="rpBig" style="color:${tj ? RP.red : RP.nav}">${D.trajeto.some(v => v != null) ? tj : nd}</span></div>${rpGraf(W, 290, { vals: ate(D.trajeto), cor: RP.blue, min: 3 })}</div>`);
+  pag('Pirâmide de controle de risco', '', `<div class="rpRow" style="margin-top:40px;align-items:center"><div style="width:330px;flex:none">${rpPiramide(320, 430, lv)}</div><div style="flex:1"><table class="rpPt"><tr><th></th><th>${Mes}</th><th>Acumulado ${D.ano}</th></tr>${lv.map(x => `<tr><td><i style="background:${x[1]}"></i>${x[0]}</td><td>${v0(D.mesDe(x[2]))}</td><td>${rpN(D.soma(x[2]))}</td></tr>`).join('')}<tr class="hh"><td><i style="background:#9aa7b4"></i>Horas trabalhadas</td><td>${v0(D.mesDe(D.horasTrab))}</td><td>${rpN(D.soma(D.horasTrab))}</td></tr></table></div></div>${(x => x ? `<div class="rpCard" style="margin-top:40px"><div class="rpCt">Incidentes por área</div>${x}</div>` : '')(areasDe('incidentes'))}${D.falta.length ? `<p class="rpNt" style="margin-top:40px"><b>Meses sem dados ou incompletos: ${D.falta.join(', ')}.</b> Os acumulados consideram só o que foi informado.</p>` : ''}`);
+  // fatais, CAF, SAF, dias perdidos e trajeto: número absoluto, mês a mês
+  const qt = (t, serie, cor, ar, alt) => { const n = D.soma(serie), tem = serie.some(v => v != null); return `<div class="rpCard"><div class="rpCh"><span class="rpCt">${t}</span><span class="rpTo">total no ano</span><span class="rpBig" style="color:${n ? RP.red : tem ? RP.nav : RP.mut}">${tem ? rpN(n) : nd}</span></div>${rpGraf(W, alt || (ar.length > 420 ? 240 : 285), { vals: ate(serie), cor, min: 3, int: 1 })}${ar}</div>`; };
+  // fatais (se houver no ano), com e sem afastamento: um quadro abaixo do outro, na mesma página; a altura do gráfico se ajusta às linhas de áreas
+  { const q = [['Acidentes fatais', D.fatais, ['fatais']], ['Acidentes com afastamento (CAF)', D.comAfast, ['comAfast']], ['Acidentes sem afastamento (SAF)', D.semAfast, ['semAfast']]].slice(D.soma(D.fatais) ? 0 : 1).map(x => [x[0], x[1], areasDe(...x[2])]);
+    const lin = q.reduce((n, x) => n + (x[2].match(/<p>.*?<\/p>/g) || []).reduce((a, p) => a + Math.ceil(p.replace(/<[^>]+>/g, '').length / 95), 0), 0), alt = Math.max(120, Math.min(300, Math.floor((895 - q.length * 92 - lin * 20) / q.length)));
+    pag('Acidentes registrados', 'Número de acidentes por mês', q.map(x => qt(x[0], x[1], RP.red, x[2], alt)).join('')); }
+  pag('Gravidade', 'Dias perdidos por mês', qt('Dias perdidos', D.diasPerdidos, RP.red, areasDe('diasPerdidos')) + `<h1 class="sg">Acidentes de trajeto</h1>` + qt('Nº de acidentes registrados', D.trajeto, RP.red, ''));
   const dA = D.soma(D.desvios), tA = D.soma(D.desvTratados), dM = D.mesDe(D.desvios), tM = D.mesDe(D.desvTratados);
   pag('Gerenciamento dos desvios', D.comp.n ? `${rpN(D.comp.n)} ${D.comp.n === 1 ? 'auditoria comportamental' : 'auditorias comportamentais'} e ${rpN(D.comp.pessoas)} ${D.comp.pessoas === 1 ? 'pessoa observada' : 'pessoas observadas'} em ${mL}` : D.comp.tot == null ? `Sem auditoria comportamental em ${mL}` : '', `<div class="rpKp">${kpi(rpN(dA), 'Desvios no ano')}${kpi(pc(tA, dA), 'Tratados no ano', rpN(tA) + ' de ' + rpN(dA))}${kpi(v0(dM), 'Desvios em ' + mL)}${kpi(tM == null ? nd : pc(tM, dM), 'Tratados no mês', tM == null ? 'não informado' : rpN(tM) + ' de ' + rpN(dM))}</div>
-   <div class="rpCard"><div class="rpCt">Desvios detectados e tratados em ${D.ano}</div>${rpGraf(W, 240, { series: [{ v: ate(D.desvios), c: RP.red }, { v: ate(D.desvTratados), c: RP.blue }] })}<div class="rpLgd"><i style="background:${RP.red}"></i>Detectados<i style="background:${RP.blue}"></i>Tratados</div></div>
-   <div class="rpRow"><div class="rpCard" style="flex:1"><div class="rpCt">Por categoria em ${mL}</div>${rpHbar(D.porCat, RP.blue, 'Sem desvios registrados no mês.')}</div><div class="rpCard" style="flex:1"><div class="rpCt">Desvios de EPI, por parte do corpo, em ${mL}</div>${rpHbar(D.porEpi, RP.ac, 'Sem desvios de EPI no mês.')}</div></div>
-   <div class="rpCard"><div class="rpCt">Por setor em ${mL}</div>${rpHbar(D.porSetor, RP.nav, 'Sem desvios registrados no mês.')}</div>`);
+   <div class="rpCard"><div class="rpCt">Desvios detectados e tratados em ${D.ano}</div>${rpGraf(W, 280, { pilha: [{ v: ate(D.desvTratados), c: RP.ac }, { v: ate(D.desvios.map((v, i) => v == null || D.desvTratados[i] == null ? null : Math.max(0, v - D.desvTratados[i]))), c: RP.red }, { v: ate(D.desvios.map((v, i) => D.desvTratados[i] == null ? v : null)), c: '#9aa7b4' }], min: 3, int: 1 })}<div class="rpLgd"><i style="background:${RP.ac}"></i>Tratados<i style="background:${RP.red}"></i>Não tratados${D.desvios.some((v, i) => i < mi && v && D.desvTratados[i] == null) ? '<i style="background:#9aa7b4"></i>Tratamento não informado' : ''}</div></div>
+   <div class="rpRow"><div class="rpCard" style="flex:1"><div class="rpCt">Por categoria em ${mL}</div>${rpHbar(D.porCat, RP.red, 'Sem desvios registrados no mês.')}</div><div class="rpCard" style="flex:1"><div class="rpCt">Desvios de EPI, por parte do corpo, em ${mL}</div>${rpHbar(D.porEpi, RP.red, 'Sem desvios de EPI no mês.')}</div></div>
+   <div class="rpCard"><div class="rpCt">Por setor em ${mL}</div>${rpHbar(D.porSetor, RP.red, 'Sem desvios registrados no mês.')}</div>`);
   const cA = D.soma(D.conformes), nA = D.soma(D.naoConformes), cM = D.mesDe(D.conformes), nM = D.mesDe(D.naoConformes), pf = (c, n) => c + n ? rpN(c / (c + n) * 100, 1) + '%' : nd;
   pag('Inspeções de segurança', 'Itens conformes e não conformes por mês', `<div class="rpKp">${kpi(pf(cA, nA), 'Conformidade no ano')}${kpi(cM == null || nM == null ? nd : pf(cM, nM), 'Conformidade em ' + mL)}${kpi(rpN(nA), 'Itens não conformes no ano', v0(nM) + ' em ' + mL, nA ? RP.red : RP.nav)}</div>
-   <div class="rpCard"><div class="rpCt">Itens conformes e não conformes em ${D.ano}</div>${rpGraf(W, 460, { grupos: [{ v: ate(D.conformes), c: RP.ac }, { v: ate(D.naoConformes), c: RP.red }] })}<div class="rpLgd"><i style="background:${RP.ac}"></i>Conformes<i style="background:${RP.red}"></i>Não conformes</div></div>`);
-  const totP = D.treinos.reduce((n, t) => n + t[1], 0), tabTr = (l, tit) => `<div class="rpCard"><div class="rpCt">${tit}</div>${l.length ? `<table class="rpTb"><tr><th>Treinamento</th><th style="width:120px">Pessoas</th></tr>${l.map(t => `<tr><td>${esc(t[0].length > 80 ? t[0].slice(0, 79) + '…' : t[0])}</td><td>${rpN(t[1])}</td></tr>`).join('')}${l[l.length - 1] === D.treinos[D.treinos.length - 1] ? `<tr class="tt"><td>Total de participações</td><td>${rpN(totP)}</td></tr>` : ''}</table>` : '<p class="rpVz">Nenhum treinamento registrado no mês.</p>'}</div>`;
-  const p2 = v => v == null ? nd : rpN(v, 2) + '%', corT = v => v != null && temL(L.trei) && v < L.trei ? RP.red : RP.nav, mt = temL(L.trei) ? `meta ≥ ${rpN(L.trei, L.trei % 1 ? 1 : 0)}%` : '', pM = D.mesDe(D.pTrei);
-  pag('Capacitação', 'Horas de treinamento ÷ horas trabalhadas', `<div class="rpKp">${kpi(p2(pM), 'No mês', mt, corT(pM))}${kpi(p2(D.pTreiAc), 'Acumulado de ' + D.ano, mt, corT(D.pTreiAc))}${kpi(rpN(D.soma(D.horasTreino)), 'Horas de treinamento no ano', D.soma(D.hPortal) ? `inclui ${rpN(D.soma(D.hPortal))} h feitas com a Romseg` : '')}</div>
-   <div class="rpCard">${rpGraf(W, 320, { vals: ate(D.pTrei), cor: RP.gold, lim: L.trei, limTxt: mt, min: 2, fy: v => rpN(v, 1) + '%', fv: v => rpN(v, 2) + '%', ml: 52 })}</div>
-   ${tabTr(D.treinos.slice(0, 12), `Treinamentos realizados em ${mL}`)}`);
-  for (let i = 12; i < D.treinos.length; i += 28) pag('Capacitação', 'Continuação', tabTr(D.treinos.slice(i, i + 28), `Treinamentos realizados em ${mL} (continuação)`));
-  // registros enviados pela empresa junto dos dados mensais: seis fotos por página; os arquivos saem listados pelo nome
-  const reg = ((D.L[mi - 1] || {}).treinos || []).filter(x => x.foto || x.arq), fts = reg.filter(x => x.foto), arqs = reg.filter(x => x.arq), nT = t => esc(t.length > 80 ? t.slice(0, 79) + '…' : t);
-  const tabA = arqs.length ? `<div class="rpCard"><div class="rpCt">Documentos enviados pela empresa</div><table class="rpTb"><tr><th>Treinamento</th><th style="text-align:left">Arquivo</th></tr>${arqs.slice(0, 20).map(x => `<tr><td>${nT(x.nome)}</td><td style="text-align:left;overflow-wrap:anywhere">${nT(x.arq.nome)}</td></tr>`).join('')}</table></div>` : '';
-  for (let i = 0; i < fts.length; i += 6) { const l = fts.slice(i, i + 6), fim = i + 6 >= fts.length; pag('Registros dos treinamentos', `Fotos enviadas pela empresa em ${mL}`, `<div style="display:flex;flex-wrap:wrap;gap:14px;margin-bottom:12px">${l.map(x => `<div class="rpCard" style="width:349px;margin:0;padding:10px">${FOTOS_REL[x.foto] ? `<img src="${FOTOS_REL[x.foto]}" alt="" style="display:block;width:327px;height:214px;object-fit:contain;background:#f3f7f5;border-radius:8px">` : '<div style="height:214px;background:#f3f7f5;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#5a6963">Foto indisponível sem internet</div>'}<div style="font-weight:600;color:#1f4d3a;margin-top:8px;line-height:1.3">${nT(x.nome)}</div><div style="font-size:12px;color:#5a6963">${rpN(x.qtd)} ${+x.qtd === 1 ? 'pessoa' : 'pessoas'}</div></div>`).join('')}</div>${fim && l.length <= 2 && arqs.length <= 8 ? tabA : ''}`);
-    if (fim && !(l.length <= 2 && arqs.length <= 8) && tabA) pag('Registros dos treinamentos', `Documentos enviados pela empresa em ${mL}`, tabA); }
-  if (!fts.length && tabA) pag('Registros dos treinamentos', `Documentos enviados pela empresa em ${mL}`, tabA);
+   <div class="rpCard"><div class="rpCt">Itens conformes e não conformes em ${D.ano}</div>${rpGraf(W, 460, { pilha: [{ v: ate(D.conformes), c: RP.ac }, { v: ate(D.naoConformes), c: RP.red }], min: 3, int: 1 })}<div class="rpLgd"><i style="background:${RP.ac}"></i>Conformes<i style="background:${RP.red}"></i>Não conformes</div></div>`);
+  // tabela de treinamentos: nome, pessoas e, se a empresa mandou, a foto (o arquivo anexado não sai no relatório)
+  const totP = D.treinos.reduce((n, t) => n + t[1], 0), comF = D.treinos.some(t => FOTOS_REL[t[2]]), altT = t => FOTOS_REL[t[2]] ? 85 : 34;
+  const tabTr = (l, tit) => `<div class="rpCard"><div class="rpCt">${tit}</div>${l.length ? `<table class="rpTb rpTr"><tr><th>Treinamento</th><th style="width:100px">Pessoas</th>${comF ? '<th style="width:140px;text-align:center">Foto</th>' : ''}</tr>${l.map(t => `<tr><td>${esc(t[0].length > 80 ? t[0].slice(0, 79) + '…' : t[0])}</td><td>${rpN(t[1])}</td>${comF ? `<td>${FOTOS_REL[t[2]] ? `<div class="rpFo" style="background-image:url(${FOTOS_REL[t[2]]})"></div>` : ''}</td>` : ''}</tr>`).join('')}${l[l.length - 1] === D.treinos[D.treinos.length - 1] ? `<tr class="tt"><td>Total de participações</td><td>${rpN(totP)}</td>${comF ? '<td></td>' : ''}</tr>` : ''}</table>` : '<p class="rpVz">Nenhum treinamento registrado no mês.</p>'}</div>`;
+  const grT = []; { let h = 0, max = 350; D.treinos.forEach(t => { const a = altT(t) + (t[0].length > 48 ? 16 : 0); if (!grT.length || h + a > max) { if (grT.length) max = 790; grT.push([]); h = 0; } grT[grT.length - 1].push(t); h += a; }); }
+  const p2 = v => v == null ? nd : rpN(v, 2) + '%', pM = D.mesDe(D.pTrei);
+  pag('Capacitação', 'Horas de treinamento ÷ horas trabalhadas', `<div class="rpKp">${kpi(p2(pM), 'No mês')}${kpi(p2(D.pTreiAc), 'Acumulado de ' + D.ano)}${kpi(rpN(D.soma(D.horasTreino)), 'Horas de treinamento no ano', D.soma(D.hPortal) ? `inclui ${rpN(D.soma(D.hPortal))} h feitas com a Romseg` : '')}</div>
+   <div class="rpCard">${rpGraf(W, 320, { vals: ate(D.pTrei), cor: RP.ac, min: 1, fy: v => rpN(v, 1) + '%', fv: v => rpN(v, 2) + '%', ml: 52 })}</div>
+   ${tabTr(grT[0] || [], `Treinamentos realizados em ${mL}`)}`);
+  grT.slice(1).forEach(l => pag('Capacitação', 'Continuação', tabTr(l, `Treinamentos realizados em ${mL} (continuação)`)));
   const eA = D.soma(D.custoEpi), eM = D.mesDe(D.custoEpi), efM = D.mesDe(D.efetivo), nE = D.custoEpi.filter(v => v != null).length;
   if (nE) pag('Investimento em EPI', 'Custo mensal informado pela empresa', `<div class="rpKp">${kpi(rpR(eA), 'No ano')}${kpi(eM == null ? nd : rpR(eM), 'Em ' + mL)}${kpi(nE ? rpR(eA / nE) : nd, 'Média mensal')}${kpi(eM != null && efM ? rpR(eM / efM) : nd, 'Por empregado em ' + mL)}</div>
    <div class="rpCard"><div class="rpCt">Custo por mês (R$)</div>${rpGraf(W, 400, { vals: ate(D.custoEpi), cor: RP.ac, ml: 60 })}</div>`);
@@ -2623,15 +2635,6 @@ async function pdfRel(html, nome) {
   } catch (x) { toast(x.message || 'Erro ao gerar o PDF', 5000); return false; }
   finally { w.remove(); busy(false); }
 }
-/* Administração: referências usadas no relatório. Campo em branco = sem limite */
-function limitesInd() {
-  if (!navigator.onLine) return toast('Para alterar os limites é preciso estar conectado.'); if (servidorVelho()) return toast('Atualize antes o servidor (Código.gs, versão ' + VERSAO_SERVIDOR + ').', 6000);
-  const l = limInd(), C = [['caf', 'Taxa de frequência com afastamento (máximo)'], ['saf', 'Taxa de frequência sem afastamento (máximo)'], ['grav', 'Taxa de gravidade (máximo)'], ['trei', 'Horas de treinamento ÷ horas trabalhadas, em % (mínimo)']];
-  dialogo(`<h3 style="margin-top:0">Limites dos indicadores</h3><p class="hint">Aparecem no relatório mensal de todas as empresas. Deixe em branco para não mostrar o limite.</p><div class="in2">${C.map(([k, t]) => `<div class="f"><label for="l_${k}">${t}</label><input id="l_${k}" inputmode="decimal" value="${esc(l[k] === '' ? '' : String(l[k]).replace('.', ','))}"></div>`).join('')}</div><div class="dlgbar"><button id="lF">Cancelar</button><button class="pri" id="lS">Salvar</button></div>`, fim => {
-    $('#lF').onclick = () => fim(); $('#lS').onclick = async () => { const n = {}; for (const [k, t] of C) { const v = numBR($('#l_' + k).value); if (v === null) return toast('Confira: ' + t); n[k] = v; }
-      let c; try { c = await call('Salvando…', 'salvarConfig', S.token, { ind_limites: JSON.stringify(n) }); } catch (e) { return; } S.cfg = c; await kv.set('cfg', c); fim(); toast('Limites salvos'); }; });
-}
-
 /* ===================== PROCESSO DA CIPA (NR-5) ===================== */
 /* Três tipos de registro no módulo "cipa":
    processo – uma gestão (etapas 1 a 6 e 8)
@@ -5868,12 +5871,11 @@ function administracao() {
    <button class="tile adm" data-a="usr"><div class="ic"><em class="i i-user"></em></div><div><b>Usuários e perfis</b><span>Acessos, aprovações e senhas</span></div>${pendUsr() ? `<i class="badge">${pendUsr()}</i>` : ''}</button>
    <button class="tile adm" data-a="docs"><div class="ic"><em class="i i-cal"></em></div><div><b>Documentos e prazos</b><span>Lista do controle de validades</span></div></button>
    <button class="tile adm" data-a="cfg"><div class="ic"><em class="i i-ajuste"></em></div><div><b>Configurações do RIO</b><span>Documento de referência e revisão</span></div></button>
-   <button class="tile adm" data-a="lim"><div class="ic"><em class="i i-graf"></em></div><div><b>Limites dos indicadores</b><span>Referências do relatório mensal</span></div></button>
    <button class="tile adm" data-a="cro"><div class="ic"><em class="i i-cal"></em></div><div><b>Limpar cronograma e últimas visitas</b><span>Para recomeçar o controle de visitas do zero</span></div></button>
    <button class="tile adm" data-a="imp"><div class="ic"><em class="i i-empresa"></em></div><div><b>Importar empresas</b><span>Planilha de cadastro (.xlsx)</span></div></button></div>
    <p class="hint" style="margin-top:18px">${sitBk()[0] ? `<span class="tag ${sitBk()[0]}">${sitBk()[1]}</span> ` : ''}${sitBk()[2]}</p>`;
   ligaVolta(mural);
-  const A = { usr: abrirUsuarios, docs: docsConfig, cfg: cfgRio, lim: limitesInd, cro: limpaCrono, imp: telaImportar, vis: telaImportarVisitas };
+  const A = { usr: abrirUsuarios, docs: docsConfig, cfg: cfgRio, cro: limpaCrono, imp: telaImportar, vis: telaImportarVisitas };
   $$('[data-a]').forEach(b => b.onclick = () => A[b.dataset.a]());
 }
 

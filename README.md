@@ -144,7 +144,7 @@ O mural mostra prazos do processo eleitoral, reuniões sem ata e mandatos termin
 
 - É o técnico de segurança da própria empresa cliente (não é da Romseg). Em **Usuários e perfis**, escolha o perfil *Cliente* e a(s) empresa(s) que a pessoa acessa.
 - O cliente só recebe do servidor os dados da empresa dele dos módulos `indicador`, `comportamental`, `extintor` e `auditoria` (patrulha: as finalizadas pela Romseg e as da própria empresa), e os nomes dos técnicos da própria empresa e da Romseg, para escolher o responsável; a regra está no `Codigo.gs` (`sincronizar`, `salvarRegistro_`, `midias`).
-- Um registro por empresa e mês (`ind-<empresa>-<AAAA-MM>`): acidentes com e sem afastamento, dias perdidos, incidentes, conformes e não conformes, horas de treinamento, custo dos EPIs (opcional) e horas trabalhadas. Os desvios vêm das auditorias comportamentais do mês; mês sem auditoria usa o que foi digitado no modelo antigo, se houver. Acidentes, dias perdidos e incidentes pedem também a área (`areas`), que vira a página "Ocorrências por área" do relatório.
+- Um registro por empresa e mês (`ind-<empresa>-<AAAA-MM>`): acidentes com e sem afastamento, dias perdidos, incidentes, conformes e não conformes, horas de treinamento, custo dos EPIs (opcional) e horas trabalhadas. Os desvios vêm das auditorias comportamentais do mês; mês sem auditoria usa o que foi digitado no modelo antigo, se houver. Acidentes, dias perdidos e incidentes pedem também a área (`areas`), que saem no relatório embaixo do gráfico de cada ocorrência (os incidentes, embaixo da pirâmide).
 
 ## Cronograma de serviços
 
@@ -160,13 +160,14 @@ Em **Empresas › + Nova empresa** e **Editar cadastro** (só administrador). *O
 
 ## Relatório mensal de indicadores
 
-Em **Empresa › Indicadores › Relatório mensal**, só para administradores. Mesma diagramação do relatório mensal do Portal SMS: pirâmide, taxas de frequência, gravidade e trajeto, desvios, inspeções, capacitação com a lista de treinamentos do mês e investimento em EPI.
+Em **Empresa › Indicadores › Relatório mensal**, só para administradores. Mesma diagramação do relatório mensal do Portal SMS: pirâmide, número de acidentes com e sem afastamento (CAF e SAF), dias perdidos e trajeto, todos em número absoluto, desvios, inspeções, capacitação com a lista de treinamentos do mês e investimento em EPI.
 
-- Lista de treinamentos do mês: os do portal (turmas com presença confirmada e os anteriores ao portal) somados aos que a empresa informa no lançamento mensal (`treinos`). Cada um aceita uma foto, que sai no relatório, e um arquivo, listado pelo nome (servidor 26).
+- Os números de acidentes e incidentes vêm dos dados mensais, não do RIO. Ao abrir o mês, os RIOs com ocorrência naquele mês aparecem num aviso e já entram, com a área, nos campos em branco (`riosMes`); a pessoa acrescenta o que não tem RIO. O cliente recebe do servidor só número, data, tipo e área (`cfg.rios`, servidor 27).
+- Lista de treinamentos do mês: os do portal (turmas com presença confirmada e os anteriores ao portal) somados aos que a empresa informa no lançamento mensal (`treinos`). Cada um aceita uma foto, que sai na tabela de treinamentos do relatório, e um arquivo, que fica só guardado no portal (servidor 26).
 - A página de EPI só sai se a empresa informou o custo em pelo menos um mês do ano.
 
-- Taxas acumuladas: ocorrências (ou dias perdidos) × 1.000.000 ÷ horas trabalhadas. Meses sem horas ficam fora da conta. Acidente de trajeto tem campo próprio e não entra nas taxas.
-- Limites em **Administração › Limites dos indicadores** (`ind_limites`). Os valores iniciais vieram do Portal SMS.
+- Não há mais taxa por milhão de horas (NBR 14280): os gráficos mostram a quantidade por mês e o total do ano. Fatal, com afastamento e sem afastamento ficam na mesma página, em quadros separados; o de fatal só sai se houver algum no ano, e fatal não entra no CAF. Acidente de trajeto tem campo próprio.
+- Sem limites nem metas. Cores dos gráficos: vermelho para o negativo, verde para o positivo.
 
 ## Assinatura
 
