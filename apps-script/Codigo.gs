@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 27;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 28;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 30;              // sem usar por 30 dias, precisa entrar de novo; cada uso renova
 const TENTATIVAS = 5, MIN_BLOQUEIO = 15;   // senha errada: 5 tentativas e o usuário fica 15 minutos bloqueado
@@ -633,6 +633,7 @@ function salvarIndicador_(u, o, ex, todos) {
   const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, criadoPorId: u.id, excluido: '' };
   r.empresa = emp; r.modulo = 'indicador'; r.data = d.mes + '-01'; r.json = json; r.excluido = ''; r.atualizado = agora_(); r.atualizadoPor = u.login;
   if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
+  try { organizarMidiasTreino_(r, d); } catch (e) { }   // organização do Drive nunca impede salvar
   return { obj: regPub_(r) };
 }
 
@@ -641,6 +642,7 @@ function salvarIndicador_(u, o, ex, todos) {
 function salvarFuncionarios_(u, o, ex, todos) {
   const d = o.dados || {}, emp = String(o.empresa), txt = (x, n) => typeof x === 'string' && x.trim() && x.length <= n;
   if (ehCliente_(u) ? empresasDe_(u).indexOf(emp) < 0 : !PERM[u.perfil].lancar) throw Error('Sem permissão para esta empresa.');
+  if (String(o.id).indexOf('funmes-') === 0) return salvarFunMes_(u, o, ex, todos, emp, d);
   if (String(o.id).indexOf('funcionarios-' + emp + '-') !== 0 || !/^([1-9]|[1-4]\d|50)$/.test(String(o.id).slice(('funcionarios-' + emp + '-').length))) throw Error('Identificador inválido.');
   if (ex && (o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
   if (!Array.isArray(d.l) || d.l.length > 200 || d.l.some(p => !Array.isArray(p) || !txt(p[0], 20) || !txt(p[1], 100) || !txt(p[2], 80))) throw Error('Lista incompleta: cada funcionário precisa de matrícula, nome completo e função.');
@@ -648,6 +650,20 @@ function salvarFuncionarios_(u, o, ex, todos) {
   if (json.length > 48000) throw Error('Registro grande demais. Reduza os textos.');
   const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, criadoPorId: u.id, excluido: '' };
   r.empresa = emp; r.modulo = 'funcionarios'; r.data = String(o.data || '').slice(0, 10); r.json = json; r.excluido = ''; r.atualizado = agora_(); r.atualizadoPor = u.login;
+  if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
+  return { obj: regPub_(r) };
+}
+
+/* O que mudou na lista de funcionários em cada mês: funmes-<empresa>-<AAAA-MM> (quem entrou, quem saiu e o que foi alterado) */
+function salvarFunMes_(u, o, ex, todos, emp, d) {
+  const n = x => Math.max(0, Math.min(100000, Math.floor(Number(x) || 0))), pes = p => Array.isArray(p) && p.length === 3 && p.every(t => typeof t === 'string' && t.length <= 100), lista = l => Array.isArray(l) && l.every(pes);
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(d.mes || '') || String(o.id) !== 'funmes-' + emp + '-' + d.mes) throw Error('Identificador inválido.');
+  if (ex && (o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
+  const g = { mes: d.mes, em: String(d.em || '').slice(0, 10), n: n(d.n), ini: d.ini === true, nEnt: n(d.nEnt), nSai: n(d.nSai), nMud: n(d.nMud) };
+  if (d.ent) { if (!lista(d.ent) || !lista(d.sai) || !Array.isArray(d.mud) || !d.mud.every(p => lista(p) && p.length === 2)) throw Error('Resumo da lista inválido.'); g.ent = d.ent; g.sai = d.sai; g.mud = d.mud; }
+  const json = JSON.stringify(g); if (json.length > 48000) throw Error('Registro grande demais. Reduza os textos.');
+  const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, criadoPorId: u.id, excluido: '' };
+  r.empresa = emp; r.modulo = 'funcionarios'; r.data = d.mes + '-01'; r.json = json; r.excluido = ''; r.atualizado = agora_(); r.atualizadoPor = u.login;
   if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
   return { obj: regPub_(r) };
 }
@@ -1135,6 +1151,24 @@ function organizarMidiasInsp_(r, d, empresas, mapa) {
     } catch (err) { }
   });
 }
+/* Fotos dos treinamentos dos dados mensais: Fotos e assinaturas / EMPRESA (cód.) / Treinamentos informados
+   e renomeia: "2026-12 - NR-35 Trabalho em altura - Foto 01.jpg". Só mexe em foto enviada por este mesmo lançamento */
+function organizarMidiasTreino_(r, d, empresas, mapa) {
+  const itens = ((d && d.treinos) || []).map((x, i) => [x.foto, limpaNome_(x.nome).slice(0, 60).trim() + ' - Foto ' + String(i + 1).padStart(2, '0')]).filter(x => x[0]);
+  if (!itens.length) return;
+  empresas = empresas || rows_('Empresas');
+  if (!mapa) { mapa = {}; rows_('Midias').forEach(x => mapa[x.chave] = x); }
+  const e = empresas.find(x => x.id === r.empresa) || {};
+  const pasta = subPasta_(subPasta_(pastaMidias_(), limpaNome_((e.fantasia || e.razao || 'Sem empresa') + (e.codigo ? ' (cód. ' + e.codigo + ')' : ''))), 'Treinamentos informados');
+  itens.forEach(([k, rot]) => {
+    const m = mapa[k]; if (!m || m.registro !== r.id) return;
+    try {
+      const arq = DriveApp.getFileById(m.arquivo), nome = String(d.mes) + ' - ' + rot + (EXT_[m.mime] || '');
+      if (arq.getName() !== nome) arq.setName(nome);
+      moverPara_(arq, pasta);
+    } catch (err) { }
+  });
+}
 /* Rode uma vez pelo editor para organizar tudo o que já existe no Drive */
 function organizarDrive() {
   const raiz = pastaRaiz_();
@@ -1148,6 +1182,7 @@ function organizarDrive() {
   rows_('Registros').forEach(r => {
     if (r.excluido === 'Sim') return;
     if (r.modulo === 'inspecao' || r.modulo === 'auditoria' || r.modulo === 'comportamental' || r.modulo === 'extintor') { try { organizarMidiasInsp_(r, JSON.parse(r.json || '{}'), empresas, mapa); n++; } catch (e) { } return; }
+    if (r.modulo === 'indicador') { try { organizarMidiasTreino_(r, JSON.parse(r.json || '{}'), empresas, mapa); } catch (e) { } return; }
     if (r.modulo !== 'rio') return;
     try { organizarMidiasRio_(r, JSON.parse(r.json || '{}'), empresas, mapa); n++; } catch (e) { }
   });

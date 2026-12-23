@@ -3,8 +3,8 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.75';
-const VERSAO_SERVIDOR = 27;   // versão do Codigo.gs que este app espera
+const VERSAO_APP = '0.20.76';
+const VERSAO_SERVIDOR = 28;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -2363,40 +2363,67 @@ function indLista() {
   $('#view').innerHTML = (ehCliente() ? `<div class="cab"><div><small>Olá, ${esc(String(S.user.nome).split(' ')[0])}</small><h1>${esc(nomeEmp(e))}</h1></div></div>` : topo('Indicadores')) + `
    <p class="hint" style="margin-top:-8px">Um lançamento por mês, com os dados do estabelecimento. Eles compõem o relatório de indicadores da empresa.</p>${isAdm() ? '<div class="toolbar"><button class="pri" id="iRel"><em class="i i-doc"></em> Relatório mensal</button></div>' : ''}
    <div class="toolbar">${ehCliente() && minhas.length > 1 ? `<select id="iE" aria-label="Empresa">${minhas.map(x => `<option value="${esc(x.id)}" ${x.id === S.empresaId ? 'selected' : ''}>${esc(nomeEmp(x))}</option>`).join('')}</select>` : ''}<select id="iA" aria-label="Ano" style="flex:0 0 130px;min-width:0">${anos.map(a => `<option ${a === IANO ? 'selected' : ''}>${a}</option>`).join('')}</select></div>
-   <div class="tiles" style="margin-bottom:14px"><button class="tile" id="iFu"><div class="ic"><em class="i i-user"></em></div><div><b>Lista de funcionários</b><span>${(i => i ? `${i.n} funcionário(s) · atualizada em ${fmtD(i.em)}` : 'Matrícula, nome e função, para a matriz de treinamento')(funInfo(S.empresaId))}</span></div>${funInfo(S.empresaId) ? '' : '<span class="tag s-na">A enviar</span>'}${SETA}</button></div>
-   <div class="tiles">${meses.map(m => { const r = regs[m], f = r ? faltaInd(r.dados) : 0, d = r && r.dados, dv = desvMes(S.empresaId, m, d).tot;
-     return `<button class="tile" data-mes="${m}"><div class="ic"><em class="i i-cal"></em></div><div><b>${mesExt(m)}</b><span>${r ? `${fmtN(d.horasTrab) || '—'} h trabalhadas · ${dv == null ? 'sem auditoria comportamental' : dv + ' desvio(s)'} · alterado por ${esc(r.atualizadoPor)}` : m === h.slice(0, 7) ? 'Mês em curso' : 'Nada lançado'}</span></div><span class="tag ${!r ? 's-na' : f ? 's-ab' : 's-ok'}">${!r ? 'A lançar' : f ? `Falta(m) ${f}` : 'Completo'}</span>${r && r._pendente ? '<em class="i i-relogio" title="Ainda não enviado"></em>' : ''}${SETA}</button>`; }).join('')}</div>`;
+   <div class="tiles">${meses.map(m => { const r = regs[m], f = r ? faltaInd(r.dados) : 0, d = r && r.dados, dv = desvMes(S.empresaId, m, d).tot, sf = funFalta(S.empresaId, m);
+     return `<button class="tile" data-mes="${m}"><div class="ic"><em class="i i-cal"></em></div><div><b>${mesExt(m)}</b><span>${r ? `${fmtN(d.horasTrab) || '—'} h trabalhadas · ${dv == null ? 'sem auditoria comportamental' : dv + ' desvio(s)'} · alterado por ${esc(r.atualizadoPor)}` : m === h.slice(0, 7) ? 'Mês em curso' : 'Nada lançado'}${(q => q ? ` · lista com ${fmtN(q.n)} funcionário(s)` : '')(funMes(S.empresaId, m))}</span></div><span class="tag ${!r ? 's-na' : f || sf ? 's-ab' : 's-ok'}">${!r ? 'A lançar' : f ? `Falta(m) ${f}` : sf ? 'Falta a lista' : 'Completo'}</span>${r && r._pendente ? '<em class="i i-relogio" title="Ainda não enviado"></em>' : ''}${SETA}</button>`; }).join('')}</div>`;
   if (!ehCliente()) { ligaVolta(); if ($('#iRel')) $('#iRel').onclick = () => relMensal(); }
   if ($('#iE')) $('#iE').onchange = ev => { S.empresaId = ev.target.value; kv.set('empresa', S.empresaId); indLista(); };
   $('#iA').onchange = ev => { IANO = ev.target.value; indLista(); };
-  $('#iFu').onclick = () => { FQ = ''; funTela(); }; $$('[data-mes]').forEach(b => b.onclick = () => indForm(b.dataset.mes));
+  $$('[data-mes]').forEach(b => b.onclick = () => indForm(b.dataset.mes));
   window.scrollTo(0, 0);
 }
-/* ---------- lista de funcionários informada pela empresa ----------
-   Registros "funcionarios" em partes de 200: l = [[matrícula, nome, função]]. Cada importação substitui a lista. Alimenta a matriz de treinamento (baseTr). */
-const funRegs = emp => S.registros.filter(r => r.modulo === 'funcionarios' && !r.excluido && r.empresa === emp).sort((a, b) => +a.id.split('-').pop() - +b.id.split('-').pop());
+/* ---------- lista de funcionários informada pela empresa, mês a mês ----------
+   A lista atual fica nos registros "funcionarios-<empresa>-<parte>", em partes de 200: l = [[matrícula, nome, função]]. Alimenta a matriz de treinamento (baseTr).
+   Cada importação é feita dentro de um mês e guarda o que mudou em "funmes-<empresa>-<AAAA-MM>": ent, sai e mud (de, para), sempre em relação à lista do mês anterior. */
+const FUN_INI = '2026-12';   // antes deste mês a lista não era pedida
+const funRegs = emp => S.registros.filter(r => r.modulo === 'funcionarios' && !r.excluido && r.empresa === emp && !r.dados.mes).sort((a, b) => +a.id.split('-').pop() - +b.id.split('-').pop());
 const funLista = emp => funRegs(emp).flatMap(r => r.dados.l || []).map(([matr, nome, cargo]) => ({ matr, nome, cargo }));
 const funInfo = emp => { const r = funRegs(emp)[0], n = r ? funLista(emp).length : 0; return n ? { n, em: r.dados.em, por: r.atualizadoPor } : null; };
-const funVelho = () => { if (!(S.versaoServ && S.versaoServ < 27)) return false; toast(ehCliente() ? 'A lista de funcionários ainda está sendo liberada. Tente mais tarde.' : 'Atualize antes o servidor (Código.gs, versão 27).', 6000); return true; };
+const funMeses = emp => S.registros.filter(r => r.modulo === 'funcionarios' && !r.excluido && r.empresa === emp && r.dados.mes).sort((a, b) => b.dados.mes.localeCompare(a.dados.mes));
+const funMes = (emp, mes) => { const r = funMeses(emp).find(x => x.dados.mes === mes); return r ? Object.assign({ por: r.atualizadoPor }, r.dados) : null; };
+const funUlt = emp => { const r = funMeses(emp)[0]; return r ? r.dados.mes : ''; };
+const funFalta = (emp, mes) => mes >= FUN_INI && mes > funUlt(emp);   // mês anterior à última lista enviada não fica pendente
+const funVelho = () => { if (!(S.versaoServ && S.versaoServ < 28)) return false; toast(ehCliente() ? 'O envio da lista de funcionários está sendo atualizado. Tente mais tarde.' : 'Atualize antes o servidor (Código.gs, versão 28).', 6000); return true; };
+const funCont = q => q.ini ? 'Primeira lista enviada.' : q.nEnt + q.nSai + q.nMud ? [q.nEnt && `${fmtN(q.nEnt)} ${q.nEnt === 1 ? 'entrou' : 'entraram'}`, q.nSai && `${fmtN(q.nSai)} ${q.nSai === 1 ? 'saiu' : 'saíram'}`, q.nMud && `${fmtN(q.nMud)} com dados alterados`].filter(Boolean).join(', ') + '.' : 'Ninguém entrou nem saiu.';
+/* o que mudou de a para b. Casa pela matrícula; quem sobra dos dois lados com o mesmo nome (único) só trocou de matrícula */
+function funCompara(a, b) {
+  const k = p => norm(p.matr), am = new Map(a.map(p => [k(p), p])), bk = new Set(b.map(k)), mud = []; let ent = b.filter(p => !am.has(k(p))), sai = a.filter(p => !bk.has(k(p)));
+  b.forEach(p => { const x = am.get(k(p)); if (x && (chNome(x.nome) !== chNome(p.nome) || chNome(x.cargo) !== chNome(p.cargo))) mud.push([x, p]); });
+  const um = (l, n) => { const f = l.filter(p => chNome(p.nome) === n); return f.length === 1 ? f[0] : null; };
+  ent.slice().forEach(p => { const n = chNome(p.nome), x = um(sai, n); if (x && um(ent, n)) { mud.push([x, p]); ent = ent.filter(y => y !== p); sai = sai.filter(y => y !== x); } });
+  return { ent, sai, mud };
+}
+const funMudTxt = (x, p) => [chNome(x.nome) !== chNome(p.nome) && `nome: ${x.nome} → ${p.nome}`, norm(x.matr) !== norm(p.matr) && `matrícula: ${x.matr} → ${p.matr}`, chNome(x.cargo) !== chNome(p.cargo) && `função: ${x.cargo} → ${p.cargo}`].filter(Boolean).join('; ');
+/* resumo na tela: quem entrou, quem saiu e o que mudou */
+function funResumo({ ent, sai, mud }) {
+  const bl = (cls, t, l) => l.length ? `<div style="margin:14px 0 0"><span class="tag ${cls}">${t}: ${fmtN(l.length)}</span>${l.slice(0, 200).map(x => `<div style="padding:5px 0;border-bottom:1px solid var(--bd)">${x}</div>`).join('')}${l.length > 200 ? `<div class="hint">e mais ${fmtN(l.length - 200)}</div>` : ''}</div>` : '', pe = p => `${esc(p.nome)}<br><small class="hint">Mat. ${esc(p.matr)} · ${esc(p.cargo)}</small>`;
+  return bl('s-nc', 'Saem da lista', sai.map(pe)) + bl('s-ok', 'Entram na lista', ent.map(pe)) + bl('s-ab', 'Dados alterados', mud.map(([x, p]) => `${esc(p.nome)}<br><small class="hint">${esc(funMudTxt(x, p))}</small>`));
+}
+/* parte da tela do mês que cuida da lista */
+function funSec(emp, mes, pode) {
+  const q = funMes(emp, mes), i = funInfo(emp), ult = funUlt(emp), aberto = mes >= ult, bot = pode && aberto;
+  return `<p style="margin:0 0 4px">${q ? `<b>Lista do mês enviada</b> em ${fmtD(q.em)} por ${esc(q.por)}, com <b>${fmtN(q.n)}</b> funcionário(s). ${funCont(q)}` : !aberto ? `Nenhuma lista enviada neste mês. A lista atual é a de ${mesExt(ult).toLowerCase()}.` : `<b>Falta enviar a lista deste mês.</b>${i ? ` A última tem ${fmtN(i.n)} funcionário(s), de ${fmtD(i.em)}.` : ''}`}</p>
+   ${bot ? `<p class="hint" style="margin:0 0 12px">${i ? 'Baixe a planilha, que já vem com a última lista. Apague quem saiu, inclua quem entrou e importe de volta.' : 'Baixe o modelo, preencha matrícula, nome completo e função de cada funcionário e importe de volta.'} O portal compara com a lista anterior e mostra o que muda antes de gravar.${q ? ' Se importar de novo, a lista deste mês é corrigida.' : ''}</p>` : ''}
+   <div class="cbtns" style="margin:0">${bot ? `<button type="button" id="uX"><em class="i i-doc"></em> ${i ? 'Baixar planilha' : 'Baixar modelo'}</button><label class="btn${q ? '' : ' pri'}">${q ? 'Importar de novo' : 'Importar lista do mês'}<input type="file" id="uI" accept=".xlsx,.xls,.csv" hidden></label>` : ''}${i ? '<button type="button" id="iFn">Ver lista</button>' : ''}</div>`;
+}
 let FQ = '';
-function funTela() {
-  VIEW = funTela; SUJO = false; menu(ehCliente() ? 'graf' : 'empresa'); const emp = S.empresaId, l = funLista(emp), i = funInfo(emp), pode = ehCliente() || perm().lancar;
-  $('#view').innerHTML = topo('Lista de funcionários') + `<p class="hint" style="margin-top:-8px">Matrícula, nome completo e função de quem trabalha hoje na empresa. A lista alimenta a matriz de treinamento.</p>
-   <div class="sec"><h2>Atualizar a lista</h2><div class="in"><div class="c12"><ol style="margin:0 0 14px;padding-left:20px;line-height:1.7"><li>Baixe a planilha${l.length ? ', que já vem com a lista atual' : ' modelo'}.</li><li>${l.length ? 'Inclua quem entrou, apague quem saiu e corrija as funções' : 'Preencha uma linha para cada funcionário'}.</li><li>Importe a planilha de volta.</li></ol>
-    <div class="cbtns" style="margin:0"><button id="uX"><em class="i i-doc"></em> ${l.length ? 'Baixar planilha' : 'Baixar modelo'}</button>${pode ? '<label class="btn pri">Importar planilha<input type="file" id="uI" accept=".xlsx,.xls,.csv" hidden></label>' : ''}</div></div></div></div>
-   ${l.length ? `<div class="toolbar"><input id="uQ" placeholder="Buscar por matrícula, nome ou função…" value="${esc(FQ)}"></div><p class="hint" id="uN"></p><div id="uT"></div>` : '<div class="empty">Nenhuma lista enviada ainda.</div>'}`;
-  ligaVolta(indLista); $('#uX').onclick = () => funXls(emp, l); if ($('#uI')) $('#uI').onchange = e => { const a = e.target.files[0]; e.target.value = ''; if (a && !funVelho()) funImporta(emp, a); };
-  if (!l.length) return window.scrollTo(0, 0);
+function funTela(mes) {
+  VIEW = () => funTela(mes); SUJO = false; menu(ehCliente() ? 'graf' : 'empresa'); const emp = S.empresaId, l = funLista(emp), i = funInfo(emp), q = funMes(emp, mes);
+  $('#view').innerHTML = topo('Lista de funcionários') + `<p class="hint" style="margin-top:-8px">Quem trabalha hoje na empresa, pela última lista enviada. Ela alimenta a matriz de treinamento.</p>
+   ${q && !q.ini && q.nEnt + q.nSai + q.nMud ? `<div class="sec"><h2>O que mudou em ${mesExt(mes).toLowerCase()}</h2><div class="in"><div class="c12"><p style="margin:0">${funCont(q)}</p>${q.ent ? funResumo(funObj(q)) : ''}</div></div></div>` : ''}
+   ${l.length ? `<div class="toolbar"><input id="uQ" placeholder="Buscar por matrícula, nome ou função…" value="${esc(FQ)}"><button id="uX"><em class="i i-doc"></em> Baixar planilha</button></div><p class="hint" id="uN"></p><div id="uT"></div>` : '<div class="empty">Nenhuma lista enviada ainda.</div>'}`;
+  ligaVolta(() => indForm(mes)); if (!l.length) return window.scrollTo(0, 0); $('#uX').onclick = () => funXls(emp, l);
   const lin = () => { const q = norm(FQ), f = l.filter(p => !q || norm(p.matr + ' ' + p.nome + ' ' + p.cargo).includes(q)).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')); $('#uN').textContent = `${i.n} funcionário(s) · atualizada em ${fmtD(i.em)} por ${i.por}${q ? ` · ${f.length} encontrado(s)` : ''}`;
     $('#uT').innerHTML = f.length ? `<table class="list"><thead><tr><th>Matrícula</th><th>Nome completo</th><th>Função</th></tr></thead><tbody>${f.map(p => `<tr><td>${esc(p.matr)}</td><td>${esc(p.nome)}</td><td>${esc(p.cargo)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Ninguém encontrado.</div>'; };
   $('#uQ').oninput = e => { FQ = e.target.value; lin(); }; lin(); window.scrollTo(0, 0);
 }
+const funObj = q => { const o = ([matr, nome, cargo]) => ({ matr, nome, cargo }); return { ent: q.ent.map(o), sai: q.sai.map(o), mud: q.mud.map(([a, b]) => [o(a), o(b)]) }; };
 async function funXls(emp, l) {
   busy(true, 'Gerando planilha…'); try { await carregaXlsx(); const ws = XLSX.utils.aoa_to_sheet([['Matrícula', 'Nome completo', 'Função'], ...l.map(p => [p.matr, p.nome, p.cargo])]); ws['!cols'] = [{ wch: 14 }, { wch: 42 }, { wch: 30 }];
     for (let i = 2; i < Math.max(l.length, 300) + 200; i++) { const c = ws['A' + i]; if (c) c.z = '@'; }   // matrícula como texto: não perde o zero da frente
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Funcionários'); XLSX.writeFile(wb, 'Lista_de_funcionarios_' + nomeEmp(empresa(emp)).replace(/[^\wÀ-ú]+/g, '_').slice(0, 40) + '.xlsx'); toast('Planilha baixada. Depois de preencher, use o botão Importar planilha.', 5000); } catch (x) { toast(x.message || 'Erro ao gerar a planilha', 5000); } finally { busy(false); }
 }
-async function funImporta(emp, arq) {
+/* devolve true se a lista foi gravada */
+async function funImporta(emp, arq, mes) {
   let ls; busy(true, 'Lendo planilha…'); try { await carregaXlsx(); const wb = XLSX.read(await arq.arrayBuffer(), { type: 'array' }); ls = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: '', blankrows: true }); } catch (x) { return toast('Não foi possível ler a planilha. Use o modelo do portal.', 5000); } finally { busy(false); }
   const acha = (c, re) => c.findIndex(x => re.test(chNome(x))), rN = /^(nome|colaborador|funcionario|empregado)/, rF = /^(funcao|cargo)/, rM = /^(matricula|mat\b|registro|chapa|re$)/;
   const ic = ls.slice(0, 15).findIndex(c => acha(c, rN) >= 0 && acha(c, rF) >= 0 && acha(c, rM) >= 0); if (ic < 0) return toast('A planilha precisa ter as colunas Matrícula, Nome completo e Função. Baixe o modelo do portal.', 7000);
@@ -2405,11 +2432,19 @@ async function funImporta(emp, arq) {
     const f = [!p.matr && 'matrícula', !p.nome && 'nome', !p.cargo && 'função'].filter(Boolean); if (f.length) er.push(`Linha ${n}: falta ${f.join(' e ')}`); else if (ms.has(norm(p.matr))) er.push(`Linha ${n}: matrícula ${p.matr} repetida (já está na linha ${ms.get(norm(p.matr))})`); else ms.set(norm(p.matr), n); l.push(p); });
   if (er.length) return dialogo(`<h3 style="margin-top:0">Corrija a planilha e importe de novo</h3><p>Nada foi alterado.</p><div style="max-height:45vh;overflow:auto">${er.slice(0, 40).map(x => `<div style="padding:4px 0">${esc(x)}</div>`).join('')}${er.length > 40 ? `<div class="hint">e mais ${er.length - 40}</div>` : ''}</div><div class="dlgbar"><button class="pri" id="eF">Entendi</button></div>`, fim => { $('#eF').onclick = () => fim(); });
   if (!l.length) return toast('Nenhum funcionário na planilha.'); if (l.length > 10000) return toast('A lista aceita até 10.000 funcionários.', 5000);
-  const at = funLista(emp), k = p => norm(p.matr), av = new Map(at.map(p => [k(p), p])), nv = new Set(l.map(k)), ent = l.filter(p => !av.has(k(p))).length, sai = at.filter(p => !nv.has(k(p))).length, mud = l.filter(p => av.has(k(p)) && chNome(av.get(k(p)).cargo) !== chNome(p.cargo)).length, nm = {}; l.forEach(p => { nm[chNome(p.nome)] = (nm[chNome(p.nome)] || 0) + 1; }); const rep = Object.values(nm).filter(x => x > 1).length;
-  if (!(await confirma(`${l.length} funcionário(s) na planilha.${at.length ? ` ${ent} entrou(aram), ${sai} saiu(íram) e ${mud} mudou(aram) de função. A lista anterior será substituída.` : ''}${rep ? ` Atenção: ${rep} nome(s) aparece(m) mais de uma vez com matrículas diferentes. Na matriz, nomes iguais contam como uma pessoa só.` : ''} Importar?`, 'Importar'))) return;
+  const at = funLista(emp), q = funMes(emp, mes), nm = {}; l.forEach(p => { nm[chNome(p.nome)] = (nm[chNome(p.nome)] || 0) + 1; }); const rep = Object.values(nm).filter(x => x > 1).length, dif = funCompara(at, l), nada = !(dif.ent.length + dif.sai.length + dif.mud.length), muito = at.length >= 5 && dif.sai.length > at.length * .3;
+  const ok = await dialogo(`<h3 style="margin-top:0">${at.length ? 'O que muda na lista' : 'Primeira lista de funcionários'}</h3><div style="max-height:58vh;overflow:auto"><p style="margin:0">${at.length ? `A lista atual tem <b>${fmtN(at.length)}</b> funcionário(s) e a de ${mesExt(mes).toLowerCase()} fica com <b>${fmtN(l.length)}</b>.` : `<b>${fmtN(l.length)}</b> funcionário(s) na planilha.`}${at.length && nada ? ' Ninguém entrou, saiu nem mudou de função.' : ''}</p>
+   ${muito ? `<div class="aviso" style="margin:12px 0 0"><b>Muita gente saindo.</b> Confira se a planilha está completa: ela precisa ter todos os funcionários, não só os novos.</div>` : ''}${rep ? `<div class="aviso" style="margin:12px 0 0">${rep} nome(s) aparece(m) mais de uma vez com matrículas diferentes. Na matriz, nomes iguais contam como uma pessoa só.</div>` : ''}${at.length ? funResumo(dif) : ''}</div><div class="dlgbar"><button id="fN">Cancelar</button><button class="pri" id="fS">${at.length && !nada ? 'Confirmar mudanças' : 'Confirmar lista'}</button></div>`, fim => { $('#fN').onclick = () => fim(false); $('#fS').onclick = () => fim(true); });
+  if (!ok) return;
+  // corrigindo a lista do mesmo mês: o resumo continua sendo em relação ao mês anterior
+  let base = at; if (q && !q.ini && q.ent) { const o = funObj(q), k = p => norm(p.matr), tira = new Set(o.ent.map(k)), vo = new Map(o.mud.map(([a, b]) => [k(b), a])); base = at.filter(p => !tira.has(k(p))).map(p => vo.get(k(p)) || p).concat(o.sai); }
+  const ini = q ? !!q.ini : !at.length, f = ini ? { ent: [], sai: [], mud: [] } : funCompara(base, l), v = p => [p.matr, p.nome, p.cargo];
+  const dm = { mes, em: hoje(), n: l.length, ini, nEnt: f.ent.length, nSai: f.sai.length, nMud: f.mud.length, ent: f.ent.map(v), sai: f.sai.map(v), mud: f.mud.map(([a, b]) => [v(a), v(b)]) };
+  if (JSON.stringify(dm).length > 40000) { delete dm.ent; delete dm.sai; delete dm.mud; }   // mudança grande demais para uma célula: ficam só os números
   const regs = funRegs(emp), partes = Math.max(Math.ceil(l.length / 200), ...regs.map(r => +r.id.split('-').pop()));
-  for (let i = 1; i <= partes; i++) { const id = `funcionarios-${emp}-${i}`, r = regs.find(x => x.id === id), pt = l.slice((i - 1) * 200, i * 200).map(p => [p.matr, p.nome, p.cargo]); if (i > 1 && r && JSON.stringify(r.dados.l) === JSON.stringify(pt)) continue; await salvarRegistro('funcionarios', id, hoje(), { em: hoje(), l: pt }, emp, true); }
-  sincronizar(); FQ = ''; toast('Lista de funcionários atualizada'); funTela();
+  for (let i = 1; i <= partes; i++) { const id = `funcionarios-${emp}-${i}`, r = regs.find(x => x.id === id), pt = l.slice((i - 1) * 200, i * 200).map(v); if (i > 1 && r && JSON.stringify(r.dados.l) === JSON.stringify(pt)) continue; await salvarRegistro('funcionarios', id, hoje(), { em: hoje(), l: pt }, emp, true); }
+  await salvarRegistro('funcionarios', `funmes-${emp}-${mes}`, mes + '-01', dm, emp, true);
+  sincronizar(); FQ = ''; toast(`Lista de ${mesExt(mes).toLowerCase()} gravada. ${funCont(dm)}`, 5000); return true;
 }
 /* matriz × lista da empresa: quem está em uma e não está na outra */
 function funConfere(E) {
@@ -2444,7 +2479,7 @@ function indForm(mes) {
    ${secAc(IND_SECOES[0])}
    <div class="sec"><h2>Desvios</h2><div class="in"><div class="c12"><p style="margin:0 0 4px">${dv.n ? `<b>${fmtN(dv.tot)}</b> desvio(s), <b>${fmtN(dv.trat)}</b> tratado(s), em ${dv.n} auditoria(s) comportamental(is) neste mês.` : dv.tot == null ? 'Nenhuma auditoria comportamental neste mês.' : `<b>${fmtN(dv.tot)}</b> desvio(s) informados no modelo antigo.`}</p><p class="hint" style="margin:0 0 12px">Os desvios vêm sozinhos da auditoria comportamental. Não é preciso digitar aqui.</p><button type="button" class="sm" id="iCp">Abrir auditoria comportamental</button></div></div></div>
    ${IND_SECOES.slice(1).map(secInd).join('')}
-   <div class="sec"><h2>Funcionários</h2><div class="in"><div class="c12"><p style="margin:0 0 4px">${(i => i ? `<b>${fmtN(i.n)}</b> funcionário(s) na lista, atualizada em ${fmtD(i.em)}.` : 'A lista de funcionários ainda não foi enviada.')(funInfo(S.empresaId))}</p><p class="hint" style="margin:0 0 12px">Alguém entrou, saiu ou mudou de função? Atualize a lista: ela alimenta a matriz de treinamento.</p><button type="button" class="sm" id="iFn">Abrir lista de funcionários</button></div></div></div>
+   <div class="sec"><h2>Lista de funcionários do mês</h2><div class="in"><div class="c12" id="iFs"></div></div></div>
    <div class="sec"><h2>Treinamentos realizados no mês</h2><div class="in"><div class="c12"><p class="hint" style="margin:0 0 12px">Informe os que a própria empresa fez. Os realizados pela Romseg entram sozinhos no relatório. A foto do treinamento sai no relatório; o arquivo (lista de presença, por exemplo) fica só guardado no portal.</p><div id="tL"></div></div></div></div>
    <div class="sec"><h2>Observações</h2><div class="in"><div class="f c12"><textarea id="iO" rows="2" aria-label="Observações">${esc(d.obs)}</textarea></div></div></div>
    <div class="formbar"><button id="iV">Voltar</button>${pode ? '<button class="pri" id="iS">Salvar</button>' : ''}</div></div>`;
@@ -2486,7 +2521,11 @@ function indForm(mes) {
     $$('[data-tv]').forEach(b => b.onclick = () => { const a = d.treinos[+b.dataset.tv].arq; verArquivo(a.chave, a.nome); });
     if ($('#tA')) $('#tA').onclick = () => { d.treinos.push({ nome: '', qtd: '' }); SUJO = true; linT(); $(`[data-t="${d.treinos.length - 1}.nome"]`).focus(); };
   };
-  linT(); $('#iFn').onclick = () => sairTela(funTela); $('#iCp').onclick = () => sairTela(compLista);
+  linT();
+  // a lista é gravada na hora, sem depender do botão Salvar nem mexer no que já foi digitado
+  const linF = () => { const emp = S.empresaId; $('#iFs').innerHTML = funSec(emp, mes, pode); if ($('#iFn')) $('#iFn').onclick = () => sairTela(() => { FQ = ''; funTela(mes); }); if ($('#uX')) $('#uX').onclick = () => funXls(emp, funLista(emp));
+    if ($('#uI')) $('#uI').onchange = async e => { const a = e.target.files[0]; e.target.value = ''; if (a && !funVelho() && await funImporta(emp, a, mes) && $('#iFs')) linF(); }; };
+  linF(); $('#iCp').onclick = () => sairTela(compLista);
   { const ch = d.treinos.map(x => x.foto).filter(Boolean); if (ch.length) obterMidias(ch).then(m => { Object.assign(ft, m); if ($('#tL') && d.treinos.some(x => m[x.foto]) && !$('#tL').contains(document.activeElement)) linT(); }).catch(() => { }); }
   Object.keys(IND_AREA).forEach(linA); $$('[data-n]').forEach(el => el.oninput = () => { SUJO = true; if (IND_AREA[el.dataset.n]) linA(el.dataset.n); }); $('#iO').oninput = () => { SUJO = true; };
   if (!pode) $$('#inF input,#inF select,#inF textarea').forEach(x => x.disabled = true);
@@ -2521,7 +2560,7 @@ function indForm(mes) {
     await salvarRegistro('indicador', id, mes + '-01', d); SUJO = false;
     if (navigator.onLine) { busy(true, 'Enviando…'); await esperarSync(); busy(false); }
     const erro = S.fila.find(f => f.erro && f.obj && f.obj.id === id), f = faltaInd(d);
-    toast(erro ? 'Não foi possível enviar: ' + erro.erro : (navigator.onLine ? 'Dados salvos' : 'Salvo no aparelho. Será enviado quando houver internet') + (f ? `. Ainda falta(m) ${f} informação(ões).` : '.'), 5000); indLista();
+    toast(erro ? 'Não foi possível enviar: ' + erro.erro : (navigator.onLine ? 'Dados salvos' : 'Salvo no aparelho. Será enviado quando houver internet') + (f ? `. Ainda falta(m) ${f} informação(ões).` : '.') + (funFalta(S.empresaId, mes) ? ' Falta também a lista de funcionários do mês.' : ''), 5000); indLista();
   };
   window.scrollTo(0, 0);
 }
