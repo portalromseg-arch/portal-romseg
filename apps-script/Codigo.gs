@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 24;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 25;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 30;              // sem usar por 30 dias, precisa entrar de novo; cada uso renova
 const TENTATIVAS = 5, MIN_BLOQUEIO = 15;   // senha errada: 5 tentativas e o usuário fica 15 minutos bloqueado
@@ -1261,7 +1261,10 @@ function sincronizar(token, req) {
     const novos = x => !desde || x.atualizado > desde;
     if (ehCliente_(u)) {   // o cliente recebe só a empresa dele: dados mensais, auditorias comportamentais e extintores
       const minhas = empresasDe_(u), dele = x => minhas.indexOf(x.empresa) >= 0 && ['indicador', 'comportamental', 'extintor'].indexOf(x.modulo) >= 0;
-      return { agora: agora, versao: VERSAO_API, usuario: meuUser_(u), cfg: {}, resultados: resultados, usuarios: [], registros: todos.filter(dele).map(regPub_),
+      return { agora: agora, versao: VERSAO_API, usuario: meuUser_(u), cfg: {}, resultados: resultados,
+        // nomes para escolher o responsável: os técnicos da própria empresa e os da Romseg (só nome e perfil)
+        usuarios: rows_('Usuarios').filter(x => x.ativo === 'Sim' && (x.perfil === 'Técnico' || (x.perfil === 'Cliente' && empresasDe_(x).some(e => minhas.indexOf(e) >= 0)))).map(x => ({ id: x.id, nome: x.nome, perfil: x.perfil, ativo: x.ativo, empresas: x.perfil === 'Cliente' ? empresasDe_(x).filter(e => minhas.indexOf(e) >= 0) : [] })),
+        registros: todos.filter(dele).map(regPub_),
         empresas: rows_('Empresas').filter(e => minhas.indexOf(e.id) >= 0).map(e => ({ id: e.id, razao: e.razao, fantasia: e.fantasia, cnpj: e.cnpj, cidade: e.cidade, uf: e.uf, ativo: e.ativo, atualizado: e.atualizado })) };
     }
     return {
@@ -1273,7 +1276,7 @@ function sincronizar(token, req) {
       empresas: rows_('Empresas').filter(novos).map(e => limpa_(e)),
       registros: todos.filter(novos).filter(x => podeVer_(u, x.modulo, x.json) && veRasc_(u, x)).map(regPub_),
       // o administrador recebe o cadastro completo; os demais, só nome e perfil (para o cronograma)
-      usuarios: rows_('Usuarios').filter(novos).map(x => PERM[u.perfil].admin ? pubUser_(x) : { id: x.id, nome: x.nome, perfil: x.perfil, ativo: x.ativo })
+      usuarios: rows_('Usuarios').filter(novos).map(x => PERM[u.perfil].admin ? pubUser_(x) : { id: x.id, nome: x.nome, perfil: x.perfil, ativo: x.ativo, empresas: x.perfil === 'Cliente' ? empresasDe_(x) : [] })
     };
   });
   if (PERM[u.perfil].admin && !saida.limpar) { const p = PropertiesService.getScriptProperties(); saida.backup = { em: p.getProperty('BACKUP_ULT') || '', erro: p.getProperty('BACKUP_ERRO') || '', fotos: p.getProperty('BACKUP_FOTOS_FALTA') || '', ativo: !!p.getProperty('BACKUP_ATIVO') }; }

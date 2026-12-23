@@ -3,8 +3,8 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.69';
-const VERSAO_SERVIDOR = 24;   // versão do Codigo.gs que este app espera
+const VERSAO_APP = '0.20.70';
+const VERSAO_SERVIDOR = 25;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -251,10 +251,11 @@ async function sincronizar(manual) {
       if (!perm().tar) for (const x of await DB.all('registros')) if (['tarefa', 'pgrcampo', 'pgrcliente'].includes(x.modulo)) await DB.del('registros', x.id);
       if (!perm().trei) for (const x of await DB.all('registros')) if (x.modulo === 'treinamento') await DB.del('registros', x.id);
       if (!perm().interno) for (const x of await DB.all('registros')) if (x.modulo === 'interno') await DB.del('registros', x.id);
-      if (ehCliente()) await limpaCliente();
+      if (ehCliente()) { await limpaCliente(); await DB.putMany('usuarios', res.usuarios); }
       if (res.cfg) { S.cfg = res.cfg; await kv.set('cfg', S.cfg); }
       S.versaoServ = res.versao || 1;
-      await kv.set('desde', permAntes && permAntes !== JSON.stringify([S.user.perfil, S.user.perm]) ? '' : res.agora);   // mudou o que a pessoa pode ver: baixa tudo de novo
+      const servMudou = (await kv.get('versaoServ')) !== S.versaoServ; await kv.set('versaoServ', S.versaoServ);   // servidor novo pode mandar dados que o antigo não mandava
+      await kv.set('desde', servMudou || permAntes && permAntes !== JSON.stringify([S.user.perfil, S.user.perm]) ? '' : res.agora);   // mudou o que a pessoa pode ver: baixa tudo de novo
       S.sync.ultima = new Date().toISOString(); await kv.set('ultimaSync', S.sync.ultima);
       });
       if (fila.length <= lote.length) break;
@@ -1101,15 +1102,37 @@ function renderRio() {
   };
   window.scrollTo(0, 0);
 }
-/* Responsável por uma ação: campo livre com os usuários cadastrados como sugestão (equipe e, quando se sabe a empresa, os clientes dela).
-   Uma lista só para todas as telas, refeita quando o campo recebe o foco. */
-const LS_RESP = 'list="lsResp" autocomplete="off" placeholder="Digite ou escolha"';
-const nomesResp = () => [...new Set(S.usuarios.filter(u => u.ativo === 'Sim' && u.nome && (u.perfil !== 'Cliente' || (u.empresas || []).includes(S.empresaId))).map(u => u.nome.trim()))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
-document.addEventListener('focusin', e => {
-  if (!e.target.matches || !e.target.matches('input[list=lsResp]')) return;
-  let l = document.getElementById('lsResp'); if (!l) { l = document.createElement('datalist'); l.id = 'lsResp'; document.body.appendChild(l); }
-  l.innerHTML = nomesResp().map(n => `<option value="${esc(n)}">`).join('');
-});
+/* Responsável por uma ação: campo livre com os nomes cadastrados como sugestão. A lista abre ao tocar no campo:
+   primeiro os técnicos da própria empresa (perfil Cliente), depois os da Romseg e o resto da equipe. Quem não está nela, é só digitar. */
+const LS_RESP = 'data-resp autocomplete="off" placeholder="Escolha ou digite"';
+function nomesResp() {
+  const gr = u => u.perfil === 'Cliente' ? 0 : u.perfil === 'Técnico' ? 1 : 2, visto = {};
+  return S.usuarios.filter(u => u.ativo === 'Sim' && u.nome && (u.perfil !== 'Cliente' || (u.empresas || []).includes(S.empresaId))).map(u => ({ n: u.nome.trim(), g: gr(u), t: u.perfil === 'Cliente' ? 'Da empresa' : u.perfil === 'Técnico' ? 'Romseg' : u.perfil }))
+    .sort((a, b) => a.g - b.g || a.n.localeCompare(b.n, 'pt-BR')).filter(x => !visto[norm(x.n)] && (visto[norm(x.n)] = 1));
+}
+{
+  let cx = null, el = null, sel = -1;
+  const fecha = () => { if (cx) cx.remove(); cx = el = null; sel = -1; };
+  const lugar = () => { if (!cx) return; if (!el.isConnected) return fecha(); const b = el.getBoundingClientRect(), vh = (window.visualViewport || {}).height || innerHeight, em = vh - b.bottom - 8, ci = b.top - 8, sobe = em < 150 && ci > em;
+    cx.style.cssText = `left:${b.left}px;width:${Math.max(b.width, Math.min(260, innerWidth - b.left - 8))}px;max-height:${Math.max(90, Math.min(260, sobe ? ci : em))}px;${sobe ? `bottom:${innerHeight - b.top + 4}px` : `top:${b.bottom + 4}px`}`; };
+  const usa = n => { const e = el; fecha(); e.value = n; ['input', 'change'].forEach(t => e.dispatchEvent(new Event(t, { bubbles: true }))); };
+  const mostra = todos => {
+    const q = norm(el.value).trim(), l = nomesResp().filter(x => todos || !q || norm(x.n).includes(q)); sel = -1;
+    if (!l.length) { if (cx) cx.remove(); cx = null; return; }
+    if (!cx) { cx = document.createElement('div'); cx.className = 'sugR'; cx.setAttribute('role', 'listbox'); (el.closest('dialog') || document.body).appendChild(cx); cx.onpointerdown = e => { if (e.pointerType === 'mouse') e.preventDefault(); }; cx.onmousedown = e => e.preventDefault(); cx.onclick = e => { const b = e.target.closest('[data-n]'); if (b) usa(b.dataset.n); }; }
+    cx.innerHTML = l.map(x => `<div role="option" data-n="${esc(x.n)}"><b>${esc(x.n)}</b><span>${esc(x.t)}</span></div>`).join(''); lugar();
+  };
+  document.addEventListener('focusin', e => { if (!e.target.matches || !e.target.matches('input[data-resp]') || e.target.disabled || e.target.readOnly) return; if (el !== e.target) fecha(); el = e.target; mostra(true); });
+  document.addEventListener('click', e => { if (e.target.matches && e.target.matches('input[data-resp]') && !e.target.disabled && !cx) { el = e.target; mostra(true); } });
+  document.addEventListener('input', e => { if (el && e.target === el && e.isTrusted) mostra(false); });
+  document.addEventListener('focusout', e => { if (e.target === el) setTimeout(() => { if (el && document.activeElement !== el) fecha(); }, 150); });
+  document.addEventListener('keydown', e => {
+    if (!cx || e.target !== el) return; const it = [...cx.children];
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sel = (sel + (e.key === 'ArrowDown' ? 1 : sel < 0 ? 0 : -1) + it.length) % it.length; it.forEach((x, i) => x.classList.toggle('on', i === sel)); it[sel].scrollIntoView({ block: 'nearest' }); }
+    else if (e.key === 'Enter' && sel >= 0) { e.preventDefault(); usa(it[sel].dataset.n); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cx.remove(); cx = null; }
+  }, true);
+  addEventListener('scroll', e => { if (cx && e.target !== cx) lugar(); }, true); addEventListener('resize', lugar);
+}
 function rowsTable(cid, key, cols, empty) {
   const box = $('#' + cid); CUR[key] = CUR[key] && CUR[key].length ? CUR[key] : [Object.assign({}, empty)];
   const draw = () => {

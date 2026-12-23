@@ -142,8 +142,8 @@ O mural mostra prazos do processo eleitoral, reuniões sem ata e mandatos termin
 
 ## Acesso do cliente (perfil Cliente)
 
-- Em **Usuários e perfis**, escolha o perfil *Cliente* e a(s) empresa(s) que a pessoa acessa.
-- O cliente só recebe do servidor os dados da empresa dele e dos módulos `indicador`, `comportamental` e `extintor`; a regra está no `Codigo.gs` (`sincronizar`, `salvarRegistro_`, `midias`).
+- É o técnico de segurança da própria empresa cliente (não é da Romseg). Em **Usuários e perfis**, escolha o perfil *Cliente* e a(s) empresa(s) que a pessoa acessa.
+- O cliente só recebe do servidor os dados da empresa dele dos módulos `indicador`, `comportamental` e `extintor`, e os nomes dos técnicos da própria empresa e da Romseg, para escolher o responsável; a regra está no `Codigo.gs` (`sincronizar`, `salvarRegistro_`, `midias`).
 - Um registro por empresa e mês (`ind-<empresa>-<AAAA-MM>`): acidentes com e sem afastamento, dias perdidos, incidentes, conformes e não conformes, horas de treinamento, custo dos EPIs (opcional) e horas trabalhadas. Os desvios vêm das auditorias comportamentais do mês; mês sem auditoria usa o que foi digitado no modelo antigo, se houver.
 
 ## Cronograma de serviços
