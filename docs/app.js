@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.28';
+const VERSAO_APP = '0.20.29';
 const VERSAO_SERVIDOR = 19;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -2255,7 +2255,7 @@ function blocoEstab() {
   return `<div class="grp">Empregados com estabilidade</div><div style="overflow:auto"><table class="list"><thead><tr><th>Empregado</th><th>Condição</th><th class="hide-m">Início</th><th>Estável até</th></tr></thead><tbody>
    ${eleitos.map(x => `<tr><td><b>${esc(x.nome)}</b><br><span class="hint">${esc(x.funcao)}</span></td><td>${esc(x.cond)}<br><span class="hint">Gestão ${esc(x.gestao)}</span>${x.perdeu ? '<br><span class="tag s-ab" style="white-space:normal">Mais de 4 faltas: confirme a situação com o jurídico</span>' : ''}</td><td class="hide-m">${fmtD(x.ini) || '—'}</td><td><b>${txtAte(x)}</b></td></tr>`).join('')}
    ${inscritos.map(x => `<tr><td><b>${esc(x.nome)}</b><br><span class="hint">${esc(x.funcao)}</span></td><td>${esc(x.cond)}<br><span class="hint">Gestão ${esc(x.gestao)}</span></td><td class="hide-m">${fmtD(x.ini) || '—'}</td><td><b>Até a eleição${x.eleicao ? ' (' + fmtD(x.eleicao) + ')' : ''}</b></td></tr>`).join('')}
-   </tbody></table></div><div class="toolbar" style="margin-top:12px"><button data-estab><em class="i i-escudo"></em> Comunicado de estabilidade à empresa (PDF)</button></div>
+   </tbody></table></div>${eleitos.length ? '<div class="toolbar" style="margin-top:12px"><button data-estab><em class="i i-escudo"></em> Comunicado de estabilidade à empresa (PDF)</button></div>' : ''}
    <p class="hint">Vale para os eleitos pelos empregados, efetivos e suplentes. Os indicados pelo empregador não têm essa garantia.</p>`;
 }
 function ligaEstab() { $$('[data-estab]').forEach(b => b.onclick = () => comunicadoEstab()); }
@@ -2451,7 +2451,7 @@ function etapa3() {
      </div><button type="button" class="sm dan" data-rmc="${i}" title="Remover candidato">✕</button></div>`).join('') || '<p class="hint">Nenhum candidato inscrito.</p>'}</div>
    <div class="c12 cbtns"><button type="button" id="cAddC">+ Inscrever candidato</button>
     <button type="button" data-doc="inscritos" ${cs.length ? '' : 'disabled'}><em class="i i-doc"></em> Relação de inscritos (PDF)</button>
-    <button type="button" data-doc="cartaz" ${cs.length ? '' : 'disabled'}><em class="i i-imagem"></em> Cartaz dos candidatos (PDF)</button>${cs.length ? '<button type="button" data-doc="estabilidade"><em class="i i-escudo"></em> Comunicado de estabilidade (PDF)</button>' : ''}</div>
+    <button type="button" data-doc="cartaz" ${cs.length ? '' : 'disabled'}><em class="i i-imagem"></em> Cartaz dos candidatos (PDF)</button></div>
    ${cs.length ? '<div class="c12 hint">Todos os inscritos têm garantia de emprego até a eleição (NR-5, item 5.5.3, “d”). Quem for eleito fica estável até um ano após o fim do mandato.</div>' : ''}`;
 }
 function totaisUrnas(urnas) {
