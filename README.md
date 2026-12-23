@@ -211,6 +211,7 @@ Módulo `treinamento` (`PERM.trei`): administrador e secretária lançam, técni
 - **Validade**: por funcionário ou pela última data de cada curso, escolhida por empresa. Só entram os presentes confirmados. Alerta com `DIAS_AVISO` dias.
 - **Reimpressão**: a turma guarda uma cópia do texto, conteúdo e instrutor emitidos (`snap`); reimprimir sai igual mesmo que o cadastro mude.
 - **Lista assinada e protocolo de entrega**: arquivos da turma (`anexos`), guardados no Drive. A turma só fica concluída com a lista assinada anexada. O protocolo (`pdfProt`) traz o mini relatório do curso e a ciência do recebimento.
+- **Lista de funcionários** (módulo `funcionarios`, em Dados mensais, servidor 27): a empresa baixa o modelo e importa matrícula, nome e função; cada importação substitui a lista. Quem está na lista entra sozinho na matriz, com a função dela; quem está só na matriz aparece em "Conferir", e ninguém sai sozinho. O casamento é pelo nome.
 - **Matriz** (`matriz` e `pessoas`): obrigatórios para todos, por cargo ou por pessoa. Importa e exporta planilha com a data de cada treinamento. Cursos com validade em branco pedem definição; 0 significa que não vence.
 
 ## Segurança dos dados

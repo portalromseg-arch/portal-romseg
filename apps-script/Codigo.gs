@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 26;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 27;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 30;              // sem usar por 30 dias, precisa entrar de novo; cada uso renova
 const TENTATIVAS = 5, MIN_BLOQUEIO = 15;   // senha errada: 5 tentativas e o usuário fica 15 minutos bloqueado
@@ -56,7 +56,7 @@ const PERM = {
   'Secretária': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: 'ver', interno: true, sol: true, tar: 'psico', trei: true },
   'Cliente': { lancar: false, editar: false, excluir: false, admin: false, agenda: false, cliente: true }
 };
-const MODULOS = ['rio', 'riorasc', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao', 'indicador', 'interno', 'pendencia', 'solicitacao', 'tarefa', 'pgrcampo', 'pgrcliente', 'servico', 'comportamental', 'extintor'];
+const MODULOS = ['rio', 'riorasc', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao', 'indicador', 'interno', 'pendencia', 'solicitacao', 'tarefa', 'pgrcampo', 'pgrcliente', 'servico', 'comportamental', 'extintor', 'funcionarios'];
 /* módulos que só vão para quem tem a permissão indicada */
 const RESTRITOS = { treinamento: 'trei', interno: 'interno', pendencia: 'pend', solicitacao: 'sol', tarefa: 'tar', pgrcampo: 'tar', pgrcliente: 'tar' };
 /* RIO começado e ainda não salvo (riorasc): só quem começou e o administrador recebem */
@@ -557,7 +557,7 @@ function soMaisArquivos_(u, ex, o) {
 }
 function salvarRegistro_(u, o, todos) {
   const perm = PERM[u.perfil];
-  if (ehCliente_(u) && ['indicador', 'comportamental', 'extintor', 'auditoria'].indexOf(o.modulo) < 0) throw Error('Sem permissão.');
+  if (ehCliente_(u) && ['indicador', 'comportamental', 'extintor', 'auditoria', 'funcionarios'].indexOf(o.modulo) < 0) throw Error('Sem permissão.');
   if (!podeVer_(u, o.modulo, o.dados)) throw Error('Sem permissão.');
   if ((o.modulo === 'pgrcampo' || o.modulo === 'pgrcliente') && perm.tar !== true) throw Error('Sem permissão.');
   if (!/^[\w-]{8,80}$/.test(String(o.id || ''))) throw Error('Identificador inválido.');
@@ -571,6 +571,7 @@ function salvarRegistro_(u, o, todos) {
   if (o.modulo === 'agenda') return salvarAgenda_(u, o, ex, todos);
   if (o.modulo === 'servico') return salvarServico_(u, o, ex, todos);
   if (o.modulo === 'indicador') return salvarIndicador_(u, o, ex, todos);
+  if (o.modulo === 'funcionarios') return salvarFuncionarios_(u, o, ex, todos);
   if (o.modulo === 'comportamental') return salvarComportamental_(u, o, ex, todos);
   if (o.modulo === 'extintor') return salvarExtintor_(u, o, ex, todos);
   if (o.modulo === 'auditoria' && ehCliente_(u)) return salvarPatrulhaCliente_(u, o, ex, todos);
@@ -631,6 +632,22 @@ function salvarIndicador_(u, o, ex, todos) {
   if (json.length > 45000) throw Error('Registro grande demais. Reduza os textos.');
   const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, criadoPorId: u.id, excluido: '' };
   r.empresa = emp; r.modulo = 'indicador'; r.data = d.mes + '-01'; r.json = json; r.excluido = ''; r.atualizado = agora_(); r.atualizadoPor = u.login;
+  if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
+  return { obj: regPub_(r) };
+}
+
+/* Lista de funcionários da empresa (matrícula, nome e função), enviada pelo cliente ou pela equipe. Alimenta a matriz de treinamento.
+   Em partes de até 200 pessoas: funcionarios-<empresa>-1, -2… */
+function salvarFuncionarios_(u, o, ex, todos) {
+  const d = o.dados || {}, emp = String(o.empresa), txt = (x, n) => typeof x === 'string' && x.trim() && x.length <= n;
+  if (ehCliente_(u) ? empresasDe_(u).indexOf(emp) < 0 : !PERM[u.perfil].lancar) throw Error('Sem permissão para esta empresa.');
+  if (String(o.id).indexOf('funcionarios-' + emp + '-') !== 0 || !/^([1-9]|[1-4]\d|50)$/.test(String(o.id).slice(('funcionarios-' + emp + '-').length))) throw Error('Identificador inválido.');
+  if (ex && (o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
+  if (!Array.isArray(d.l) || d.l.length > 200 || d.l.some(p => !Array.isArray(p) || !txt(p[0], 20) || !txt(p[1], 100) || !txt(p[2], 80))) throw Error('Lista incompleta: cada funcionário precisa de matrícula, nome completo e função.');
+  const json = JSON.stringify({ em: String(d.em || '').slice(0, 10), l: d.l.map(p => [p[0], p[1], p[2]]) });
+  if (json.length > 48000) throw Error('Registro grande demais. Reduza os textos.');
+  const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, criadoPorId: u.id, excluido: '' };
+  r.empresa = emp; r.modulo = 'funcionarios'; r.data = String(o.data || '').slice(0, 10); r.json = json; r.excluido = ''; r.atualizado = agora_(); r.atualizadoPor = u.login;
   if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
   return { obj: regPub_(r) };
 }
@@ -1265,6 +1282,13 @@ function excluirRegistro_(u, id, todos) {
    O aparelho manda a fila de alterações feitas (online ou offline) e a
    data da última sincronização; recebe o resultado de cada alteração
    e tudo o que mudou no servidor desde então. */
+/* RIOs da empresa para o cliente conferir nos dados mensais: só número, data, tipo e área (sem nome nem descrição) */
+function riosCliente_(todos, minhas) {
+  return todos.filter(x => x.modulo === 'rio' && x.excluido !== 'Sim' && minhas.indexOf(x.empresa) >= 0).map(x => {
+    let d = {}; try { d = JSON.parse(x.json || '{}'); } catch (e) { }
+    return { empresa: x.empresa, num: d.num || null, ano: d.ano || null, data: String(d.data || ''), tipoOcorr: d.tipoOcorr || '', tipoAcid: d.tipoAcid || [], classif: d.classif || '', area: String(d.area || '').slice(0, 80) };
+  });
+}
 function sincronizar(token, req) {
   const u = auth_(token);
   req = req || {};
@@ -1294,8 +1318,8 @@ function sincronizar(token, req) {
     const agora = agora_(), desde = String(req.desde || '');
     const novos = x => !desde || x.atualizado > desde;
     if (ehCliente_(u)) {   // o cliente recebe só a empresa dele: dados mensais, auditorias comportamentais e extintores
-      const minhas = empresasDe_(u), cli = usuariosCliente_(), dele = x => minhas.indexOf(x.empresa) >= 0 && (['indicador', 'comportamental', 'extintor'].indexOf(x.modulo) >= 0 || vePatrulha_(u, x, cli));
-      return { agora: agora, versao: VERSAO_API, usuario: meuUser_(u), cfg: {}, resultados: resultados,
+      const minhas = empresasDe_(u), cli = usuariosCliente_(), dele = x => minhas.indexOf(x.empresa) >= 0 && (['indicador', 'comportamental', 'extintor', 'funcionarios'].indexOf(x.modulo) >= 0 || vePatrulha_(u, x, cli));
+      return { agora: agora, versao: VERSAO_API, usuario: meuUser_(u), cfg: { rios: riosCliente_(todos, minhas) }, resultados: resultados,
         // nomes para escolher o responsável: os técnicos da própria empresa e os da Romseg (só nome e perfil)
         usuarios: rows_('Usuarios').filter(x => x.ativo === 'Sim' && (x.perfil === 'Técnico' || (x.perfil === 'Cliente' && empresasDe_(x).some(e => minhas.indexOf(e) >= 0)))).map(x => ({ id: x.id, nome: x.nome, perfil: x.perfil, ativo: x.ativo, empresas: x.perfil === 'Cliente' ? empresasDe_(x).filter(e => minhas.indexOf(e) >= 0) : [] })),
         registros: todos.filter(dele).map(regPub_),
