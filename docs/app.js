@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.40';
+const VERSAO_APP = '0.20.41';
 const VERSAO_SERVIDOR = 19;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -2379,6 +2379,20 @@ function etapa1() {
 /* Confere cada data do processo com a NR-5. Devolve { campo: { t: aviso, sug: data sugerida } }.
    O aviso não impede salvar: a pessoa usa a data sugerida ou mantém a dela (fica registrado em d.aceites). */
 const dataOk = x => /^20\d{2}-\d{2}-\d{2}$/.test(x || '');
+/* quando o treinamento cabe no cronograma: depois da eleição e antes da posse (na primeira CIPA, até 30 dias depois dela).
+   Sugere os últimos dias úteis antes da posse, contando até 8 horas por dia; ini e fim ficam vazios quando não há mais tempo. */
+function janelaTreino(d) {
+  const uf = (empresa(S.empresaId) || {}).uf, p = dataOk(d.mandatoFim) ? prazosCipa(d) : null, ed = d.edital || {}, po = d.posse || {};
+  const elei = dataOk(ed.eleicaoData) ? ed.eleicaoData : '', posse = dataOk(po.data) ? po.data : !d.primeira && p ? p.posse : '';
+  if (!elei && !posse) return null;
+  const n = Math.max(1, Math.ceil((+(d.treino || {}).carga || CARGA_CIPA[d.grau] || 8) / 8)), prox = x => diaUtil(addDias(x, 1), uf), ant = x => { do x = addDias(x, -1); while (diaUtil(x, uf) !== x); return x; };
+  const min = elei ? prox(elei) : '', max = !posse ? '' : d.primeira ? addDias(posse, 30) : ant(posse), piso = [min, diaUtil(hoje(), uf)].sort().pop();
+  const o = { elei, posse, min, max, ini: '', fim: '' };
+  if (posse) { let fim = ant(posse), ini = fim; for (let i = 1; i < n; i++) ini = ant(ini); if (ini >= piso) { o.ini = ini; o.fim = fim; return o; } }
+  let ini = piso, fim = ini; for (let i = 1; i < n; i++) fim = prox(fim);
+  if (!max || fim <= max) { o.ini = ini; o.fim = fim; }
+  return o;
+}
 function sinaisCipa(d) {
   const o = {}, h = hoje(), ed = d.edital || {}, po = d.posse || {}, tr = d.treino || {}, p = dataOk(d.mandatoFim) ? prazosCipa(d) : null, uf = (empresa(S.empresaId) || {}).uf, f = fmtD;
   const poe = (k, v, t, sug) => { if (dataOk(v) && !o[k]) o[k] = { v, t, sug: dataOk(sug) && sug !== v ? sug : '' }; };
@@ -2401,21 +2415,31 @@ function sinaisCipa(d) {
     if (fi && c.inscricao > fi) poe('cand.' + n, c.inscricao, `Inscrição depois do encerramento, em ${f(fi)}.`);
   });
   if (p && !d.primeira && dataOk(po.data) && po.data !== p.posse) poe('posse.data', po.data, `A posse deve ser no primeiro dia útil após o término do mandato: ${f(p.posse)} (NR-5, 5.4.7).`, p.posse);
+  const jt = janelaTreino(d), qp = jt && (dataOk(po.data) ? 'em' : 'prevista para');
+  if (jt) ['ini', 'fim'].forEach(k => { const v = tr[k];
+    if (jt.elei && v <= jt.elei) poe('treino.' + k, v, `O treinamento deve ser depois da eleição, que é em ${f(jt.elei)}, porque os eleitos participam.`, jt[k]);
+    if (jt.posse && !d.primeira && v >= jt.posse) poe('treino.' + k, v, `O treinamento deve terminar antes da posse, ${qp} ${f(jt.posse)} (NR-5, 5.7.1).`, jt[k]);
+    if (jt.posse && d.primeira && v > jt.max) poe('treino.' + k, v, `Na primeira CIPA, o treinamento vai até 30 dias após a posse: ${f(jt.max)} (NR-5, 5.7.1.1).`, jt[k]);
+  });
   if (dataOk(tr.ini) && tr.fim < tr.ini) poe('treino.fim', tr.fim, 'O término do treinamento está antes do início.', tr.ini);
-  const dPosse = dataOk(po.data) ? po.data : !d.primeira && p ? p.posse : '';   // sem a data da posse, vale a prevista
-  if (dPosse) {
-    const k = dataOk(tr.fim) ? 'treino.fim' : 'treino.ini', v = dataOk(tr.fim) ? tr.fim : tr.ini, mx = addDias(dPosse, 30);
-    if (!d.primeira && v >= dPosse) poe(k, v, `O treinamento deve terminar antes da posse, ${dataOk(po.data) ? 'em' : 'prevista para'} ${f(dPosse)} (NR-5, 5.7.1).`);
-    if (d.primeira && v > mx) poe(k, v, `Na primeira CIPA, o treinamento vai até 30 dias após a posse: ${f(mx)} (NR-5, 5.7.1.1).`, mx);
-  }
   return o;
 }
 const ETAPA_SINAL = k => k === 'mandatoFim' ? 0 : k.startsWith('edital') ? 1 : k.startsWith('cand') ? 2 : k.startsWith('posse') ? 6 : 5;
 const aceito = (d, k, x) => { const a = (d.aceites || {})[k]; return a && a.v === x.v && a.t === x.t ? a : null; };
 const sinaisAbertos = d => { const s = sinaisCipa(d); return Object.keys(s).filter(k => !aceito(d, k, s[k])); };
+/* período do treinamento pelo cronograma, com botão para usar a sugestão */
+function dicaTreino(pode, refaz) {
+  const d = PROC, box = $('#cTrH'); if (!box) return;
+  const j = janelaTreino(d), tr = d.treino, f = fmtD;
+  if (!j || !j.posse) { box.innerHTML = d.primeira ? 'Informe a data da posse, na etapa 7, para o portal conferir o prazo do treinamento.' : 'Informe o término do mandato, na etapa 1, ou a data da posse, na etapa 7, para o portal conferir o prazo do treinamento.'; return; }
+  box.innerHTML = `Pelo cronograma, o treinamento deve ser feito ${j.min && j.min <= j.max ? `de <b>${f(j.min)}</b> ` : ''}até <b>${f(j.max)}</b>. ` + (!j.ini ? 'Não há mais dias úteis suficientes dentro desse prazo.'
+    : tr.ini === j.ini && tr.fim === j.fim ? '' : `Sugestão: ${j.ini === j.fim ? f(j.ini) : f(j.ini) + ' a ' + f(j.fim)}.${pode ? ' <button type="button" class="sm" id="cTrU">Usar estas datas</button>' : ''}`);
+  if ($('#cTrU')) $('#cTrU').onclick = () => { tr.ini = j.ini; tr.fim = j.fim; SUJO = true; refaz(5); };
+}
 /* mostra os avisos embaixo de cada data, sem redesenhar a tela (roda a cada data digitada) */
 function sinaliza(pode, refaz) {
   const d = PROC, s = sinaisCipa(d);
+  dicaTreino(pode, refaz);
   $$('#cpF .sinal,#cpF .sinN').forEach(x => x.remove()); $$('#cpF .foraNR').forEach(x => x.classList.remove('foraNR'));
   const n = {};
   Object.keys(s).forEach(k => {
@@ -2592,6 +2616,7 @@ function etapa6() {
   if (!tr.carga && CARGA_CIPA[d.grau]) tr.carga = String(CARGA_CIPA[d.grau]);
   return `<div class="c12 hint">Carga horária mínima pela NR-5: ${CARGA_CIPA[d.grau] ? CARGA_CIPA[d.grau] + ' horas (grau de risco ' + d.grau + ')' : 'informe o grau de risco na etapa 1'}. O treinamento deve ser feito antes da posse${d.primeira ? ' (primeira CIPA: em até 30 dias após a posse)' : ''}.</div>
    ${inp('treino.ini', 'Início', 'c4', 'date')}${inp('treino.fim', 'Término', 'c4', 'date')}${inp('treino.carga', 'Carga horária (h)', 'c4', 'number')}
+   <div class="c12 hint" id="cTrH" style="margin-top:-6px"></div>
    ${inp('treino.instrutor', 'Instrutor(a)', 'c4')}${inp('treino.modalidade', 'Modalidade', 'c4')}${inp('treino.local', 'Local', 'c4')}
    ${txa('treino.conteudo', 'Conteúdo programático', 'c12', 6)}
    <div class="c12"><label class="lbl">Representantes do empregador (indicados) – ${+d.efetivos || 0} efetivo(s) e ${+d.suplentes || 0} suplente(s)</label><div id="cEmpr"></div>

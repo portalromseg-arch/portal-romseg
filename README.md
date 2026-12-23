@@ -120,7 +120,7 @@ Módulo **Processo da CIPA** dentro de cada empresa, em 8 etapas:
 3. Inscrição dos candidatos com foto; relação de inscritos e cartaz dos candidatos (PDF).
 4. Eleição por **urna eletrônica no próprio portal**: a mesa (técnico) libera um voto por vez, o eleitor toca na foto do candidato e confirma. Funciona sem internet e em mais de um aparelho. A urna só abre depois do fim das inscrições e no dia da eleição (`travaVoto`); a empresa cujo nome começa com "Empresa Teste" mostra a mesma mensagem, mas deixa continuar, para simulações (`ehTeste`). O portal não registra o nome de quem votou: cada empregado assina a lista em papel da empresa antes do voto. A quantidade de votos sobe na hora (quórum); em quem votaram fica só no aparelho e sobe ao encerrar a urna (sigilo).
 5. Apuração automática: quórum de 50% (prorrogação com mínimo de 1/3), classificação de efetivos e suplentes, desempate pelo maior tempo de serviço; ata de eleição e lista de votação (PDF).
-6. Treinamento (antes da posse): representantes indicados pelo empregador, carga horária pelo grau de risco, conteúdo da NR-5, lista de presença e certificados (PDF).
+6. Treinamento (antes da posse): período conferido e sugerido pelo cronograma (depois da eleição e antes da posse), representantes indicados pelo empregador, carga horária pelo grau de risco, conteúdo da NR-5, lista de presença e certificados (PDF).
 7. Posse: presidente, vice, secretário(a), calendário de 12 reuniões; ata de posse (PDF).
 8. Reuniões: ata (pauta, assuntos, deliberações que entram no Plano de ação integrado), presença (com efetivo ou suplente, presidente e vice) e controle de frequência com alerta de faltas; ata + lista de presença (PDF).
 
