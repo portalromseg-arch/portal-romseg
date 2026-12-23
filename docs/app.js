@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.55';
+const VERSAO_APP = '0.20.56';
 const VERSAO_SERVIDOR = 21;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -1837,17 +1837,38 @@ function audLista() {
   $$('[data-pdf]').forEach(b => b.onclick = async e => { e.stopPropagation(); pdfAud(await carregaAud(b.dataset.pdf)); });
   window.scrollTo(0, 0);
 }
+/* o que foi assinado: se outra pessoa mudar isto depois, a assinatura cai. Situação, responsável e prazo das ações mudam com o tempo e não contam */
+const conteudoAud = d => JSON.stringify([d.data, d.hora || '', d.comentarios || '', d.itens.map(x => [x.local, x.desc, x.acao, x.foto ? x.foto.chave || 'nova' : ''])]);
+/* quadro para o auditor assinar com o dedo (ou o mouse). Guarda só a parte desenhada */
+function assinaAud(pode) {
+  const d = AUD, a = d.assin, box = $('#aAs'), cad = !a && assImg(d.responsavel);
+  if (a) box.innerHTML = `${a.src ? `<img class="sigok" src="${a.src}" alt="Assinatura de ${esc(a.por)}">` : '<p class="hint">Assinatura guardada. A imagem aparece quando houver internet.</p>'}<p class="hint" style="margin:6px 0">${esc(a.por)} · ${fmtD(a.em)}</p>${pode ? '<button type="button" class="sm" id="aAl">Assinar de novo</button>' : ''}`;
+  else if (!pode) box.innerHTML = '<p class="hint">Ainda não assinada.</p>';
+  else box.innerHTML = `<p class="hint" style="margin:0 0 8px">Assine com o dedo no quadro abaixo.${cad ? ' Se não assinar aqui, sai a sua assinatura cadastrada.' : ''}</p><canvas class="sig sigg" id="aAc" aria-label="Quadro para assinar"></canvas><div class="cbtns" style="margin-top:8px"><button type="button" class="sm" id="aAx">Limpar</button></div><p class="hint" style="margin:8px 0 0" id="aAn">${esc(d.responsavel)}</p>`;
+  if ($('#aAl')) $('#aAl').onclick = () => { d.assin = null; SUJO = true; assinaAud(pode); };
+  const cv = $('#aAc'); if (!cv) return;
+  const q = cv.getBoundingClientRect(); cv.width = q.width * 2; cv.height = q.height * 2; const cx = cv.getContext('2d'); cx.scale(2, 2); cx.lineWidth = 2.4; cx.lineCap = cx.lineJoin = 'round'; cx.strokeStyle = '#0b2a4a';
+  let on = false, tam = 0, ant = null, x0 = 1e9, y0 = 1e9, x1 = 0, y1 = 0; const p = e => { const b = cv.getBoundingClientRect(); return [Math.max(0, Math.min(b.width, e.clientX - b.left)), Math.max(0, Math.min(b.height, e.clientY - b.top))]; };
+  const lim = ([x, y]) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
+  cv.onpointerdown = e => { on = true; cv.setPointerCapture(e.pointerId); ant = p(e); lim(ant); cx.beginPath(); cx.moveTo(...ant); };
+  cv.onpointermove = e => { if (!on) return; const n = p(e); tam += Math.hypot(n[0] - ant[0], n[1] - ant[1]); ant = n; lim(n); cx.lineTo(...n); cx.stroke(); };
+  cv.onpointerup = cv.onpointercancel = () => { if (!on) return; on = false; if (tam <= 40) return;   // um toque sem querer não vale como assinatura
+    const o = document.createElement('canvas'), f = 6; o.width = Math.ceil((x1 - x0 + 2 * f) * 2); o.height = Math.ceil((y1 - y0 + 2 * f) * 2); o.getContext('2d').drawImage(cv, (f - x0) * 2, (f - y0) * 2);
+    d.assin = { chave: '', src: o.toDataURL('image/png'), por: d.responsavel, porId: S.user.id, em: hoje() }; SUJO = true; };
+  $('#aAx').onclick = () => { d.assin = null; assinaAud(pode); };
+}
 async function carregaAud(id) {
   const r = S.registros.find(x => x.id === id), d = JSON.parse(JSON.stringify(r.dados));
   d.id = r.id; d.itens = d.itens || []; d._reg = { criadoPor: r.criadoPor, criadoPorId: r.criadoPorId, atualizadoPor: r.atualizadoPor, pendente: r._pendente };
-  const ch = d.itens.map(x => x.foto).filter(Boolean);
+  const ch = d.itens.map(x => x.foto).concat((d.assin || {}).chave).filter(Boolean);
   let m = {}; if (ch.length) { busy(true, 'Abrindo auditoria…'); try { m = await obterMidias(ch); } finally { busy(false); } }
+  if (d.assin) { d.assin.src = m[d.assin.chave] || null; d._antes = conteudoAud(Object.assign({}, d, { itens: d.itens.map(x => Object.assign({}, x, { foto: x.foto ? { chave: x.foto } : null })) })); }
   d.itens.forEach(x => { x.foto = x.foto ? { chave: x.foto, src: m[x.foto] || null } : null; });
   return d;
 }
 async function audForm(id) {
   VIEW = null;
-  AUD = id ? await carregaAud(id) : { id: '', data: hoje(), hora: new Date().toTimeString().slice(0, 5), responsavel: S.user.nome, acompanhante: '', comentarios: '', status: 'Em andamento', itens: [novaOc()] };
+  AUD = id ? await carregaAud(id) : { id: '', data: hoje(), hora: new Date().toTimeString().slice(0, 5), responsavel: S.user.nome, comentarios: '', status: 'Em andamento', itens: [novaOc()] };
   SUJO = false; renderAud();
 }
 function renderAud() {
@@ -1857,8 +1878,7 @@ function renderAud() {
    ${reg.criadoPor ? `<div class="hint">Criada por ${esc(reg.criadoPor)}${reg.pendente ? ' · <b>aguardando envio</b>' : ''}</div>` : ''}</div>
    <div class="sec"><h2>${esc(nomeEmp(empresa(S.empresaId)))}</h2><div class="in">
     <div class="f c6"><label>Data</label><input type="date" data-k="data" value="${esc(d.data)}"></div><div class="f c6"><label>Horário</label><input type="time" data-k="hora" value="${esc(d.hora)}"></div>
-    <div class="f c6"><label>Responsável pela auditoria</label><input ${LS_RESP} data-k="responsavel" value="${esc(d.responsavel)}"></div>
-    <div class="f c6"><label>Acompanhado por</label><input data-k="acompanhante" value="${esc(d.acompanhante)}" placeholder="Nome de quem acompanhou"></div></div></div>
+    <div class="f c6"><label>Responsável pela auditoria</label><input ${LS_RESP} data-k="responsavel" value="${esc(d.responsavel)}"></div></div></div>
    <div class="grp">Ocorrências</div>
    ${d.itens.map((x, i) => `<div class="qcard" data-oc="${i}"><div class="ocab"><b>Ocorrência ${i + 1}</b>${pode ? `<button type="button" class="sm dan" data-rmo="${i}">Remover</button>` : ''}</div>
     <div class="ocor"><div class="ofoto">${x.foto ? `${x.foto.src ? `<img src="${x.foto.src}" alt="Foto da ocorrência ${i + 1}">` : '<span class="hint">Foto indisponível sem internet</span>'}${pode ? `<button type="button" class="sm dan" data-rmf="${i}">Remover foto</button>` : ''}`
@@ -1867,9 +1887,12 @@ function renderAud() {
       <div class="f c4"><label>Situação</label><select data-o="${i}.status">${ST_PLANO.map(t => `<option ${x.status === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div></div></div>`).join('')}
    ${pode ? '<button type="button" id="aAdd">+ Adicionar ocorrência</button>' : ''}
    <div class="sec" style="margin-top:24px"><h2>Comentários finais</h2><div class="in"><div class="f c12"><textarea data-k="comentarios" rows="3" aria-label="Comentários finais">${esc(d.comentarios)}</textarea></div></div></div>
+   <div class="sec"><h2>Assinatura do auditor</h2><div class="in"><div class="c12" id="aAs"></div></div></div>
    <div class="formbar">${d.id && perm().excluir ? '<button class="dan" id="aDel">Excluir</button>' : ''}<div style="flex:1"></div><button id="aBack">Voltar</button>${pode ? '<button id="aSave">Salvar rascunho</button><button class="pri" id="aFim">Finalizar e gerar PDF</button>' : '<button class="pri" id="aPdf">Gerar PDF</button>'}</div></div>`;
   const re = () => { const y = window.scrollY; renderAud(); window.scrollTo(0, y); };
   $$('#auF [data-k]').forEach(el => el.oninput = () => { d[el.dataset.k] = el.value; SUJO = true; });
+  assinaAud(pode); { const rs = $('#auF [data-k=responsavel]'); rs.addEventListener('input', () => { if ($('#aAn')) $('#aAn').textContent = d.responsavel; });
+    rs.onchange = () => { if (d.assin && !mesmoNome(d.assin.por, d.responsavel)) { d.assin = null; toast('O responsável mudou: é preciso assinar de novo.', 5000); } assinaAud(pode); }; }
   $$('#auF [data-o]').forEach(el => el.oninput = el.onchange = () => { const [i, k] = el.dataset.o.split('.'); d.itens[+i][k] = el.value; SUJO = true; });
   $$('#auF [data-ft]').forEach(el => el.onchange = async () => { const f = el.files[0]; el.value = ''; if (!f) return; busy(true, 'Preparando foto…');
     try { d.itens[+el.dataset.ft].foto = { chave: '', src: 'data:image/jpeg;base64,' + await prepararFoto(f) }; SUJO = true; re(); } catch (x) { toast(x.message, 5000); } finally { busy(false); } });
@@ -1885,6 +1908,7 @@ function renderAud() {
     if (falta.length) { re(); return toast('Descreva a não conformidade da(s) ocorrência(s) ' + falta.join(', ') + '.', 5000); }
     if (!d.itens.length && !(await confirma('Finalizar sem nenhuma ocorrência? O relatório vai informar que nada foi encontrado.', 'Finalizar'))) return re();
     if (semAcao.length && !(await confirma(`A(s) ocorrência(s) ${semAcao.join(', ')} está(ão) sem plano de ação e não vai(ão) para o plano da empresa. Finalizar assim mesmo?`, 'Finalizar'))) return re();
+    if (!d.assin && !assImg(d.responsavel) && !(await confirma('A auditoria está sem a assinatura do auditor. Finalizar com o espaço em branco?', 'Finalizar'))) return re();
     if (!(await salvaAud(true))) return; toast('Auditoria finalizada'); await pdfAud(AUD); re();
   };
   if ($('#aPdf')) $('#aPdf').onclick = () => pdfAud(d);
@@ -1897,8 +1921,11 @@ async function salvaAud(finalizar) {
   d.id = d.id || uid(); busy(true, 'Salvando…');
   try {
     for (const x of d.itens) if (x.foto && !x.foto.chave && x.foto.src) x.foto.chave = await guardarMidia(x.foto.src.split(',')[1], 'image/jpeg', d.id);
+    if (d.assin && d.assin.chave && d._antes && d.assin.porId !== S.user.id && conteudoAud(d) !== d._antes) { d.assin = null; toast('O conteúdo mudou depois de assinado por outra pessoa: o auditor precisa assinar de novo.', 7000); }
+    if (d.assin && !d.assin.chave && d.assin.src) d.assin.chave = await guardarMidia(d.assin.src.split(',')[1], 'image/png', d.id);
+    d._antes = d.assin ? conteudoAud(d) : '';
     d.status = finalizar ? 'Finalizada' : d.status || 'Em andamento';
-    await salvarRegistro('auditoria', d.id, d.data, { data: d.data, hora: d.hora || '', responsavel: d.responsavel, acompanhante: d.acompanhante, comentarios: d.comentarios, status: d.status,
+    await salvarRegistro('auditoria', d.id, d.data, { data: d.data, hora: d.hora || '', responsavel: d.responsavel, ...(d.acompanhante ? { acompanhante: d.acompanhante } : {}), comentarios: d.comentarios, status: d.status, ...(d.assin && d.assin.chave ? { assin: { chave: d.assin.chave, por: d.assin.por, porId: d.assin.porId, em: d.assin.em } } : {}),
       itens: d.itens.map(x => Object.assign({}, x, { foto: x.foto && x.foto.chave || '' })) });
     if (navigator.onLine) { busy(true, 'Enviando ao servidor…'); await esperarSync(); busy(false); }
   } finally { busy(false); }
@@ -1913,14 +1940,14 @@ function montaAud(d) {
   return `<div class="insp">${CSS_INSP}
   <div class="ih"><img src="img/logo-doc.png"><div style="flex:1"><div class="ik">Romseg · Segurança e Saúde do Trabalho</div><h1>Relatório de auditoria e plano de ação</h1></div></div>
   <div class="igrid"><div style="flex:2"><small>Empresa</small><b>${esc(e.razao || nomeEmp(e))}</b>${e.cnpj ? `<div style="font-size:8pt;color:#5d6b66">CNPJ ${esc(e.cnpj)}</div>` : ''}</div>
-   <div><small>${d.hora ? 'Data e horário' : 'Data da auditoria'}</small><b>${fmtD(d.data)}${d.hora ? ' · ' + esc(d.hora) : ''}</b></div><div><small>Responsável</small><b>${esc(d.responsavel) || '—'}</b></div><div><small>Acompanhado por</small><b>${esc(d.acompanhante) || '—'}</b></div></div>
+   <div><small>${d.hora ? 'Data e horário' : 'Data da auditoria'}</small><b>${fmtD(d.data)}${d.hora ? ' · ' + esc(d.hora) : ''}</b></div><div><small>Responsável</small><b>${esc(d.responsavel) || '—'}</b></div>${d.acompanhante ? `<div><small>Acompanhado por</small><b>${esc(d.acompanhante)}</b></div>` : ''}</div>
   <div class="igrid"><div><small>Ocorrências</small><b>${its.length}</b></div><div><small>Abertas</small><b>${q('Aberta')}</b></div><div><small>Em andamento</small><b>${q('Em andamento')}</b></div><div><small>Atrasadas</small><b>${q('Atrasada')}</b></div><div><small>Concluídas</small><b>${q('Concluída')}</b></div></div>
   <h2 style="margin-bottom:6px">Ocorrências e plano de ação</h2>
   ${its.map((x, i) => `<div class="ag pq">${x.foto && x.foto.src ? `<img src="${x.foto.src}">` : ''}<div><div class="agt"><b>${String(i + 1).padStart(2, '0')}${x.local ? ' · ' + esc(x.local) : ''}</b>${chip(x)}</div>
     <small>Não conformidade</small>${br(x.desc) || '—'}<small>Plano de ação</small>${br(x.acao) || '—'}
     <div class="agl"><div><small>Responsável</small>${esc(x.resp) || '—'}</div><div><small>Prazo</small>${fmtD(x.prazo) || '—'}</div></div></div></div>`).join('') || '<p>Nenhuma não conformidade foi encontrada nesta auditoria.</p>'}
   ${d.comentarios ? `<div class="icom pq"><div class="ilbl">Comentários finais</div>${br(d.comentarios)}</div>` : ''}
-  <div class="iass pq"><div>${assImg(d.responsavel, true)}<b style="color:#20352e">${esc(d.responsavel) || '&nbsp;'}</b><br>Responsável pela auditoria</div><div><b style="color:#20352e">${esc(d.acompanhante) || '&nbsp;'}</b><br>Acompanhado por</div></div>
+  <div class="iass pq"><div${d.acompanhante ? '' : ' style="flex:0 0 48%"'}>${d.assin && d.assin.src ? sigImg(d.assin.src, true) : assImg(d.responsavel, true)}<b style="color:#20352e">${esc(d.responsavel) || '&nbsp;'}</b><br>Responsável pela auditoria</div>${d.acompanhante ? `<div><b style="color:#20352e">${esc(d.acompanhante)}</b><br>Acompanhado por</div>` : ''}</div>
   <div class="irod">Portal ROMSEG · Gestão Integrada de SST</div></div>`;
 }
 const pdfAud = d => pdfHtml(montaAud(d), 'Auditoria_' + (d.data || hoje()) + '_' + String(nomeEmp(empresa(S.empresaId))).replace(/[^\wÀ-ú]+/g, '_').slice(0, 30) + '.pdf');
