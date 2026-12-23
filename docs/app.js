@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.34';
+const VERSAO_APP = '0.20.35';
 const VERSAO_SERVIDOR = 19;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -2266,7 +2266,7 @@ function etapasCipa(d, reus) {
   const st = [];
   st.push(d.dimOk && (d.mandatoFim || d.primeira) && (d.comissao || []).some(c => c.nome) ? 'ok' : (p.conv && p.conv < h ? 'atr' : 'and'));
   st.push(ed.eleicaoData && ed.inscIni && ed.inscFim ? 'ok' : p.edital && p.edital < h ? 'atr' : st[0] === 'ok' ? 'and' : '');
-  st.push((d.candidatos || []).length && ed.inscFim && ed.inscFim < h ? 'ok' : (d.candidatos || []).length ? 'and' : ed.inscIni && ed.inscIni < h ? 'atr' : '');
+  st.push((d.candidatos || []).length && (res || (ed.inscFim && ed.inscFim < h)) ? 'ok' : (d.candidatos || []).length ? 'and' : ed.inscIni && ed.inscIni < h ? 'atr' : '');
   st.push(res ? 'ok' : (d.urnasAbertas ? 'and' : ed.eleicaoData && ed.eleicaoData < h ? 'atr' : ''));
   st.push(res ? 'ok' : '');
   st.push(po.data && po.presidente && po.vice ? 'ok' : res ? (p.posse && p.posse < h ? 'atr' : 'and') : '');
@@ -2470,10 +2470,26 @@ function sugereMesa(d) {
   Object.keys(novo).forEach(k => { if (!el[k] || el[k] === sug[k]) el[k] = novo[k]; });
   el.sug = novo;
 }
+/* empresa usada nas simulações: mostra as mesmas mensagens das outras, mas deixa continuar */
+const ehTeste = id => { const e = empresa(id || S.empresaId) || {}; return [e.fantasia, e.razao].some(x => /^empresa teste\b/.test(norm(String(x || '')).trim())); };
+/* na empresa de simulação, mostra a mensagem e pergunta se continua; nas outras, só mostra e não deixa */
+async function barra(msg) { if (!msg) return false; if (!ehTeste()) { toast(msg, 6000); return true; } return !(await confirma(msg + ' Numa empresa de verdade, a votação ficaria bloqueada aqui. Continuar a simulação?', 'Continuar simulação')); }
+/* motivo para não votar agora ('' = liberado). A votação só acontece depois das inscrições e no dia do edital; se foi prorrogada, a partir do dia seguinte.
+   Urna aberta no dia certo segue até o dia seguinte, por causa do turno da noite. */
+function travaVoto(d, urna) {
+  const ed = d.edital || {}, h = hoje(), el = ed.eleicaoData;
+  if (!dataOk(ed.inscFim) || !dataOk(el)) return 'Preencha no edital o término das inscrições e a data da eleição.';
+  if (h <= ed.inscFim) return `As inscrições vão até ${fmtD(ed.inscFim)}. A votação só abre depois disso, no dia da eleição (${fmtD(el)}).`;
+  if (h < el) return `A eleição é em ${fmtD(el)}. A urna só abre nesse dia.`;
+  if ((d.eleicao || {}).prorrogada) return h > el ? '' : `A votação foi prorrogada: a urna abre a partir de ${fmtD(addDias(el, 1))}.`;
+  if (h > el && !(urna && urna.aberta && diaLocal(urna.aberta) === el && h === addDias(el, 1))) return `A eleição foi em ${fmtD(el)}. Se a data mudou, corrija no edital.`;
+  return '';
+}
 function etapa4(urnas) {
   const d = PROC, el = d.eleicao, tv = totaisUrnas(urnas), emp = +d.empregados || 0, pct = emp ? tv.n / emp * 100 : 0;
   const minhaId = localStorage.getItem('urna:' + d.id);
   const minha = urnas.find(u => u.id === minhaId && u.dados.status !== 'encerrada');
+  const trava = d.resultado ? '' : travaVoto(d, minha && minha.dados);
   const todasEnc = urnas.length && urnas.every(u => u.dados.status === 'encerrada');
   return `${inp('empregados', 'Efetivo de empregados (quórum)', 'c4', 'number')}${inp('eleicao.mesaPres', 'Presidente da mesa', 'c4', 'text', 'list="lsMesa" autocomplete="off"')}${inp('eleicao.mesaSec', 'Secretária(o) da mesa', 'c4', 'text', 'list="lsMesa" autocomplete="off"')}
    <datalist id="lsMesa">${d.comissao.filter(c => c.nome).map(c => `<option value="${esc(c.nome)}">`).join('')}</datalist>
@@ -2484,14 +2500,22 @@ function etapa4(urnas) {
      <span class="hint">Quórum: 50% dos empregados${el.prorrogada ? ' (votação prorrogada: válida com no mínimo 1/3)' : ''}. Os votos só são somados na apuração.</span></div>
     ${urnas.length ? `<table class="list"><thead><tr><th>Urna</th><th>Aberta por</th><th>Votos</th><th>Situação</th></tr></thead><tbody>${urnas.map(u => `<tr><td>${esc(u.dados.nome || 'Urna')}</td><td>${esc(nomeUsr(u.criadoPorId) || u.criadoPor)}</td><td>${nUrna(u.dados)}</td><td><span class="tag ${u.dados.status === 'encerrada' ? 's-ok' : 's-pe'}">${u.dados.status === 'encerrada' ? 'Encerrada' : 'Recebendo votos'}</span></td></tr>`).join('')}</tbody></table>` : ''}
    </div>
+   ${trava ? `<div class="c12"><div class="al a" style="cursor:default"><em class="i i-alerta"></em> <span><b>Votação bloqueada.</b> ${esc(trava)}</span></div>${ehTeste() ? '<p class="hint" style="margin:6px 0 0">Empresa de simulação: você pode continuar mesmo assim.</p>' : ''}</div>` : ''}
    ${d.resultado ? '<div class="c12 hint">Votação encerrada e apurada.</div>' : `<div class="c12 cbtns">
-    ${!d.id || !d.candidatos.length ? '<span class="hint">Salve o processo com os candidatos para abrir a urna.</span>' : minha ? `<button type="button" class="pri" id="cUrna" data-u="${esc(minha.id)}"><em class="i i-urna"></em> Continuar a urna deste aparelho</button>` : '<button type="button" class="pri" id="cUrna"><em class="i i-urna"></em> Abrir urna neste aparelho</button>'}
+    ${!d.id || !d.candidatos.length ? '<span class="hint">Salve o processo com os candidatos para abrir a urna.</span>' : minha ? `<button type="button" class="pri" id="cUrna" data-u="${esc(minha.id)}"><em class="i i-urna"></em> Continuar a urna deste aparelho</button>` : `<button type="button" class="pri" id="cUrna" ${trava && !ehTeste() ? 'disabled' : ''}><em class="i i-urna"></em> Abrir urna neste aparelho</button>`}
     ${urnas.length ? `<button type="button" id="cApurar" ${todasEnc ? '' : 'title="Encerre todas as urnas antes"'}><em class="i i-check"></em> Encerrar votação e apurar</button>` : ''}
     ${tv.votantes.length ? '<button type="button" data-doc="votantes"><em class="i i-doc"></em> Lista de votação (PDF)</button>' : ''}</div>
     <div class="c12 hint">Cada empregado assina a lista de votação em papel, emitida pela empresa, antes de votar. A urna não registra nomes, só a quantidade de votos.</div>`}`;
 }
+/* horário da apuração: começa quando a última urna foi encerrada e termina quando o portal fechou a contagem */
+function horasApuracao(d) {
+  const r = d.resultado; if (!r || !r.em) return; const el = d.eleicao, hm = iso => new Date(iso).toTimeString().slice(0, 5);
+  const u = urnasDe(d.id).map(x => x.dados.encerrada).filter(x => x && x <= r.em).sort().pop();
+  if (!el.hFim) el.hFim = hm(r.em);
+  if (!el.hIni) el.hIni = u && diaLocal(u) === diaLocal(r.em) ? hm(u) : hm(r.em);
+}
 function etapa5() {
-  const d = PROC, r = d.resultado;
+  const d = PROC, r = d.resultado; horasApuracao(d);
   if (!r) return '<div class="c12 hint">A apuração é feita automaticamente quando a votação é encerrada.</div>';
   const max = Math.max(1, ...r.votos.map(x => x.votos)), pz = prazoEstab(d);
   const papel = id => r.efetivos.includes(id) ? `${r.efetivos.indexOf(id) + 1}º Efetivo` : r.suplentes.includes(id) ? `${r.suplentes.indexOf(id) + 1}º Suplente` : 'Não eleito';
@@ -2499,7 +2523,7 @@ function etapa5() {
     ${r.votos.map(x => `<div class="cvoto"><div><b>${esc(nomeCand(d, x.id))}</b><span class="tag ${r.efetivos.includes(x.id) ? 's-ok' : r.suplentes.includes(x.id) ? 's-pe' : 's-na'}">${papel(x.id)}</span>${r.efetivos.includes(x.id) || r.suplentes.includes(x.id) ? `<span class="tag s-ab"><em class="i i-escudo" style="width:14px;height:14px;vertical-align:-2px;color:inherit"></em> Estável${pz ? ' até ' + fmtD(pz.ate) : ''}</span>` : ''}<em>${x.votos} voto(s)</em></div><p><i style="width:${x.votos / max * 100}%"></i></p></div>`).join('')}
     <p class="hint">Apurado em ${new Date(r.em).toLocaleString('pt-BR')}${pz ? '' : ' · a data final da estabilidade aparece depois de informar a posse'}${r.empates ? ' · empate decidido pelo maior tempo de serviço' : ''}.</p></div>
    ${inp('eleicao.presentes', 'Presentes na apuração (para a ata)', 'c12', 'text', 'placeholder="Ex.: Patrícia da Silva Félix, Manoela Conceição (representante da Romseg)"')}
-   ${inp('eleicao.hIni', 'Hora de início da apuração', 'c4', 'time')}${inp('eleicao.hFim', 'Hora de encerramento', 'c4', 'time')}${txa('eleicao.ocorrencias', 'Ocorrências durante a votação (se houver)', 'c12', 2)}
+   ${inp('eleicao.hIni', 'Hora de início da apuração', 'c4', 'time')}${inp('eleicao.hFim', 'Hora de encerramento', 'c4', 'time')}<div class="f c4"><label>&nbsp;</label><span class="hint">Horários registrados automaticamente na apuração.</span></div>${txa('eleicao.ocorrencias', 'Ocorrências durante a votação (se houver)', 'c12', 2)}
    <div class="c12 cbtns"><button type="button" data-doc="ataEleicao"><em class="i i-doc"></em> Ata de eleição (PDF)</button>${totaisUrnas(urnasDe(d.id)).votantes.length ? '<button type="button" data-doc="votantes"><em class="i i-doc"></em> Lista de votação (PDF)</button>' : ''}<button type="button" data-doc="estabilidade"><em class="i i-escudo"></em> Comunicado de estabilidade (PDF)</button>${isAdm() ? '<button type="button" class="dan" id="cReap">Desfazer apuração</button>' : ''}</div>`;
 }
 function etapa6() {
@@ -2599,7 +2623,7 @@ function ligaProc(pode, urnas, reus) {
   $$('#cpF [data-doc]').forEach(b => b.onclick = async () => { if (SUJO && pode && !(await salvaProc(true))) return; if (b.dataset.doc === 'estabilidade') return comunicadoEstab(d); docCipa(b.dataset.doc); });
   if ($('#cUrna')) $('#cUrna').onclick = async () => { if (SUJO && pode && !(await salvaProc(true))) return; abrirUrna($('#cUrna').dataset.u); };
   if ($('#cApurar')) $('#cApurar').onclick = () => apurar();
-  if ($('#cReap')) $('#cReap').onclick = async () => { if (!(await confirma('Desfazer a apuração? A votação volta a ficar aberta para novas urnas.', 'Desfazer'))) return; d.resultado = null; SUJO = true; await salvaProc(true); rerender(3); };
+  if ($('#cReap')) $('#cReap').onclick = async () => { if (!(await confirma('Desfazer a apuração? A votação volta a ficar aberta para novas urnas.', 'Desfazer'))) return; d.resultado = null; d.eleicao.hIni = ''; d.eleicao.hFim = ''; SUJO = true; await salvaProc(true); rerender(3); };
   $$('#cpF [data-reu]').forEach(tr => tr.onclick = () => sairTela(() => reuniaoForm(tr.dataset.reu)));
   $$('#cpF [data-nreu]').forEach(tr => tr.onclick = () => sairTela(() => reuniaoForm(null, tr.dataset.nreu, 'Ordinária')));
   if ($('#cExtra')) $('#cExtra').onclick = () => sairTela(() => reuniaoForm(null, hoje(), 'Extraordinária'));
@@ -2629,6 +2653,7 @@ let URNA = null;
 async function abrirUrna(urnaId) {
   const d = PROC;
   if (!urnaId) {
+    if (await barra(travaVoto(d))) return;
     urnaId = uid();
     const n = urnasDe(d.id).length + 1;
     await salvarRegistro('cipa', urnaId, d.edital.eleicaoData || hoje(), { tipo: 'urna', proc: d.id, nome: 'Urna ' + n, status: 'aberta', votos: {}, qtd: 0, aberta: new Date().toISOString() });
@@ -2649,6 +2674,7 @@ function telaMesa() {
    <p class="hint">Confira a identificação, colha a assinatura na lista de votação e só então entregue o aparelho. A tela volta para a mesa depois do voto.</p>
    <div class="ubar"><button id="uSai">Pausar e sair</button><button class="dan" id="uEnc">Encerrar esta urna</button></div></div>`);
   $('#uLib').onclick = async () => {
+    const t = travaVoto(d, u); if (t && !ehTeste()) return toast(t, 6000);   // na simulação, a pergunta já foi feita ao abrir a urna
     if (emp && tot >= emp && !(await confirma(`Já há ${tot} voto(s) para ${emp} empregado(s). Confira a lista assinada antes de continuar. Liberar mais um voto?`, 'Liberar'))) return;
     telaVoto();
   };
@@ -2705,6 +2731,7 @@ async function apurar() {
   const d = PROC; if (!d || !d.id) return;
   if (navigator.onLine) { busy(true, 'Buscando as urnas…'); await sincronizar(); await esperarSync(); busy(false); }
   const urnas = urnasDe(d.id);
+  if (dataOk(d.edital.eleicaoData) && hoje() < d.edital.eleicaoData && await barra(`A eleição é em ${fmtD(d.edital.eleicaoData)}. A apuração só pode ser feita a partir desse dia.`)) return;
   const abertas = urnas.filter(u => u.dados.status !== 'encerrada');
   if (!urnas.length) return toast('Nenhuma urna foi aberta.');
   if (abertas.length) return toast(`Ainda há ${abertas.length} urna(s) recebendo votos: ${abertas.map(u => u.dados.nome).join(', ')}. Encerre-as no aparelho em que foram abertas.`, 6000);
@@ -2725,7 +2752,7 @@ async function apurar() {
   d.resultado = { em: new Date().toISOString(), votantes: n, empregados: emp, pct, total, brancos: tv.votos.branco || 0, empates,
     votos: votos.map(x => ({ id: x.id, votos: x.votos })), efetivos: comVoto.slice(0, ef).map(x => x.id), suplentes: comVoto.slice(ef, ef + su).map(x => x.id) };
   if (total !== n) toast(`Atenção: ${n} votante(s) e ${total} voto(s) contados.`, 6000);
-  if (!d.eleicao.hFim) d.eleicao.hFim = new Date().toTimeString().slice(0, 5);
+  d.eleicao.hIni = ''; d.eleicao.hFim = ''; horasApuracao(d);
   await salvaProc(true);
   toast('Votação apurada', 3000);
   CIPA_ETAPA = 4; renderProc();
