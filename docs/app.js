@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.29';
+const VERSAO_APP = '0.20.30';
 const VERSAO_SERVIDOR = 19;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -2839,20 +2839,32 @@ function docCipa(tipo, extra) {
      <p style="text-align:right">${esc(ed.cidade) || ''}${ed.cidade ? ', ' : ''}${dataLonga(ed.inscFim || hoje())}.</p><div class="ass"><div>Comissão eleitoral</div></div></div>`;
   } else if (tipo === 'cartaz') {
     nome = nomeArq('Cartaz_candidatos_CIPA', d);
-    const cs = d.candidatos.slice().sort((a, b) => (a.apelido || a.nome).localeCompare(b.apelido || b.nome)), col = cs.length <= 4 ? 2 : cs.length <= 9 ? 3 : 4, tam = col === 2 ? 64 : col === 3 ? 46 : 36;
+    const cs = d.candidatos.slice().sort((a, b) => (a.apelido || a.nome).localeCompare(b.apelido || b.nome)), n = cs.length || 1, lv = ed.locais.filter(x => x.local);
+    // escolhe quantas colunas deixam as fotos maiores (área útil de 178 x 164 mm); a legenda acompanha o tamanho da foto
+    const altPe = lv.length > 1 ? 8 * (lv.length - 1) : 0, op = [];
+    for (let c = 1; c <= 7; c++) { const lin = Math.ceil(n / c), lg = (178 - (c - 1) * 7) / c, alt = (164 - altPe - (lin - 1) * 6) / lin; op.push({ c, t: Math.min(82, lg, alt - (lg > 70 ? 23 : lg > 48 ? 20 : lg > 28 ? 17 : 21)) }); }
+    const mx = Math.max(...op.map(x => x.t)), esc0 = n <= 3 ? op.find(x => x.t === mx) : op.find(x => x.t >= mx * .75);   // entre tamanhos parecidos, menos colunas: o nome fica maior
+    const col = esc0.c; let tam = Math.max(10, esc0.t);
+    tam = Math.floor(tam); const larg = Math.floor((178 - (col - 1) * 7) / col), fn = larg > 70 ? 21 : larg > 48 ? 16 : larg > 36 ? 12.5 : larg > 28 ? 10.5 : 9, fc = larg > 70 ? 14 : larg > 48 ? 11.5 : larg > 36 ? 9.5 : larg > 28 ? 8 : 7.5;
+    const hr = x => x.ini && x.fim ? `das ${esc(x.ini)} às ${esc(x.fim)}` : 'horário a definir', [ano, mes, dia] = (ed.eleicaoData || '').split('-').map(Number);
     html = `<div class="cartaz"><style>
-      .cartaz{width:194mm;height:279mm;font-family:Arial,Helvetica,sans-serif;background:#fff;display:flex;flex-direction:column;overflow:hidden;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-      .cartaz .ct{background:#245b43;color:#fff;padding:12mm 12mm 9mm;text-align:center}.cartaz .ct small{display:block;letter-spacing:.25em;font-size:10pt;opacity:.85}
-      .cartaz .ct h1{margin:3mm 0 1mm;font-size:34pt;line-height:1.05}.cartaz .ct p{margin:0;font-size:13pt}
-      .cartaz .cg{flex:1;display:flex;flex-wrap:wrap;justify-content:center;align-content:center;gap:7mm 6mm;padding:8mm}
-      .cartaz .cc{width:${Math.floor(170 / col)}mm;text-align:center}.cartaz .cc img,.cartaz .cc .sem{width:${tam}mm;height:${tam}mm;border-radius:50%;border:2mm solid #e0a100;display:block;margin:0 auto 3mm}
-      .cartaz .cc .sem{background:#e8f0ed;line-height:${tam - 4}mm;font-size:${tam / 2}mm;color:#245b43;font-weight:bold}
-      .cartaz .cc b{display:block;font-size:${col === 2 ? 15 : 12}pt;color:#1d2b26}.cartaz .cc span{font-size:${col === 2 ? 11 : 9}pt;color:#5d6b66}
-      .cartaz .cf{background:#e0a100;color:#1d2b26;padding:7mm 12mm;display:flex;align-items:center;gap:8mm}.cartaz .cf div{flex:1}.cartaz .cf b{font-size:20pt;display:block}.cartaz .cf span{font-size:11pt}
-      .cartaz .cf img{height:16mm;background:#fff;border-radius:3mm;padding:1.5mm}</style>
-     <div class="ct"><small>ELEIÇÃO DA CIPA</small><h1>Conheça os candidatos</h1><p>${esc(nomeEmp(e))} · Gestão ${esc(d.gestao)}</p></div>
-     <div class="cg">${cs.map(c => `<div class="cc">${c.foto && c.foto.src ? `<img src="${c.foto.src}">` : `<div class="sem">${esc((c.apelido || c.nome)[0] || '?')}</div>`}<b>${esc(c.apelido || c.nome)}</b><span>${esc([c.funcao, c.setor].filter(Boolean).join(' · '))}</span></div>`).join('')}</div>
-     <div class="cf"><div><b>Vote! ${ed.eleicaoData ? fmtD(ed.eleicaoData) : ''}</b><span>${ed.locais.filter(x => x.local).map(x => `${esc(x.local)}: ${esc(x.ini)} às ${esc(x.fim)}`).join(' · ') || 'Local e horário a definir'} · Seu voto é secreto.</span></div><img src="img/logo-doc.png"></div></div>`;
+      .cartaz{width:194mm;height:279mm;font-family:"Public Sans",Arial,sans-serif;color:#16241e;background:#fff;display:flex;flex-direction:column;padding:6mm 8mm 0;overflow:hidden;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+      .cartaz *{box-sizing:border-box}.cartaz .ct{display:flex;align-items:center;justify-content:space-between}.cartaz .ct img{height:13mm}.cartaz .ct div{text-align:right;font-size:10.5pt;line-height:1.4;color:#4f5d57}.cartaz .ct b{display:block;font-size:12pt;font-weight:600;color:#16241e}
+      .cartaz h1{margin:11mm 0 0;font-family:Kanit,Arial,sans-serif;font-weight:500;font-size:35pt;line-height:1.1;white-space:nowrap;color:#1f4d3a}
+      .cartaz .cg{flex:1;display:flex;flex-wrap:wrap;justify-content:center;align-content:center;gap:6mm 7mm;padding:4mm 0}
+      .cartaz .cc{width:${larg}mm;text-align:center}.cartaz .cc img,.cartaz .cc .sem{width:${tam}mm;height:${tam}mm;border-radius:${Math.max(3, Math.round(tam / 12))}mm;display:block;margin:0 auto ${larg > 48 ? 3.5 : 2.5}mm}
+      .cartaz .cc .sem{background:#eaf3ef;color:#007f68;font-family:Kanit,Arial,sans-serif;font-weight:500;font-size:${(tam * .42).toFixed(1)}mm;line-height:${tam}mm}
+      .cartaz .cc b{display:block;font-family:Kanit,Arial,sans-serif;font-weight:500;font-size:${fn}pt;line-height:1.15;color:#16241e}.cartaz .cc span{display:block;margin-top:1mm;font-size:${fc}pt;font-weight:600;line-height:1.25;color:#007f68}
+      .cartaz .cf{background:#1f4d3a;color:#fff;border-radius:6mm;padding:8mm 10mm;display:flex;gap:10mm}.cartaz .cf>div{flex:1}.cartaz .cf>div+div{border-left:.4mm solid #4d7565;padding-left:10mm}
+      .cartaz .cf small{display:block;font-size:11pt;color:#cfe3da;margin-bottom:1mm}.cartaz .cf b{display:block;font-family:Kanit,Arial,sans-serif;font-weight:500;font-size:29pt;line-height:1.12}.cartaz .cf span{display:block;font-size:13pt;margin-top:1.5mm}
+      .cartaz .cf .vl{margin-top:2.5mm}.cartaz .cf .vl b{font-size:16pt}.cartaz .cf .vl span{font-size:11.5pt;margin-top:0}
+      .cartaz .fim{text-align:center;font-size:11pt;color:#4f5d57;padding:4mm 0 0}</style>
+     <div class="ct"><img src="img/logo-doc.png"><div><b>${esc(nomeEmp(e))}</b>Gestão ${esc(d.gestao)}</div></div>
+     <h1>Conheça os candidatos à CIPA</h1>
+     <div class="cg">${cs.map(c => `<div class="cc">${c.foto && c.foto.src ? `<img src="${c.foto.src}">` : `<div class="sem">${esc((c.apelido || c.nome)[0] || '?')}</div>`}<b>${esc(c.apelido || c.nome)}</b>${c.funcao ? `<span>${esc(c.funcao)}</span>` : ''}</div>`).join('')}</div>
+     <div class="cf"><div><small>Dia da votação</small>${dia ? `<b>${dia} de ${MESES_EXT[mes - 1]}</b><span>${diaSem(ed.eleicaoData)}, ${ano}</span>` : '<b>A definir</b>'}</div>
+      <div><small>${lv.length > 1 ? 'Locais de votação' : 'Local de votação'}</small>${!lv.length ? '<b>A definir</b>' : lv.length === 1 ? `<b>${esc(lv[0].local)}</b><span>${hr(lv[0])}</span>` : lv.map(x => `<div class="vl"><b>${esc(x.local)}</b><span>${hr(x)}</span></div>`).join('')}</div></div>
+     <div class="fim">Seu voto é secreto. Participe!</div></div>`;
   } else if (tipo === 'votantes') {
     nome = nomeArq('Lista_de_votacao_CIPA', d);
     const vs = totaisUrnas(urnasDe(d.id)).votantes.slice().sort((a, b) => a.nome.localeCompare(b.nome));
