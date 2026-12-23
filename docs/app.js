@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.79';
+const VERSAO_APP = '0.20.80';
 const VERSAO_SERVIDOR = 28;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -620,7 +620,7 @@ function home() {
   const solEmp = perm().sol ? solTodas().filter(r => r.empresa === e.id && (stSol(r) === 'Pendente' || (r.dados.status !== 'Cancelada' && r.dados.data >= addDias(hoje(), -30)))) : [], solP = solEmp.filter(r => stSol(r) === 'Pendente');
   const exL = extLinhas(S.empresaId), exVe = exL.filter(x => x.venc), exA = exL.filter(x => x.av && !x.venc), exV = exVe.length;
   const val = validadesDe(S.empresaId), vv = val.filter(x => x.st === 'vencido'), va = val.filter(x => x.st === 'avencer');
-  const cipaN = alertasCipa().filter(x => x.emp === e.id && x.atr).length, trN = perm().trei ? validTr(e.id).filter(x => stTr(x)[2] === 0).length : 0, tuN = edTr() ? trRegs('turma', e.id).map(acaoTr).filter(a => a && a.aviso).length : 0;
+  const cipaN = alertasCipa().filter(x => x.emp === e.id && x.atr).length, trN = perm().trei ? validTr(e.id).filter(x => stTr(x)[2] === 0).length : 0, tuN = perm().trei ? trRegs('turma', e.id).map(acaoTr).filter(a => a && a.aviso).length : 0;
   // quadros do topo: tocar abre a lista ali mesmo, e cada linha abre o item
   if (HQE !== e.id) { HQ = ''; HQE = e.id; }
   // executante da solicitação: quem foi escalado no cronograma; antes de alocar, ainda não existe
@@ -5826,13 +5826,13 @@ function mural() {
   const blocoTec = minhasConf.length ? `<div class="conf">
      <p class="hint" style="margin:4px 0 6px">Visitas de dias anteriores que ainda não foram confirmadas. Informe se foi realizada.</p>${minhasConf.map(r => linhaConf(r)).join('')}</div>` : '';
   const avisos = sem.filter(r => !r.dados.tecnico);
-  const val = alertasValidade(), venc = val.filter(x => x.st === 'vencido' && (!ehTec() || (empresa(x.empresa) || {}).tecnicoResp === S.user.id)), prox = val.filter(x => x.st === 'avencer');
+  const val = alertasValidade(), venc = val.filter(x => x.st === 'vencido'), prox = val.filter(x => x.st === 'avencer');
   const aCipa = alertasCipa();
   const linhaVal = x => `<tr class="cl" data-emp="${esc(x.empresa)}" data-go="val"><td><b>${esc(nomeEmp(empresa(x.empresa)))}</b><br><span class="hint">${esc(x.doc.nome)}</span></td><td style="white-space:nowrap">${fmtD(x.d.vencimento)}</td><td>${tagVal(x)}</td></tr>`;
   // Cada linha abre a sua lista ali mesmo,
   // e o que aparece aqui não se repete no resto do mural.
-  // Precisa de atenção: cada pessoa vê só o que depende dela, mais os documentos vencidos: administrador e secretária, os de todas as empresas;
-  // a técnica, os das empresas em que ela é a responsável. O restante fica na página de cada empresa; o que ainda vai vencer, em Próximos vencimentos.
+  // Precisa de atenção: cada pessoa vê só o que depende dela, mais os documentos vencidos de todas as empresas
+  // (a técnica também: nem sempre ela atende a mesma empresa). O restante fica na página de cada empresa; o que ainda vai vencer, em Próximos vencimentos.
   const URG = 7, cProx = aCipa.filter(x => !x.atr);
   const pl = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
   const tab = l => `<table class="list"><tbody>${l}</tbody></table>`;
@@ -5894,7 +5894,7 @@ function mural() {
    ${meusHoje.length ? `<div class="sec"><h2>Sua agenda de hoje</h2><div style="padding:4px 20px 8px">${meusHoje.map(r => { const d = r.dados; if (ehFolga(d)) return `<div class="hoje"><div><span class="tag s-na">${esc(d.turno)}</span> <b>${rotSV(d)}</b>${d.hora ? ' · ' + esc(d.hora) : ''}${d.obs ? `<br><span class="hint">${esc(d.obs)}</span>` : ''}</div></div>`; return `<div class="hoje">
      <div><b style="font-size:16px">${esc(ondeVisita(d))}</b><br><span class="hint">${esc([d.turno, d.hora, ...ativPrev(d)].filter(Boolean).join(' · '))}${d.obs ? ' — ' + esc(d.obs) : ''}</span>${podePend() ? (d.empresas || []).map(id => { const n = pendencias(id).length; return n ? `<br><span class="tag s-ab" style="margin-top:6px">${n} pendência(s) em ${esc(nomeEmp(empresa(id)))}</span>` : ''; }).join('') : ''}${resumoConf(d) ? `<br><span class="tag ${d.status === 'Não realizada' ? 's-nc' : 's-ok'}" style="white-space:normal;margin-top:6px">${esc(resumoConf(d))}</span>` : ''}</div>
      <div class="cbtns">${(d.empresas || []).map(id => `<button class="pri" data-abre="${esc(id)}">Abrir ${esc(nomeEmp(empresa(id)))}</button>`).join(' ')} <button data-cf="${esc(r.id)}">${d.status && d.status !== 'Prevista' ? 'Alterar confirmação' : 'Confirmar visita'}</button></div></div>`; }).join('')}</div></div>` : ''}
-   <section class="bloco"><h2>Precisa de atenção</h2><p class="hint" style="margin:-4px 0 10px">Só o que depende de você e os documentos vencidos${ehTec() ? ' das suas empresas' : ''}. O restante está na página de cada empresa.</p><div class="aten">${atencao || `<p class="ok">Nada depende de você agora e nenhum documento está vencido.</p>`}</div></section>
+   <section class="bloco"><h2>Precisa de atenção</h2><p class="hint" style="margin:-4px 0 10px">Só o que depende de você e os documentos vencidos. O restante está na página de cada empresa.</p><div class="aten">${atencao || `<p class="ok">Nada depende de você agora e nenhum documento está vencido.</p>`}</div></section>
    ${idsSem.length ? `<section class="bloco so-desk"><div class="btit"><h2>${ehTec() ? 'Seu cronograma de visitas · ' : 'Cronograma de visita técnica · '}${titSem}</h2>${navSem}</div>${ehTec() ? '<p class="hint" style="margin:-4px 0 10px">Toque na sua visita para informar se foi realizada.</p>' : ''}
     <div class="semanaw"><table class="semana ${ehTec() ? 'so1' : ''}"><thead><tr>${ehTec() ? '' : '<th scope="col">Técnica</th>'}${diasSem.map(d => `<th scope="col" class="${d.iso === h ? 'hj' : ''}">${d.n} ${d.iso.slice(8)}${d.iso === h ? ' · hoje' : ''}</th>`).join('')}</tr></thead><tbody>
     ${idsSem.map(id => `<tr>${ehTec() ? '' : `<th scope="row"><i class="pto" style="background:${corTec(id)}"></i>${esc(String(nomeUsr(id)).split(' ')[0])}</th>`}${diasSem.map(d => `<td class="${d.iso === h ? 'hj' : ''}">${celSem(id, d.iso) || (ehTec() ? '<span class="hint">Sem visita</span>' : '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>` : ''}
