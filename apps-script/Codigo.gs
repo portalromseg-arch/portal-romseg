@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 19;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 20;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 30;              // sem usar por 30 dias, precisa entrar de novo; cada uso renova
 const TENTATIVAS = 5, MIN_BLOQUEIO = 15;   // senha errada: 5 tentativas e o usuário fica 15 minutos bloqueado
@@ -214,7 +214,7 @@ const API = {
   limparCronograma: limparCronograma, salvarAtendimentos: salvarAtendimentos,
   contratos: contratos, anexarContrato: anexarContrato, baixarContrato: baixarContrato, retirarContrato: retirarContrato,
   encerrarAcessos: encerrarAcessos,
-  salvarAssinatura: salvarAssinatura, salvarAssinaturaInstrutor: salvarAssinaturaInstrutor, assinaturaInstrutor: assinaturaInstrutor,
+  salvarAssinatura: salvarAssinatura, salvarAssinaturaInstrutor: salvarAssinaturaInstrutor, assinaturaInstrutor: assinaturaInstrutor, assinaturaComunicado: assinaturaComunicado,
   anexar: anexar,
   baixarAnexo: baixarAnexo,
   // abertas pelo link enviado ao cliente (sem login: valem só com o código do link)
@@ -440,7 +440,7 @@ function salvarUsuario(token, d) {
   });
 }
 
-/* Assinatura do próprio usuário (PNG). Fica no Drive e só é entregue ao dono. */
+/* Assinatura do próprio usuário (PNG). Fica no Drive e só é entregue ao dono (exceções: assinaturaInstrutor e assinaturaComunicado). */
 function salvarAssinatura(token, b64) {
   const u = auth_(token);
   if (ehCliente_(u)) throw Error('Sem permissão.');
@@ -685,6 +685,19 @@ function assinaturaInstrutor(token, a) {
   const chave = i.usuario ? (rows_('Usuarios').find(x => x.id === i.usuario && x.ativo === 'Sim') || {}).assinatura : i.ass, m = chave && rows_('Midias').find(x => x.chave === chave && /^assinatura:/.test(x.registro));
   if (!m) return '';
   if (t) log_(u, 'emitiu certificados com a assinatura de ' + i.nome, t.curso + ' ' + a.turma);
+  return Utilities.base64Encode(blobMidia_(m).getBytes());
+}
+
+/* Entrega à equipe a assinatura de quem assina o comunicado de estabilidade da CIPA, com autorização dele (23/12/2026).
+   Só para quem lança registros e só para empresa com processo da CIPA; cada uso fica no log. */
+const ASSINA_ESTAB = 'Romel Dias';
+function assinaturaComunicado(token, a) {
+  const u = auth_(token), emp = String((a || {}).empresa || ''); if (ehCliente_(u) || !(PERM[u.perfil] || {}).lancar) throw Error('Sem permissão.');
+  if (!emp || !rows_('Registros').some(x => x.modulo === 'cipa' && x.empresa === emp && x.excluido !== 'Sim')) throw Error('Esta empresa não tem processo da CIPA sincronizado.');
+  const pu = n => { const p = normUser_(n).split(/\s+/); return p[0] + ' ' + p[p.length - 1]; }, donos = rows_('Usuarios').filter(x => x.ativo === 'Sim' && !ehCliente_(x) && x.assinatura && pu(x.nome) === pu(ASSINA_ESTAB));
+  if (donos.length !== 1) return '';   // sem cadastro, ou dois usuários com o mesmo nome: não arrisca a assinatura errada
+  const m = rows_('Midias').find(x => x.chave === donos[0].assinatura && x.registro === 'assinatura:' + donos[0].id); if (!m) return '';
+  log_(u, 'gerou comunicado de estabilidade com a assinatura de ' + donos[0].nome, emp);
   return Utilities.base64Encode(blobMidia_(m).getBytes());
 }
 

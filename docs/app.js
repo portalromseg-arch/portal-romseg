@@ -3,8 +3,8 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.51';
-const VERSAO_SERVIDOR = 19;   // versão do Codigo.gs que este app espera
+const VERSAO_APP = '0.20.52';
+const VERSAO_SERVIDOR = 20;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -824,7 +824,8 @@ async function carregaAssinatura() {
   const k = (S.user || {}).assinatura; S.assSrc = '';
   if (k) { const m = await obterMidias([k]); if ((S.user || {}).assinatura === k) S.assSrc = m[k] || ''; }
 }
-const assImg = (nome, esq) => S.assSrc && nome && mesmoNome(nome, S.user.nome) ? `<img src="${S.assSrc}" alt="" style="position:absolute;left:${esq ? 0 : '50%'};${esq ? '' : 'margin-left:-60px;'}bottom:100%;width:120px;height:56px;object-fit:contain;margin-bottom:-4px">` : '';
+const sigImg = (src, esq) => src ? `<img src="${src}" alt="" style="position:absolute;left:${esq ? 0 : '50%'};${esq ? '' : 'margin-left:-60px;'}bottom:100%;width:120px;height:56px;object-fit:contain;margin-bottom:-4px">` : '';
+const assImg = (nome, esq) => S.assSrc && nome && mesmoNome(nome, S.user.nome) ? sigImg(S.assSrc, esq) : '';
 /* tira o fundo branco e as bordas vazias da foto/escaneamento da assinatura */
 async function preparaAssinatura(arq) {
   const url = URL.createObjectURL(arq);
@@ -1933,7 +1934,7 @@ function indLista() {
 function indForm(mes) {
   VIEW = null; SUJO = false;
   const id = 'ind-' + S.empresaId + '-' + mes, r = S.registros.find(x => x.id === id && !x.excluido), d = Object.assign({ mes, desvios: [], treinos: [], semDesvios: false, obs: '' }, r ? JSON.parse(JSON.stringify(r.dados)) : {});
-  const pode = ehCliente() || perm().lancar, hc = horasCipa(S.empresaId, mes);
+  const pode = ehCliente() || perm().lancar, hc = horasPortal(S.empresaId, mes);
   $('#view').innerHTML = topo(mesExt(mes)) + `<div id="inF"><p class="hint" style="margin-top:-10px">${esc(nomeEmp(empresa(S.empresaId)))} · Se não houve nada no mês, informe 0. Deixe em branco só o que ainda não sabe.</p>
    ${IND_SECOES.slice(0, 1).map(secInd).join('')}
    <div class="sec"><h2>Desvios · <span id="dT"></span></h2><div class="in"><div class="c12"><div id="dL"></div></div>
@@ -1942,7 +1943,7 @@ function indForm(mes) {
    <div class="sec"><h2>Treinamentos realizados no mês</h2><div class="in"><div class="c12"><p class="hint" style="margin:0 0 12px">Informe os que a própria empresa fez. Os realizados pela Romseg entram sozinhos no relatório.</p><div id="tL"></div></div></div></div>
    <div class="sec"><h2>Observações</h2><div class="in"><div class="f c12"><textarea id="iO" rows="2" aria-label="Observações">${esc(d.obs)}</textarea></div></div></div>
    <div class="formbar"><button id="iV">Voltar</button>${pode ? '<button class="pri" id="iS">Salvar</button>' : ''}</div></div>`;
-  function secInd([t, cs]) { return `<div class="sec"><h2>${t}</h2><div class="in">${cs.map(([k, l, tp]) => `<div class="f c4"><label for="i_${k}">${l}</label><input id="i_${k}" data-n="${k}" inputmode="${tp ? 'decimal' : 'numeric'}" autocomplete="off" value="${esc(fmtN(d[k], tp))}">${k === 'horasTreino' ? `<span class="hint">${hc.length ? hc.map(x => `Treinamento da CIPA: ${x.n} pessoa(s) × ${fmtN(x.h)} h = <b>${fmtN(x.t)} h</b>`).join('. ') + '. O relatório soma sozinho: não inclua aqui.' : 'Não inclua o treinamento da CIPA concluído no portal: o relatório soma sozinho.'}</span>` : ''}</div>`).join('')}</div></div>`; }
+  function secInd([t, cs]) { return `<div class="sec"><h2>${t}</h2><div class="in">${cs.map(([k, l, tp]) => `<div class="f c4"><label for="i_${k}">${l}</label><input id="i_${k}" data-n="${k}" inputmode="${tp ? 'decimal' : 'numeric'}" autocomplete="off" value="${esc(fmtN(d[k], tp))}">${k === 'horasTreino' ? `<span class="hint">${hc.length ? 'Somadas sozinhas no relatório, não inclua aqui:<br>' + hc.map(x => `${esc(x.nome)}: ${x.n} pessoa(s) × ${fmtN(x.h)} h = <b>${fmtN(x.t)} h</b>`).join('<br>') : 'Informe só os treinamentos que a própria empresa fez. Os da Romseg, o relatório soma sozinho.'}</span>` : ''}</div>`).join('')}</div></div>`; }
   const lin = () => {
     $('#dTr').hidden = !d.desvios.length; $('#dT').textContent = totDesv(d); $('#dN').disabled = !pode || d.desvios.length > 0;
     $('#dL').innerHTML = d.desvios.map((x, i) => `<div class="desv"><div class="f"><label>Setor</label><input data-d="${i}.setor" value="${esc(x.setor)}"></div>
@@ -2023,15 +2024,20 @@ function rpPiramide(w, h, lv) {
     return `<path d="M${c - a},${y0} L${c + a},${y0} L${c + b},${y1} L${c - b},${y1} Z" fill="${x[1]}"/><text x="${c}" y="${y0 + ph * (i ? .56 : .76)}" font-size="${[9.5, 10, 11][i] || 12}" font-weight="700" fill="#fff" text-anchor="middle">${x[3]}</text>`; }).join('')}</svg>`;
 }
 /* junta os lançamentos do ano até o mês escolhido. null = não informado */
-/* horas de treinamento da CIPA concluído no processo: pessoas que concluíram × carga horária, no mês do término */
-const horasCipa = (emp, mes) => eventosCipa(emp).filter(r => fimTr(r.dados).slice(0, 7) === mes).map(r => ({ n: r.dados.participantes.length, h: +String(r.dados.carga || '').replace(',', '.') || 0 })).map(x => Object.assign(x, { t: x.n * x.h })).filter(x => x.t);
+/* horas de treinamento que o relatório soma sozinho, no mês do término: pessoas que concluíram × carga horária.
+   CIPA: processos com o treinamento concluído. Turmas da Romseg: com presenças confirmadas, a partir de HORAS_TURMA_DE (antes disso a empresa já informava essas horas).
+   Turma do curso CIPA não entra se o processo da CIPA já lançou o treinamento no mesmo mês. Lançamentos de "já realizado" não entram. */
+const HORAS_TURMA_DE = '2026-12';
+const horasPortal = (emp, mes) => { const nC = r => r.dados.participantes.filter(p => r.cipa || p.ok).length, ev = eventosTr(emp).filter(r => fimTr(r.dados).slice(0, 7) === mes), cipa = ev.filter(r => r.cipa), cc = cursoCipa();
+  return cipa.concat(ev.filter(r => r.dados.k === 'turma' && mes >= HORAS_TURMA_DE && !(cipa.length && cc && r.dados.cursoId === cc.id)))
+    .map(r => ({ cipa: !!r.cipa, nome: r.cipa ? 'Treinamento da CIPA' : r.dados.curso, n: nC(r), h: +String(r.dados.carga || '').replace(',', '.') || 0 })).map(x => Object.assign(x, { t: x.n * x.h })).filter(x => x.t); };
 function dadosRel(emp, mes) {
   const ano = mes.slice(0, 4), mi = +mes.slice(5), L = Array(12).fill(null);
   S.registros.filter(r => r.modulo === 'indicador' && !r.excluido && r.empresa === emp && String(r.dados.mes).slice(0, 4) === ano).forEach(r => { const i = +r.dados.mes.slice(5) - 1; if (i < mi) L[i] = r.dados; });
   const col = k => L.map(d => !d || d[k] === '' || d[k] == null ? null : +d[k]), D = { ano, mi, L };
   ['fatais', 'comAfast', 'semAfast', 'diasPerdidos', 'incidentes', 'trajeto', 'conformes', 'naoConformes', 'efetivo', 'horasTrab', 'horasTreino', 'custoEpi', 'desvTratados'].forEach(k => D[k] = col(k));
-  D.hCipa = L.map((_, i) => i < mi ? horasCipa(emp, `${ano}-${String(i + 1).padStart(2, '0')}`).reduce((a, x) => a + x.t, 0) : 0);
-  D.horasTreino = D.horasTreino.map((v, i) => D.hCipa[i] ? (v || 0) + D.hCipa[i] : v);   // as informadas no mês mais as da CIPA
+  D.hPortal = L.map((_, i) => i < mi ? horasPortal(emp, `${ano}-${String(i + 1).padStart(2, '0')}`).reduce((a, x) => a + x.t, 0) : 0);
+  D.horasTreino = D.horasTreino.map((v, i) => D.hPortal[i] ? (v || 0) + D.hPortal[i] : v);   // as informadas no mês mais as da Romseg
   D.desvios = L.map(d => d && (d.semDesvios || (d.desvios || []).length) ? totDesv(d) : null);
   D.desvTratados = L.map((d, i) => d && d.semDesvios ? 0 : D.desvTratados[i]);
   D.soma = a => a.reduce((s, v) => s + (v || 0), 0);
@@ -2093,7 +2099,7 @@ function rpPaginas(emp, mes) {
    <div class="rpCard"><div class="rpCt">Itens conformes e não conformes em ${D.ano}</div>${rpGraf(W, 460, { grupos: [{ v: ate(D.conformes), c: RP.ac }, { v: ate(D.naoConformes), c: RP.red }] })}<div class="rpLgd"><i style="background:${RP.ac}"></i>Conformes<i style="background:${RP.red}"></i>Não conformes</div></div>`);
   const totP = D.treinos.reduce((n, t) => n + t[1], 0), tabTr = (l, tit) => `<div class="rpCard"><div class="rpCt">${tit}</div>${l.length ? `<table class="rpTb"><tr><th>Treinamento</th><th style="width:120px">Pessoas</th></tr>${l.map(t => `<tr><td>${esc(t[0].length > 80 ? t[0].slice(0, 79) + '…' : t[0])}</td><td>${rpN(t[1])}</td></tr>`).join('')}${l[l.length - 1] === D.treinos[D.treinos.length - 1] ? `<tr class="tt"><td>Total de participações</td><td>${rpN(totP)}</td></tr>` : ''}</table>` : '<p class="rpVz">Nenhum treinamento registrado no mês.</p>'}</div>`;
   const p2 = v => v == null ? nd : rpN(v, 2) + '%', corT = v => v != null && temL(L.trei) && v < L.trei ? RP.red : RP.nav, mt = temL(L.trei) ? `meta ≥ ${rpN(L.trei, L.trei % 1 ? 1 : 0)}%` : '', pM = D.mesDe(D.pTrei);
-  pag('Capacitação', 'Horas de treinamento ÷ horas trabalhadas', `<div class="rpKp">${kpi(p2(pM), 'No mês', mt, corT(pM))}${kpi(p2(D.pTreiAc), 'Acumulado de ' + D.ano, mt, corT(D.pTreiAc))}${kpi(rpN(D.soma(D.horasTreino)), 'Horas de treinamento no ano', D.soma(D.hCipa) ? `inclui ${rpN(D.soma(D.hCipa))} h da CIPA` : '')}</div>
+  pag('Capacitação', 'Horas de treinamento ÷ horas trabalhadas', `<div class="rpKp">${kpi(p2(pM), 'No mês', mt, corT(pM))}${kpi(p2(D.pTreiAc), 'Acumulado de ' + D.ano, mt, corT(D.pTreiAc))}${kpi(rpN(D.soma(D.horasTreino)), 'Horas de treinamento no ano', D.soma(D.hPortal) ? `inclui ${rpN(D.soma(D.hPortal))} h feitas com a Romseg` : '')}</div>
    <div class="rpCard">${rpGraf(W, 320, { vals: ate(D.pTrei), cor: RP.gold, lim: L.trei, limTxt: mt, min: 2, fy: v => rpN(v, 1) + '%', fv: v => rpN(v, 2) + '%', ml: 52 })}</div>
    ${tabTr(D.treinos.slice(0, 12), `Treinamentos realizados em ${mL}`)}`);
   for (let i = 12; i < D.treinos.length; i += 28) pag('Capacitação', 'Continuação', tabTr(D.treinos.slice(i, i + 28), `Treinamentos realizados em ${mL} (continuação)`));
@@ -2107,7 +2113,7 @@ function relMensal(mes) {
   if (ehCliente()) return indLista();
   const h = hoje().slice(0, 7), lim = mesLimite(), com = regsEmp('indicador').map(r => r.dados.mes).filter(m => m <= lim).sort(), ops = Array.from({ length: 40 }, (_, i) => new Date(Date.UTC(+lim.slice(0, 4), +lim.slice(5) - 1 - i, 1)).toISOString().slice(0, 7)).filter(m => m > addMeses(h + '-01', -24).slice(0, 7));
   RELM = mes || (ops.includes(com[com.length - 1]) ? com[com.length - 1] : addMeses(h + '-01', -1).slice(0, 7));
-  VIEW = () => relMensal(RELM); SUJO = false; menu('empresa'); const { D, html } = rpPaginas(S.empresaId, RELM), tem = D.L.some(Boolean) || D.hCipa.some(Boolean);
+  VIEW = () => relMensal(RELM); SUJO = false; menu('empresa'); const { D, html } = rpPaginas(S.empresaId, RELM), tem = D.L.some(Boolean) || D.hPortal.some(Boolean);
   $('#view').innerHTML = topo('Relatório mensal') + `${lim > h ? '<p class="hint" style="margin-top:-8px">Empresa de simulação: aqui dá para lançar dados e ver relatórios de meses futuros.</p>' : ''}<div class="toolbar"><select id="rM" aria-label="Mês do relatório" style="flex:0 1 240px">${ops.map(m => `<option value="${m}" ${m === RELM ? 'selected' : ''}>${mesExt(m)}${com.includes(m) ? '' : ' (sem dados)'}</option>`).join('')}</select><div class="sp"></div>${tem ? '<button class="pri" id="rP"><em class="i i-doc"></em> Baixar PDF</button>' : ''}</div>
    ${tem && D.falta.length ? `<div class="aviso"><b>Dados que faltam:</b> ${D.falta.join(', ')}. O relatório sai com o que foi informado e avisa os meses que faltam.</div>` : ''}
    ${tem ? `<div id="rPg">${CSS_REL}${html}</div>` : `<div class="empty">Nenhum dado mensal lançado em ${RELM.slice(0, 4)} até este mês.<br><br><button class="pri" id="rL">Lançar dados</button></div>`}`;
@@ -3041,9 +3047,14 @@ function docCipa(tipo, extra) {
   } else if (tipo === 'certificados') return certCipa(d);
   if (html) pdfHtml(html, nome, pais, tipo === 'ataPosse' ? ['ap1', 'ap2'] : tipo === 'ataEleicao' ? ['ae1', 'ae2'] : null);
 }
-/* quem assina o comunicado. A imagem da assinatura só sai quando é ele mesmo quem gera: o servidor não entrega a assinatura de uma pessoa a outra */
+/* quem assina o comunicado. A imagem dele é a que ele cadastrou em Minha assinatura: o servidor a entrega à equipe só para este documento (assinaturaComunicado) e registra cada uso */
 const ASSINA_ESTAB = 'Romel Dias', CARGO_ESTAB = 'Técnico de Segurança do Trabalho';
 const ehAssinaEstab = n => { const p = t => norm(String(t || '')).trim().split(/\s+/), a = p(n), b = p(ASSINA_ESTAB); return a[0] === b[0] && a[a.length - 1] === b[b.length - 1]; };
+async function buscaAssEstab() {
+  if (S.assSrc && ehAssinaEstab(S.user.nome)) return S.assSrc;
+  if (!navigator.onLine) return '';
+  try { const b = await call('Buscando assinatura…', 'assinaturaComunicado', S.token, { empresa: S.empresaId }); return b ? 'data:image/png;base64,' + b : ''; } catch (e) { return ''; }
+}
 /* Comunicado à empresa cliente: quem tem estabilidade, até quando e a base legal */
 function comunicadoEstab(d) {
   const { eleitos, inscritos } = estaveisCipa(S.empresaId), e = empresa(S.empresaId) || {}, razao = esc(e.razao || nomeEmp(e));
@@ -3051,11 +3062,12 @@ function comunicadoEstab(d) {
   dialogo(`<h3 style="margin-top:0">Comunicado de estabilidade</h3><p class="hint">${eleitos.length} eleito(s)${inscritos.length ? ` e ${inscritos.length} candidato(s) inscrito(s)` : ''} de ${esc(nomeEmp(e))}. Confira os dados do documento:</p>
    <div class="in2"><div class="f"><label>Aos cuidados de</label><input id="eAc" value="Recursos Humanos / Departamento Pessoal"></div>
    <div class="f"><label>Cidade</label><input id="eCi" value="${esc((d && d.edital.cidade) || e.cidade)}"></div><div class="f"><label>Data</label><input type="date" id="eDt" value="${hoje()}"></div>
-   <div class="f"><label>Assinado por</label><input id="eAs" value="${ASSINA_ESTAB}"></div><div class="f"><label>Cargo</label><input id="eCg" value="${CARGO_ESTAB}"></div></div>${S.assSrc && ehAssinaEstab(S.user.nome) ? '' : `<p class="hint">A assinatura de ${ASSINA_ESTAB} só sai no documento quando ele mesmo gera o PDF. Aqui, o espaço fica em branco para assinar.</p>`}
+   <div class="f"><label>Assinado por</label><input id="eAs" value="${ASSINA_ESTAB}"></div><div class="f"><label>Cargo</label><input id="eCg" value="${CARGO_ESTAB}"></div></div><p class="hint">O documento já sai com a assinatura de ${ASSINA_ESTAB}. Se você trocar o nome, o espaço fica em branco para assinar.</p>
    <div class="dlgbar"><button id="eF">Cancelar</button><button class="pri" id="eG">Gerar PDF</button></div>`, fim => {
     $('#eF').onclick = () => fim();
     $('#eG').onclick = async () => {
-      const asB = $('#eAs').value.trim(), v = k => esc($('#' + k).value.trim()), ac = v('eAc'), ci = v('eCi'), dt = $('#eDt').value, as = v('eAs'), cg = v('eCg'); fim();
+      const asB = $('#eAs').value.trim(), dele = ehAssinaEstab(asB), v = k => esc($('#' + k).value.trim()), ac = v('eAc'), ci = v('eCi'), dt = $('#eDt').value, as = v('eAs'), cg = v('eCg'); fim();
+      const sig = dele ? await buscaAssEstab() : '';
       const sub = t => `<p style="margin:14px 0 6px"><b>${t}</b></p>`, li = a => `<table style="border:0;margin:0">${a.map(t => `<tr><td style="border:0;padding:0 6px 6px 0;width:14px;vertical-align:top">•</td><td style="border:0;padding:0 0 6px;text-align:justify">${t}</td></tr>`).join('')}</table>`;
       let n = 0; const num = t => sub(`${++n}. ${t}`);
       const ok = await pdfHtml(`<div class="cdoc" style="font-size:10pt;line-height:1.42">${CSS_DOC}${cabLogo()}<p style="text-align:right">${ci ? ci + ', ' : ''}${dataLonga(dt)}.</p>
@@ -3076,8 +3088,9 @@ function comunicadoEstab(d) {
         'A garantia não se estende aos representantes indicados pelo empregador nem, depois da eleição, aos candidatos não eleitos.',
         'O término normal de contrato por prazo determinado não caracteriza dispensa arbitrária (NR-5, item 5.4.12.1). Também não há despedida arbitrária na extinção do estabelecimento (Súmula 339, item II, do TST).'])}</div>
        <p style="font-size:9pt;color:#5d6b66">Este comunicado tem caráter informativo e não substitui a análise do jurídico da empresa em cada caso.</p>
-       <div class="pq"><p>Atenciosamente,</p><div class="ass" style="margin-top:36px"><div>${assImg(ehAssinaEstab(asB) && ehAssinaEstab(S.user.nome) ? S.user.nome : asB)}${as || '&nbsp;'}<br><b>${cg || 'Romseg – Segurança e Saúde do Trabalho'}</b>${cg ? '<br>Romseg – Segurança e Saúde do Trabalho' : ''}</div><div>Recebido pela empresa<br>Nome: ____________________ Data: ___/___/_____</div></div></div></div>`,
+       <div class="pq"><p>Atenciosamente,</p><div class="ass" style="margin-top:36px"><div>${dele ? sigImg(sig) : assImg(asB)}${as || '&nbsp;'}<br><b>${cg || 'Romseg – Segurança e Saúde do Trabalho'}</b>${cg ? '<br>Romseg – Segurança e Saúde do Trabalho' : ''}</div><div>Recebido pela empresa<br>Nome: ____________________ Data: ___/___/_____</div></div></div></div>`,
        nomeArq('Comunicado_estabilidade_CIPA', { gestao: (d && d.gestao) || (eleitos[0] || inscritos[0]).gestao }), false, ['co1', 'co2']);
+      if (ok && dele && !sig) toast(`O PDF saiu sem a imagem da assinatura de ${ASSINA_ESTAB}. ${navigator.onLine ? 'Confira se o servidor está atualizado e se ele cadastrou a assinatura.' : 'Conecte-se à internet e gere de novo.'}`, 8000);
       if (ok && d && d === PROC && d.id && d.resultado && podeProc()) { d.estab = { em: hoje(), por: S.user.nome }; SUJO = true; if (await salvaProc(true) && $('#cpF')) renderProc(); }
     };
   });
