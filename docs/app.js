@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.57';
+const VERSAO_APP = '0.20.58';
 const VERSAO_SERVIDOR = 21;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -1844,8 +1844,10 @@ function assinaAud(pode) {
   const d = AUD, a = d.assin, box = $('#aAs'), cad = !a && assImg(d.responsavel);
   if (a) box.innerHTML = `${a.src ? `<img class="sigok" src="${a.src}" alt="Assinatura de ${esc(a.por)}">` : '<p class="hint">Assinatura guardada. A imagem aparece quando houver internet.</p>'}<p class="hint" style="margin:6px 0">${esc(a.por)} · ${fmtD(a.em)}</p>${pode ? '<button type="button" class="sm" id="aAl">Assinar de novo</button>' : ''}`;
   else if (!pode) box.innerHTML = '<p class="hint">Ainda não assinada.</p>';
-  else box.innerHTML = `<p class="hint" style="margin:0 0 8px">Assine com o dedo no quadro abaixo.${cad ? ' Se não assinar aqui, sai a sua assinatura cadastrada.' : ''}</p><canvas class="sig sigg" id="aAc" aria-label="Quadro para assinar"></canvas><div class="cbtns" style="margin-top:8px"><button type="button" class="sm" id="aAx">Limpar</button></div><p class="hint" style="margin:8px 0 0" id="aAn">${esc(d.responsavel)}</p>`;
+  else box.innerHTML = `<p class="hint" style="margin:0 0 8px">Assine com o dedo no quadro abaixo${cad ? ' ou use a sua assinatura cadastrada' : ''}.${!cad && d.responsavel && mesmoNome(d.responsavel, S.user.nome) ? ' Para não precisar desenhar, cadastre a sua em Mais › Minha assinatura.' : ''}</p><canvas class="sig sigg" id="aAc" aria-label="Quadro para assinar"></canvas><div class="cbtns" style="margin-top:8px"><button type="button" class="sm" id="aAx">Limpar</button>${cad ? '<button type="button" class="sm" id="aAu">Usar minha assinatura</button>' : ''}</div><p class="hint" style="margin:8px 0 0" id="aAn">${esc(d.responsavel)}</p>`;
   if ($('#aAl')) $('#aAl').onclick = () => { d.assin = null; SUJO = true; assinaAud(pode); };
+  // só o próprio responsável vê o botão; a imagem fica guardada na auditoria e sai no PDF gerado por qualquer pessoa da equipe
+  if ($('#aAu')) $('#aAu').onclick = () => { if (!S.assSrc || !mesmoNome(d.responsavel, S.user.nome)) return assinaAud(pode); d.assin = { chave: '', src: S.assSrc, por: d.responsavel, porId: S.user.id, em: hoje() }; SUJO = true; assinaAud(pode); };
   const cv = $('#aAc'); if (!cv) return;
   const q = cv.getBoundingClientRect(); cv.width = q.width * 2; cv.height = q.height * 2; const cx = cv.getContext('2d'); cx.scale(2, 2); cx.lineWidth = 2.4; cx.lineCap = cx.lineJoin = 'round'; cx.strokeStyle = '#0b2a4a';
   let on = false, tam = 0, ant = null, x0 = 1e9, y0 = 1e9, x1 = 0, y1 = 0; const p = e => { const b = cv.getBoundingClientRect(); return [Math.max(0, Math.min(b.width, e.clientX - b.left)), Math.max(0, Math.min(b.height, e.clientY - b.top))]; };
