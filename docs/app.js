@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.31';
+const VERSAO_APP = '0.20.32';
 const VERSAO_SERVIDOR = 19;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -2463,8 +2463,7 @@ function etapa4(urnas) {
   const minhaId = localStorage.getItem('urna:' + d.id);
   const minha = urnas.find(u => u.id === minhaId && u.dados.status !== 'encerrada');
   const todasEnc = urnas.length && urnas.every(u => u.dados.status === 'encerrada');
-  return `${inp('eleicao.local', 'Local da votação/apuração', 'c6')}${inp('empregados', 'Efetivo de empregados (para o quórum)', 'c6', 'number')}
-   ${inp('eleicao.mesaPres', 'Presidente da mesa', 'c6')}${inp('eleicao.mesaSec', 'Secretária(o) da mesa', 'c6')}
+  return `${inp('empregados', 'Efetivo de empregados (quórum)', 'c4', 'number')}${inp('eleicao.mesaPres', 'Presidente da mesa', 'c4')}${inp('eleicao.mesaSec', 'Secretária(o) da mesa', 'c4')}
    <div class="f c12"><label>Lista de eleitores (opcional – um nome por linha; ajuda a mesa a localizar o eleitor)</label><textarea data-p="eleitores" rows="3" placeholder="Cole aqui a lista de empregados">${esc(d.eleitores)}</textarea></div>
    <div class="c12 curnas">
     <div class="cpart"><div><b>${tv.votantes.length}</b> de ${emp || '—'} empregados votaram${emp ? ` · <b>${pct.toFixed(1).replace('.', ',')}%</b>` : ''}</div>
@@ -2872,10 +2871,11 @@ function docCipa(tipo, extra) {
      <p>Total de votantes: <b>${vs.length}</b>${d.empregados ? ` de ${d.empregados} empregados` : ''}.</p></div>`;
   } else if (tipo === 'ataEleicao') {
     nome = nomeArq('Ata_de_eleicao_CIPA', d);
+    const lE = ed.locais.map(x => esc(x.local)).filter(Boolean), locE = !lE.length ? (el.local ? 'no local ' + esc(el.local) : '') : lE.length === 1 ? 'no local ' + lE[0] : 'nos locais ' + lE.slice(0, -1).join(', ') + ' e ' + lE[lE.length - 1];   // o local vem do edital
     const ef = r.efetivos.map((id, i) => [nomeCand(d, id), `${i + 1}º Efetivo`]), su = r.suplentes.map((id, i) => [nomeCand(d, id), `${i + 1}º Suplente`]);
     const naoEl = r.votos.filter(x => !r.efetivos.includes(x.id) && !r.suplentes.includes(x.id) && x.votos > 0);
     html = `<div class="cdoc">${CSS_DOC}${cabDoc()}<h1>ATA DE ELEIÇÃO DA CIPA<br><span style="font-size:11pt;font-weight:normal">Gestão ${esc(d.gestao)}</span></h1>
-     <p>Às ${horaH(el.hIni)} do dia ${dataExtenso(ed.eleicaoData || r.em.slice(0, 10))}, ${el.local ? 'na ' + esc(el.local) + ' ' : ''}da empresa ${razao}${el.presentes ? ', com a presença de ' + esc(el.presentes) : ''}, junto com a comissão eleitoral, instalou-se a mesa de apuração dos votos da eleição realizada por meio de votação eletrônica. ${el.mesaPres ? 'O(A) Presidente da mesa, ' + esc(el.mesaPres) + ', iniciou os trabalhos.' : ''} Foram apurados ${extenso(r.total)} votos (${r.total}), sendo ${extenso(r.brancos)} em branco, considerando o efetivo de ${extenso(r.empregados)} empregados (${r.empregados}), o que corresponde a uma participação de ${r.pct.toFixed(1).replace('.', ',')}%. ${el.ocorrencias ? 'Ocorrências: ' + esc(el.ocorrencias) + '.' : 'Durante a votação não se verificou nenhuma ocorrência anormal.'} Ficando os votos válidos distribuídos conforme o quadro abaixo:</p>
+     <p>Às ${horaH(el.hIni)} do dia ${dataExtenso(ed.eleicaoData || r.em.slice(0, 10))}, ${locE ? locE + ', ' : ''}na empresa ${razao}${el.presentes ? ', com a presença de ' + esc(el.presentes) : ''}, junto com a comissão eleitoral, instalou-se a mesa de apuração dos votos da eleição realizada por meio de votação eletrônica. ${el.mesaPres ? 'O(A) Presidente da mesa, ' + esc(el.mesaPres) + ', iniciou os trabalhos.' : ''} Foram apurados ${extenso(r.total)} votos (${r.total}), sendo ${extenso(r.brancos)} em branco, considerando o efetivo de ${extenso(r.empregados)} empregados (${r.empregados}), o que corresponde a uma participação de ${r.pct.toFixed(1).replace('.', ',')}%. ${el.ocorrencias ? 'Ocorrências: ' + esc(el.ocorrencias) + '.' : 'Durante a votação não se verificou nenhuma ocorrência anormal.'} Ficando os votos válidos distribuídos conforme o quadro abaixo:</p>
      <table><thead><tr><th>Nome dos candidatos</th><th style="width:22%">Nº de votos</th></tr></thead><tbody>${r.votos.map(x => `<tr><td>${esc(nomeCand(d, x.id)).toUpperCase()}</td><td>${String(x.votos).padStart(2, '0')}</td></tr>`).join('')}
       <tr><td>VOTOS EM BRANCO</td><td>${String(r.brancos).padStart(2, '0')}</td></tr><tr><th>Total de votos apurados</th><th>${String(r.total).padStart(2, '0')}</th></tr></tbody></table>
      <p>Em seguida, o(a) Presidente da mesa, verificando o Quadro I – "Dimensionamento da CIPA" da NR-5, informou aos presentes que esta CIPA terá como representantes dos empregados:</p>
