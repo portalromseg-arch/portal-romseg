@@ -3,8 +3,8 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.70';
-const VERSAO_SERVIDOR = 25;   // versão do Codigo.gs que este app espera
+const VERSAO_APP = '0.20.71';
+const VERSAO_SERVIDOR = 26;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -292,9 +292,9 @@ async function limpaAparelho(marca) {
 /* No aparelho do cliente não fica nada além da(s) empresa(s) dele, dos dados mensais e das auditorias comportamentais (com as fotos) */
 async function limpaCliente() {
   const minhas = S.user.empresas || [];
-  for (const x of await DB.all('registros')) if (!['indicador', 'comportamental', 'extintor'].includes(x.modulo) || !minhas.includes(x.empresa)) await DB.del('registros', x.id);
+  for (const x of await DB.all('registros')) if (!['indicador', 'comportamental', 'extintor', 'auditoria'].includes(x.modulo) || !minhas.includes(x.empresa)) await DB.del('registros', x.id);
   for (const x of await DB.all('empresas')) if (!minhas.includes(x.id)) await DB.del('empresas', x.id);
-  const fica = new Set((await DB.all('registros')).flatMap(x => x.modulo === 'comportamental' || x.modulo === 'extintor' ? (x.dados.itens || []).map(y => y.foto) : []));
+  const fica = new Set((await DB.all('registros')).flatMap(x => ['comportamental', 'extintor', 'auditoria'].includes(x.modulo) ? (x.dados.itens || []).map(y => y.foto).concat((x.dados.assin || {}).chave) : x.modulo === 'indicador' ? (x.dados.treinos || []).map(y => y.foto) : []).concat(S.user.assinatura));
   await DB.limpar('usuarios'); for (const m of await DB.all('midias')) if (!fica.has(m.chave)) await DB.del('midias', m.chave);
 }
 /* Menu fixo: lateral no computador, embaixo no celular. "qual" marca a área em que a pessoa está. */
@@ -321,7 +321,7 @@ function telaMais() {
   const it = (k, ic, t, d) => `<button class="tile" data-k="${k}"><div class="ic"><em class="i i-${ic}"></em></div><div><b>${t}</b><span>${d}</span></div>${SETA}</button>`;
   $('#view').innerHTML = `<div class="cab"><div><small>${esc(S.user.perfil)}</small><h1>${esc(S.user.nome)}</h1></div></div><div class="tiles">
    ${perm().tar && !ehTec() ? it('tar', 'check', 'Tarefas', 'PGR: etapas, prazos e aprovação') : ''}${perm().trei && !ehTec() ? it('trei', 'cap', 'Treinamentos', 'Turmas, listas, certificados e validades') : ''}${perm().interno ? it('int', 'escudo', 'Controle interno Romseg', 'ASOs, equipamentos, contratos e treinamentos') : ''}${isAdm() ? it('adm', 'ajuste', 'Administração', 'Usuários, documentos e configurações') : ''}
-   ${ehCliente() ? '' : it('ass', 'lapis', 'Minha assinatura', S.user.assinatura ? 'Cadastrada: sai nos documentos que você assina' : 'Cadastre a imagem para sair nos documentos que você assina')}
+   ${it('ass', 'lapis', 'Minha assinatura', S.user.assinatura ? 'Cadastrada: sai nos documentos que você assina' : 'Cadastre a imagem para sair nos documentos que você assina')}
    ${it('sync', 'sync', 'Sincronização', 'O que falta enviar e conflitos')}${it('senha', 'chave', 'Trocar senha', 'Altere a sua senha de acesso')}${it('sair', 'sair', 'Sair', 'Encerrar o acesso neste aparelho')}</div>`;
   const M = { tar: () => tarLista(''), trei: () => trTela(''), int: interno, ass: telaAssinatura, adm: administracao, sync: telaSync, senha: trocarSenha, sair };
   $$('[data-k]').forEach(b => b.onclick = () => M[b.dataset.k]());
@@ -473,7 +473,7 @@ function servicosEmp() {
   servicos().forEach(r => { const d = r.dados; if (stServ(d) === 'Realizado') p(d.empresa, d.servico === 'Outros' ? d.detalhe : DE[d.servico] || d.servico); });
   const N = { inspecao: 'Inspeção', auditoria: 'Patrulha', comportamental: 'Auditoria comportamental', cipa: 'Processo da CIPA', rio: 'Investigação de acidente' };
   S.registros.forEach(r => { if (r.excluido) return; const d = r.dados;
-    if (N[r.modulo]) p(r.empresa, N[r.modulo]); else if (r.modulo === 'tarefa' && d.status === 'Concluída') p(r.empresa, 'Levantamento/atualização de PGR');
+    if (N[r.modulo]) { if (!doCliente(r)) p(r.empresa, N[r.modulo]); } else if (r.modulo === 'tarefa' && d.status === 'Concluída') p(r.empresa, 'Levantamento/atualização de PGR');
     else if (r.modulo === 'treinamento' && (d.k === 'hist' || (d.k === 'turma' && d.presOkEm && d.status !== 'Cancelada'))) p(r.empresa, 'Treinamento'); });
   return m;
 }
@@ -887,7 +887,7 @@ async function preparaAssinatura(arq) {
   } finally { URL.revokeObjectURL(url); }
 }
 function telaAssinatura() {
-  if (!navigator.onLine) return toast('Para cadastrar a assinatura é preciso estar conectado.');
+  if (!navigator.onLine) return toast('Para cadastrar a assinatura é preciso estar conectado.'); if (ehCliente() && S.versaoServ && S.versaoServ < 26) return toast('O cadastro da assinatura ainda está sendo liberado. Por enquanto, assine com o dedo na auditoria.', 6000);
   let nova = '';
   dialogo(`<h3 style="margin-top:0">Minha assinatura</h3><p class="hint">Use uma foto ou imagem da assinatura em fundo branco. Ela sai nos documentos em que <b>${esc(S.user.nome)}</b> aparece como quem assina, e só quando você mesmo gera o documento. Exceção: se você for instrutor, a secretária também emite os certificados das suas turmas com ela.</p>
    <div class="sigprev" id="asP">${S.assSrc ? `<img src="${S.assSrc}" alt="Assinatura atual">` : '<span class="hint">Nenhuma assinatura cadastrada</span>'}</div>
@@ -1853,23 +1853,35 @@ async function pdfInsp(d) {
 let AUD = null;
 const novaOc = () => ({ id: uid(), local: '', desc: '', acao: '', resp: '', prazo: '', status: 'Aberta', foto: null });
 const tagAc = p => p.status === 'Concluída' ? ['s-ok', 'Concluída'] : atrasada(p) ? ['s-nc', 'Atrasada'] : p.status === 'Em andamento' ? ['s-pe', 'Em andamento'] : ['s-ab', 'Aberta'];
-const podeAud = () => !AUD.id || podeEditar({ criadoPor: (AUD._reg || {}).criadoPor, criadoPorId: (AUD._reg || {}).criadoPorId });
+const podeAud = () => !AUD.id || (ehCliente() ? (AUD._reg || {}).criadoPorId === S.user.id : false) || podeEditar({ criadoPor: (AUD._reg || {}).criadoPor, criadoPorId: (AUD._reg || {}).criadoPorId });
+/* no perfil do cliente, "Auditorias" junta a auditoria comportamental e a patrulha */
+function cabAudCli(qual) {
+  const minhas = (S.user.empresas || []).map(empresa).filter(Boolean);
+  return `<div class="cab"><div><small>${esc(nomeEmp(empresa(S.empresaId)))}</small><h1>Auditorias</h1></div>${minhas.length > 1 ? `<div class="cbtns"><select id="iE" aria-label="Empresa">${minhas.map(x => `<option value="${esc(x.id)}" ${x.id === S.empresaId ? 'selected' : ''}>${esc(nomeEmp(x))}</option>`).join('')}</select></div>` : ''}</div>
+   <div class="abas" role="tablist">${[['comp', 'Comportamental'], ['pat', 'Patrulha']].map(([k, t]) => `<button role="tab" aria-selected="${k === qual}" class="${k === qual ? 'on' : ''}" data-aba="${k}">${t}</button>`).join('')}</div>`;
+}
+function ligaAudCli(volta) {
+  $$('[data-aba]').forEach(b => b.onclick = () => b.dataset.aba === 'pat' ? audLista() : compLista());
+  if ($('#iE')) $('#iE').onchange = ev => { S.empresaId = ev.target.value; kv.set('empresa', S.empresaId); volta(); };
+}
+const patVelho = () => { if (!ehCliente() || !(S.versaoServ && S.versaoServ < 26)) return false; toast('A patrulha ainda está sendo liberada. Tente mais tarde.', 6000); return true; };
 function audLista() {
   VIEW = audLista; SUJO = false; AUD = null;
+  if (ehCliente()) { menu('auditoria'); $('#empTopo').textContent = nomeEmp(empresa(S.empresaId)); }
   const regs = regsEmp('auditoria').sort((a, b) => (b.dados.data || '').localeCompare(a.dados.data || '') || (b.criado || '').localeCompare(a.criado || ''));
   const oc = regs.flatMap(r => r.dados.itens || []), ab = oc.filter(p => p.acao && p.status !== 'Concluída');
-  $('#view').innerHTML = topo('Patrulha') + `
+  $('#view').innerHTML = (ehCliente() ? cabAudCli('pat') : topo('Patrulha')) + `
    <div class="cards"><div class="card"><b>${regs.length}</b><span>Patrulhas</span></div><div class="card"><b>${oc.length}</b><span>Ocorrências</span></div>
     <div class="card"><b>${ab.length}</b><span>Ações em aberto</span></div><div class="card ${ab.some(atrasada) ? 'alert' : ''}"><b>${ab.filter(atrasada).length}</b><span>Ações atrasadas</span></div></div>
-   <div class="toolbar"><div style="flex:1"></div>${perm().lancar ? '<button class="pri" id="bNova">+ Nova patrulha</button>' : ''}</div>
+   <div class="toolbar"><div style="flex:1"></div>${perm().lancar || ehCliente() ? '<button class="pri" id="bNova">+ Nova patrulha</button>' : ''}</div>
    ${regs.length ? `<div style="overflow:auto"><table class="list"><thead><tr><th>Data</th><th class="hide-m">Responsável</th><th>Ocorrências</th><th>Situação</th><th>PDF</th></tr></thead><tbody>
     ${regs.map(r => { const d = r.dados, n = (d.itens || []).length, c = (d.itens || []).filter(p => p.status === 'Concluída').length;
       return `<tr class="cl" data-id="${esc(r.id)}"><td style="white-space:nowrap">${fmtD(d.data)}${d.hora ? ` <span class="hint">${esc(d.hora)}</span>` : ''}${r._pendente ? ' <span class="tag s-na" title="Ainda não enviada ao servidor"><em class="i i-relogio"></em></span>' : ''}</td><td class="hide-m">${esc(d.responsavel) || '—'}</td>
       <td>${n}${n ? ` <span class="hint">· ${c} concluída(s)</span>` : ''}</td><td><span class="tag ${d.status === 'Finalizada' ? 's-ok' : 's-ab'}">${d.status === 'Finalizada' ? 'Finalizada' : 'Em andamento'}</span></td>
       <td><button class="sm" data-pdf="${esc(r.id)}" title="Baixar PDF" aria-label="Baixar PDF"><em class="i i-doc"></em></button></td></tr>`; }).join('')}
    </tbody></table></div>` : '<div class="empty">Nenhuma patrulha registrada para esta empresa.</div>'}`;
-  ligaVolta();
-  if ($('#bNova')) $('#bNova').onclick = () => audForm();
+  if (ehCliente()) ligaAudCli(audLista); else ligaVolta();
+  if ($('#bNova')) $('#bNova').onclick = () => { if (!patVelho()) audForm(); };
   $$('tr[data-id]').forEach(tr => tr.onclick = () => audForm(tr.dataset.id));
   $$('[data-pdf]').forEach(b => b.onclick = async e => { e.stopPropagation(); pdfAud(await carregaAud(b.dataset.pdf)); });
   window.scrollTo(0, 0);
@@ -1877,14 +1889,15 @@ function audLista() {
 /* o que foi assinado: se outra pessoa mudar isto depois, a assinatura cai. Situação, responsável e prazo das ações mudam com o tempo e não contam */
 const conteudoAud = d => JSON.stringify([d.data, d.hora || '', d.acompanhante || '', d.comentarios || '', d.itens.map(x => [x.local, x.desc, x.acao, x.foto ? x.foto.chave || 'nova' : ''])]);
 /* quadro para o auditor assinar com o dedo (ou o mouse). Guarda só a parte desenhada */
-function assinaAud(pode) {
-  const d = AUD, a = d.assin, box = $('#aAs'), cad = !a && assImg(d.responsavel);
+const assinaAud = pode => quadroAss(AUD, 'responsavel', pode);
+function quadroAss(d, k, pode) {   // d: a auditoria; k: campo com o nome de quem assina
+  const a = d.assin, box = $('#aAs'), cad = !a && assImg(d[k]);
   if (a) box.innerHTML = `${a.src ? `<img class="sigok" src="${a.src}" alt="Assinatura de ${esc(a.por)}">` : '<p class="hint">Assinatura guardada. A imagem aparece quando houver internet.</p>'}<p class="hint" style="margin:6px 0">${esc(a.por)} · ${fmtD(a.em)}</p>${pode ? '<button type="button" class="sm" id="aAl">Assinar de novo</button>' : ''}`;
   else if (!pode) box.innerHTML = '<p class="hint">Ainda não assinada.</p>';
-  else box.innerHTML = `<p class="hint" style="margin:0 0 8px">Assine com o dedo no quadro abaixo${cad ? ' ou use a sua assinatura cadastrada' : ''}.${!cad && d.responsavel && mesmoNome(d.responsavel, S.user.nome) ? ' Para não precisar desenhar, cadastre a sua em Mais › Minha assinatura.' : ''}</p><canvas class="sig sigg" id="aAc" aria-label="Quadro para assinar"></canvas><div class="cbtns" style="margin-top:8px"><button type="button" class="sm" id="aAx">Limpar</button>${cad ? '<button type="button" class="sm" id="aAu">Usar minha assinatura</button>' : ''}</div><p class="hint" style="margin:8px 0 0" id="aAn">${esc(d.responsavel)}</p>`;
-  if ($('#aAl')) $('#aAl').onclick = () => { d.assin = null; SUJO = true; assinaAud(pode); };
+  else box.innerHTML = `<p class="hint" style="margin:0 0 8px">Assine com o dedo no quadro abaixo${cad ? ' ou use a sua assinatura cadastrada' : ''}.${!cad && d[k] && mesmoNome(d[k], S.user.nome) ? ' Para não precisar desenhar, cadastre a sua em Mais › Minha assinatura.' : ''}</p><canvas class="sig sigg" id="aAc" aria-label="Quadro para assinar"></canvas><div class="cbtns" style="margin-top:8px"><button type="button" class="sm" id="aAx">Limpar</button>${cad ? '<button type="button" class="sm" id="aAu">Usar minha assinatura</button>' : ''}</div><p class="hint" style="margin:8px 0 0" id="aAn">${esc(d[k])}</p>`;
+  if ($('#aAl')) $('#aAl').onclick = () => { d.assin = null; SUJO = true; quadroAss(d, k, pode); };
   // só o próprio responsável vê o botão; a imagem fica guardada na auditoria e sai no PDF gerado por qualquer pessoa da equipe
-  if ($('#aAu')) $('#aAu').onclick = () => { if (!S.assSrc || !mesmoNome(d.responsavel, S.user.nome)) return assinaAud(pode); d.assin = { chave: '', src: S.assSrc, por: d.responsavel, porId: S.user.id, em: hoje() }; SUJO = true; assinaAud(pode); };
+  if ($('#aAu')) $('#aAu').onclick = () => { if (!S.assSrc || !mesmoNome(d[k], S.user.nome)) return quadroAss(d, k, pode); d.assin = { chave: '', src: S.assSrc, por: d[k], porId: S.user.id, em: hoje() }; SUJO = true; quadroAss(d, k, pode); };
   const cv = $('#aAc'); if (!cv) return;
   const q = cv.getBoundingClientRect(); cv.width = q.width * 2; cv.height = q.height * 2; const cx = cv.getContext('2d'); cx.scale(2, 2); cx.lineWidth = 2.4; cx.lineCap = cx.lineJoin = 'round'; cx.strokeStyle = '#0b2a4a';
   let on = false, tam = 0, ant = null, x0 = 1e9, y0 = 1e9, x1 = 0, y1 = 0; const p = e => { const b = cv.getBoundingClientRect(); return [Math.max(0, Math.min(b.width, e.clientX - b.left)), Math.max(0, Math.min(b.height, e.clientY - b.top))]; };
@@ -1893,8 +1906,8 @@ function assinaAud(pode) {
   cv.onpointermove = e => { if (!on) return; const n = p(e); tam += Math.hypot(n[0] - ant[0], n[1] - ant[1]); ant = n; lim(n); cx.lineTo(...n); cx.stroke(); };
   cv.onpointerup = cv.onpointercancel = () => { if (!on) return; on = false; if (tam <= 40) return;   // um toque sem querer não vale como assinatura
     const o = document.createElement('canvas'), f = 6; o.width = Math.ceil((x1 - x0 + 2 * f) * 2); o.height = Math.ceil((y1 - y0 + 2 * f) * 2); o.getContext('2d').drawImage(cv, (f - x0) * 2, (f - y0) * 2);
-    d.assin = { chave: '', src: o.toDataURL('image/png'), por: d.responsavel, porId: S.user.id, em: hoje() }; SUJO = true; };
-  $('#aAx').onclick = () => { d.assin = null; assinaAud(pode); };
+    d.assin = { chave: '', src: o.toDataURL('image/png'), por: d[k], porId: S.user.id, em: hoje() }; SUJO = true; };
+  $('#aAx').onclick = () => { d.assin = null; quadroAss(d, k, pode); };
 }
 async function carregaAud(id) {
   const r = S.registros.find(x => x.id === id), d = JSON.parse(JSON.stringify(r.dados));
@@ -1911,7 +1924,7 @@ async function audForm(id) {
   SUJO = false; renderAud();
 }
 function renderAud() {
-  const d = AUD, reg = d._reg || {}, pode = podeAud();
+  const d = AUD, reg = d._reg || {}, pode = podeAud(), sit = !pode && ehCliente() && d.itens.some(x => x.acao);   // sit: o técnico da empresa muda só a situação das ações
   const cp = (i, k, rot, cls, t) => `<div class="f ${cls}"><label>${rot}</label>${t === 'area' ? `<textarea data-o="${i}.${k}" rows="2">${esc(d.itens[i][k])}</textarea>` : `<input ${t ? `type="${t}"` : ''} ${k === 'resp' ? LS_RESP : ''} data-o="${i}.${k}" value="${esc(d.itens[i][k])}">`}</div>`;
   $('#view').innerHTML = `<div id="auF"><div class="ttl"><button id="aBack0"><em class="i i-volta"></em> Voltar</button><h2>Patrulha</h2>
    ${reg.criadoPor ? `<div class="hint">Criada por ${esc(reg.criadoPor)}${reg.pendente ? ' · <b>aguardando envio</b>' : ''}</div>` : ''}</div>
@@ -1928,7 +1941,7 @@ function renderAud() {
    ${pode ? '<button type="button" id="aAdd">+ Adicionar ocorrência</button>' : ''}
    <div class="sec" style="margin-top:24px"><h2>Comentários finais</h2><div class="in"><div class="f c12"><textarea data-k="comentarios" rows="3" aria-label="Comentários finais">${esc(d.comentarios)}</textarea></div></div></div>
    <div class="sec"><h2>Assinatura do responsável</h2><div class="in"><div class="c12" id="aAs"></div></div></div>
-   <div class="formbar">${d.id && perm().excluir ? '<button class="dan" id="aDel">Excluir</button>' : ''}<div style="flex:1"></div><button id="aBack">Voltar</button>${pode ? '<button id="aSave">Salvar rascunho</button><button class="pri" id="aFim">Finalizar e gerar PDF</button>' : '<button class="pri" id="aPdf">Gerar PDF</button>'}</div></div>`;
+   <div class="formbar">${d.id && perm().excluir ? '<button class="dan" id="aDel">Excluir</button>' : ''}<div style="flex:1"></div><button id="aBack">Voltar</button>${pode ? '<button id="aSave">Salvar rascunho</button><button class="pri" id="aFim">Finalizar e gerar PDF</button>' : `<button ${sit ? '' : 'class="pri"'} id="aPdf">Gerar PDF</button>${sit ? '<button class="pri" id="aSit">Salvar situação</button>' : ''}`}</div></div>`;
   const re = () => { const y = window.scrollY; renderAud(); window.scrollTo(0, y); };
   $$('#auF [data-k]').forEach(el => el.oninput = () => { d[el.dataset.k] = el.value; SUJO = true; });
   assinaAud(pode); { const rs = $('#auF [data-k=responsavel]'); rs.addEventListener('input', () => { if ($('#aAn')) $('#aAn').textContent = d.responsavel; });
@@ -1939,7 +1952,8 @@ function renderAud() {
   $$('#auF [data-rmf]').forEach(b => b.onclick = () => { d.itens[+b.dataset.rmf].foto = null; SUJO = true; re(); });
   $$('#auF [data-rmo]').forEach(b => b.onclick = async () => { const x = d.itens[+b.dataset.rmo]; if ((x.desc || x.acao || x.foto) && !(await confirma('Remover esta ocorrência? A ação dela também sai do plano de ação.', 'Remover'))) return; d.itens.splice(+b.dataset.rmo, 1); SUJO = true; re(); });
   if ($('#aAdd')) $('#aAdd').onclick = () => { d.itens.push(novaOc()); SUJO = true; re(); const c = $$('#auF .qcard'); c[c.length - 1].scrollIntoView({ behavior: 'smooth' }); };
-  if (!pode) $$('#auF input,#auF textarea,#auF select').forEach(x => x.disabled = true);
+  if (!pode) $$('#auF input,#auF textarea,#auF select').forEach(x => { x.disabled = !(sit && /\.status$/.test(x.dataset.o || '') && d.itens[+x.dataset.o.split('.')[0]].acao); });
+  if ($('#aSit')) $('#aSit').onclick = async () => { if (patVelho()) return; const n = S.registros.find(x => x.id === d.id), dd = JSON.parse(JSON.stringify(n.dados)); d.itens.forEach((x, i) => { if (dd.itens[i] && dd.itens[i].acao) dd.itens[i].status = x.status; }); await salvarRegistro('auditoria', d.id, n.data, dd); SUJO = false; toast('Situação salva'); audLista(); };
   $('#aBack').onclick = $('#aBack0').onclick = () => sairTela(audLista);
   if ($('#aSave')) $('#aSave').onclick = async () => { if (await salvaAud()) { toast(navigator.onLine ? 'Rascunho salvo' : 'Salvo no aparelho. Será enviado quando houver internet.', 4000); re(); } };
   if ($('#aFim')) $('#aFim').onclick = async () => {
@@ -1958,7 +1972,7 @@ function renderAud() {
 async function salvaAud(finalizar) {
   const d = AUD;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data || '')) return toast('Informe a data da patrulha.'), false;
-  d.id = d.id || uid(); busy(true, 'Salvando…');
+  d.id = d.id || 'aud-' + S.empresaId + '-' + uid(); busy(true, 'Salvando…');
   try {
     for (const x of d.itens) if (x.foto && !x.foto.chave && x.foto.src) x.foto.chave = await guardarMidia(x.foto.src.split(',')[1], 'image/jpeg', d.id);
     if (d.assin && d.assin.chave && d._antes && d.assin.porId !== S.user.id && conteudoAud(d) !== d._antes) { d.assin = null; toast('O conteúdo mudou depois de assinado por outra pessoa: o responsável precisa assinar de novo.', 7000); }
@@ -2021,30 +2035,31 @@ const podeComp = () => !CMP.id || (ehCliente() ? (CMP._reg || {}).criadoPorId ==
 function compLista() {
   if (ehCliente()) { const m = S.user.empresas || []; if (!m.includes(S.empresaId)) S.empresaId = m.find(empresa) || m[0] || ''; }
   VIEW = compLista; SUJO = false; CMP = null; menu(ehCliente() ? 'auditoria' : 'empresa');
-  const e = empresa(S.empresaId), minhas = (S.user.empresas || []).map(empresa).filter(Boolean); $('#empTopo').textContent = nomeEmp(e);
+  const e = empresa(S.empresaId); $('#empTopo').textContent = nomeEmp(e);
   if (!e) { $('#view').innerHTML = '<div class="empty">Os dados da sua empresa ainda não chegaram a este aparelho. Conecte-se à internet e aguarde a sincronização.</div>'; return; }
   const regs = regsEmp('comportamental').sort((a, b) => (b.dados.data + (b.dados.hora || '')).localeCompare(a.dados.data + (a.dados.hora || '')) || (b.criado || '').localeCompare(a.criado || ''));
   const tot = regs.reduce((a, r) => a + compTot(r.dados), 0), its = regs.flatMap(r => r.dados.itens || []), trat = its.reduce((a, x) => a + (compTrat(x) ? +x.qtd || 0 : 0), 0), atr = its.filter(x => x.resolvido === 'Não' && atrasada(x)).length;
-  $('#view').innerHTML = (ehCliente() ? `<div class="cab"><div><small>${esc(nomeEmp(e))}</small><h1>Auditoria comportamental</h1></div></div>` : topo('Auditoria comportamental')) + `
+  $('#view').innerHTML = (ehCliente() ? cabAudCli('comp') : topo('Auditoria comportamental')) + `
    <div class="cards"><div class="card"><b>${regs.length}</b><span>Auditorias</span></div><div class="card"><b>${fmtN(regs.reduce((a, r) => a + (+r.dados.pessoas || 0), 0))}</b><span>Pessoas observadas</span></div>
     <div class="card"><b>${fmtN(tot)}</b><span>Desvios</span></div><div class="card ${atr ? 'alert' : ''}"><b>${tot ? Math.round(trat / tot * 100) + '%' : '—'}</b><span>Tratados${atr ? ` · ${atr} ${atr === 1 ? 'ação atrasada' : 'ações atrasadas'}` : ''}</span></div></div>
-   <div class="toolbar">${ehCliente() && minhas.length > 1 ? `<select id="iE" aria-label="Empresa">${minhas.map(x => `<option value="${esc(x.id)}" ${x.id === S.empresaId ? 'selected' : ''}>${esc(nomeEmp(x))}</option>`).join('')}</select>` : ''}<div style="flex:1"></div><button class="pri" id="bNova">+ Nova auditoria</button></div>
+   <div class="toolbar"><div style="flex:1"></div><button class="pri" id="bNova">+ Nova auditoria</button></div>
    ${regs.length ? `<div style="overflow:auto"><table class="list"><thead><tr><th>Data</th><th>Setor</th><th class="hide-m">Auditor</th><th class="hide-m">Pessoas</th><th>Desvios</th><th>PDF</th></tr></thead><tbody>
     ${regs.map(r => { const d = r.dados, n = compTot(d), ab = (d.itens || []).filter(x => !compTrat(x)).reduce((a, x) => a + (+x.qtd || 0), 0);
       return `<tr class="cl" data-id="${esc(r.id)}"><td style="white-space:nowrap">${fmtD(d.data)}${d.hora ? ` <span class="hint">${esc(d.hora)}</span>` : ''}${r._pendente ? ' <span class="tag s-na" title="Ainda não enviada ao servidor"><em class="i i-relogio"></em></span>' : ''}</td><td>${esc(d.setor)}</td><td class="hide-m">${esc(d.auditor) || '—'}</td><td class="hide-m">${fmtN(d.pessoas)}</td>
       <td>${n ? `${fmtN(n)} <span class="tag ${ab ? 's-ab' : 's-ok'}">${ab ? `${fmtN(ab)} a tratar` : 'Tratados'}</span>` : '<span class="tag s-ok">Sem desvio</span>'}</td><td><button class="sm" data-pdf="${esc(r.id)}" title="Baixar PDF" aria-label="Baixar PDF"><em class="i i-doc"></em></button></td></tr>`; }).join('')}
    </tbody></table></div>` : '<div class="empty">Nenhuma auditoria comportamental registrada para esta empresa.</div>'}`;
-  if (!ehCliente()) ligaVolta();
-  if ($('#iE')) $('#iE').onchange = ev => { S.empresaId = ev.target.value; kv.set('empresa', S.empresaId); compLista(); };
+  if (ehCliente()) ligaAudCli(compLista); else ligaVolta();
   $('#bNova').onclick = () => { if (!compVelho()) compForm(); };
   $$('tr[data-id]').forEach(tr => tr.onclick = () => compForm(tr.dataset.id));
   $$('[data-pdf]').forEach(b => b.onclick = async ev => { ev.stopPropagation(); pdfComp(await carregaComp(b.dataset.pdf)); });
   window.scrollTo(0, 0);
 }
+/* o que foi assinado: se outra pessoa mudar isto depois, a assinatura cai (a situação das ações não conta) */
+const conteudoComp = d => JSON.stringify([d.data, d.hora || '', d.setor, String(d.pessoas), d.reconhecimento || '', d.condicao || '', d.obs || '', d.itens.map(x => [x.cod, String(x.qtd), x.desc, x.resolvido, x.acao || '', x.foto ? x.foto.chave || 'nova' : ''])]);
 async function carregaComp(id) {
     const r = S.registros.find(x => x.id === id), d = JSON.parse(JSON.stringify(r.dados)); d.id = r.id; d.itens = d.itens || []; d._reg = { criadoPor: r.criadoPor, criadoPorId: r.criadoPorId, pendente: r._pendente };
-    const ch = d.itens.map(x => x.foto).filter(Boolean); let m = {}; if (ch.length) { busy(true, 'Abrindo auditoria…'); try { m = await obterMidias(ch); } finally { busy(false); } }
-    d.itens.forEach(x => { x.foto = x.foto ? { chave: x.foto, src: m[x.foto] || null } : null; }); return d;
+    const ch = d.itens.map(x => x.foto).concat((d.assin || {}).chave).filter(Boolean); let m = {}; if (ch.length) { busy(true, 'Abrindo auditoria…'); try { m = await obterMidias(ch); } finally { busy(false); } }
+    d.itens.forEach(x => { x.foto = x.foto ? { chave: x.foto, src: m[x.foto] || null } : null; }); if (d.assin) { d.assin.src = m[d.assin.chave] || null; d._antes = conteudoComp(d); } return d;
 }
 async function compForm(id) {
   VIEW = null;
@@ -2073,9 +2088,12 @@ function renderComp() {
       ${x.resolvido === 'Não' ? `${cp(i, 'acao', 'Ação ou recomendação *', 'c12', 'area')}${cp(i, 'resp', 'Responsável *', 'c4')}${cp(i, 'prazo', 'Prazo *', 'c4', 'date')}<div class="f c4"><label>Situação</label><select data-o="${i}.status">${ST_PLANO.map(t => `<option ${x.status === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div>` : ''}</div></div></div>`).join('')}
    ${pode ? '<button type="button" id="aAdd">+ Adicionar desvio</button>' : ''}
    <div class="sec" style="margin-top:24px"><h2>Comentários</h2><div class="in">${[['reconhecimento', 'Reconhecimento de trabalho seguro'], ['condicao', 'Condição insegura'], ['obs', 'Observações']].map(([k, l]) => `<div class="f c12"><label>${l}</label><textarea data-k="${k}" rows="2">${esc(d[k])}</textarea></div>`).join('')}</div></div>
+   <div class="sec"><h2>Assinatura do auditor</h2><div class="in"><div class="c12" id="aAs"></div></div></div>
    <div class="formbar">${d.id && perm().excluir ? '<button class="dan" id="aDel">Excluir</button>' : ''}<div style="flex:1"></div><button id="aBack">Voltar</button>${pode ? '<button id="aPdf">Salvar e gerar PDF</button>' : '<button id="aPdf">Gerar PDF</button>'}${pode ? '<button class="pri" id="aSave">Salvar</button>' : sit ? '<button class="pri" id="aSave">Salvar situação</button>' : ''}</div></div>`;
   const re = () => { const y = window.scrollY; renderComp(); window.scrollTo(0, y); };
   $$('#cpF [data-k]').forEach(el => el.oninput = () => { d[el.dataset.k] = el.value; SUJO = true; });
+  quadroAss(d, 'auditor', pode); { const au = $('#cpF [data-k=auditor]'); au.addEventListener('input', () => { if ($('#aAn')) $('#aAn').textContent = d.auditor; });
+    au.onchange = () => { if (d.assin && !mesmoNome(d.assin.por, d.auditor)) { d.assin = null; toast('O auditor mudou: é preciso assinar de novo.', 5000); } quadroAss(d, 'auditor', pode); }; }
   $$('#cpF [data-o]').forEach(el => el.oninput = el.onchange = () => { const [i, k] = el.dataset.o.split('.'); d.itens[+i][k] = el.value; SUJO = true; });
   $$('#cpF [data-rs]').forEach(el => el.onchange = () => { d.itens[+el.dataset.rs].resolvido = el.value; SUJO = true; re(); });
   $$('#cpF [data-ft]').forEach(el => el.onchange = async () => { const f = el.files[0]; el.value = ''; if (!f) return; busy(true, 'Preparando foto…');
@@ -2106,10 +2124,12 @@ function montaComp(d) {
     <small>Desvio${+x.qtd > 1 ? ` (${x.qtd} ocorrências)` : ''}</small>${br(x.desc) || '—'}<small>${x.resolvido === 'Sim' ? 'Tratamento' : 'Ação ou recomendação'}</small>${x.resolvido === 'Sim' ? 'Resolvido no momento da auditoria.' : br(x.acao) || '—'}
     ${x.resolvido === 'Sim' ? '' : `<div class="agl"><div><small>Responsável</small>${esc(x.resp) || '—'}</div><div><small>Prazo</small>${fmtD(x.prazo) || '—'}</div><div><small>Situação</small>${esc(x.status || 'Aberta')}</div></div>`}</div></div>`).join('') || '<p>Nenhum desvio foi observado nesta auditoria.</p>'}
   ${com.map(([t, v]) => `<div class="icom pq"><div class="ilbl">${t}</div>${br(v)}</div>`).join('')}
-  <div class="iass pq"><div style="flex:0 0 48%">${assImg(d.auditor, true)}<b style="color:#20352e">${esc(d.auditor) || '&nbsp;'}</b><br>Auditor</div></div>
+  <div class="iass pq"><div style="flex:0 0 48%">${d.assin && d.assin.src ? sigImg(d.assin.src, true) : assImg(d.auditor, true)}<b style="color:#20352e">${esc(d.auditor) || '&nbsp;'}</b><br>Auditor</div></div>
   <div class="irod">Portal ROMSEG · Gestão Integrada de SST</div></div>`;
 }
 const pdfComp = d => pdfHtml(montaComp(d), 'Auditoria_comportamental_' + d.data + '_' + String(nomeEmp(empresa(S.empresaId))).replace(/[^\wÀ-ú]+/g, '_').slice(0, 30) + '.pdf');
+/* servidor anterior ao 26 só aceita JPG do cliente: põe a assinatura em fundo branco */
+const assJpeg = src => new Promise((ok, no) => { const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0); ok(c.toDataURL('image/jpeg', .9)); }; im.onerror = () => no(Error('Não foi possível guardar a assinatura.')); im.src = src; });
 async function salvaComp() {
   const d = CMP, no = t => (toast(t, 5000), false), vz = v => !String(v == null ? '' : v).trim(), int = v => /^[1-9]\d{0,4}$/.test(String(v).trim()); if (compVelho()) return false;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data || '')) return no('Informe a data da auditoria.');
@@ -2124,9 +2144,11 @@ async function salvaComp() {
   const id = d.id || 'cmp-' + S.empresaId + '-' + uid(); busy(true, 'Salvando…');
   try {
     for (const x of d.itens) if (x.foto && !x.foto.chave && x.foto.src) x.foto.chave = await guardarMidia(x.foto.src.split(',')[1], 'image/jpeg', id);
-    const t = v => String(v || '').trim();
+    if (d.assin && d.assin.chave && d._antes && d.assin.porId !== S.user.id && conteudoComp(d) !== d._antes) { d.assin = null; toast('O conteúdo mudou depois de assinado por outra pessoa: o auditor precisa assinar de novo.', 7000); }
+    if (d.assin && !d.assin.chave && d.assin.src) { let a = d.assin.src, mi = 'image/png'; if (ehCliente() && S.versaoServ && S.versaoServ < 26) { a = await assJpeg(a); mi = 'image/jpeg'; } d.assin.chave = await guardarMidia(a.split(',')[1], mi, id); }
+    const t = v => String(v || '').trim(), as = d.assin && d.assin.chave ? { assin: { chave: d.assin.chave, por: d.assin.por, porId: d.assin.porId, em: d.assin.em } } : {};
     // resolvido na hora não leva ação: só vai para o plano o que ficou por tratar
-    await salvarRegistro('comportamental', id, d.data, { data: d.data, hora: d.hora || '', auditor: t(d.auditor), setor: t(d.setor), pessoas: +d.pessoas, reconhecimento: t(d.reconhecimento), condicao: t(d.condicao), obs: t(d.obs),
+    await salvarRegistro('comportamental', id, d.data, { data: d.data, hora: d.hora || '', auditor: t(d.auditor), setor: t(d.setor), pessoas: +d.pessoas, reconhecimento: t(d.reconhecimento), condicao: t(d.condicao), obs: t(d.obs), ...as,
       itens: d.itens.map(x => { const nv = x.resolvido === 'Não', o = { id: x.id, cod: x.cod, qtd: +x.qtd, desc: t(x.desc), resolvido: x.resolvido, acao: nv ? t(x.acao) : '', resp: nv ? t(x.resp) : '', prazo: nv ? x.prazo : '', status: nv ? x.status : '', foto: x.foto && x.foto.chave || '' }; if (nv && x.feitaEm) o.feitaEm = x.feitaEm; return o; }) });
     d.id = id; if (navigator.onLine) await esperarSync();
   } finally { busy(false); }
@@ -2315,6 +2337,8 @@ const IND_SECOES = [
   ['Não conformidades das inspeções', [['conformes', 'Itens conformes'], ['naoConformes', 'Itens não conformes']]],
   ['Horas e custos', [['efetivo', 'Número de empregados no mês'], ['horasTrab', 'Horas trabalhadas no mês (HHER)', 1], ['horasTreino', 'Horas de treinamento no mês', 1], ['custoEpi', 'Custo dos EPIs no mês (R$), se a empresa controlar', 2]]]];
 const IND_CAMPOS = IND_SECOES.flatMap(x => x[1]);
+/* campos que, além da quantidade, pedem a área onde aconteceu (d.areas = { campo: [{ area, qtd }] }) */
+const IND_AREA = { fatais: 'Acidentes fatais', comAfast: 'Acidentes com afastamento', semAfast: 'Acidentes sem afastamento', diasPerdidos: 'Dias perdidos', incidentes: 'Incidentes' };
 /* "1.234,56" ou "1234.56" → 1234.56 ; inválido → null */
 function numBR(t) {
   t = String(t ?? '').replace(/R\$|\s/g, ''); if (!t) return '';
@@ -2358,15 +2382,43 @@ function indForm(mes) {
    <div class="sec"><h2>Treinamentos realizados no mês</h2><div class="in"><div class="c12"><p class="hint" style="margin:0 0 12px">Informe os que a própria empresa fez. Os realizados pela Romseg entram sozinhos no relatório.</p><div id="tL"></div></div></div></div>
    <div class="sec"><h2>Observações</h2><div class="in"><div class="f c12"><textarea id="iO" rows="2" aria-label="Observações">${esc(d.obs)}</textarea></div></div></div>
    <div class="formbar"><button id="iV">Voltar</button>${pode ? '<button class="pri" id="iS">Salvar</button>' : ''}</div></div>`;
-  function secInd([t, cs]) { return `<div class="sec"><h2>${t}</h2><div class="in">${cs.map(([k, l, tp]) => `<div class="f c4"><label for="i_${k}">${l}</label><input id="i_${k}" data-n="${k}" inputmode="${tp ? 'decimal' : 'numeric'}" autocomplete="off" value="${esc(fmtN(d[k], tp))}">${k === 'horasTreino' ? `<span class="hint">${hc.length ? 'Somadas sozinhas no relatório, não inclua aqui:<br>' + hc.map(x => `${esc(x.nome)}: ${x.n} pessoa(s) × ${fmtN(x.h)} h = <b>${fmtN(x.t)} h</b>`).join('<br>') : 'Informe só os treinamentos que a própria empresa fez. Os da Romseg, o relatório soma sozinho.'}</span>` : ''}</div>`).join('')}</div></div>`; }
+  function secInd([t, cs]) { return `<div class="sec"><h2>${t}</h2><div class="in">${cs.map(([k, l, tp]) => `<div class="f c4"><label for="i_${k}">${l}</label><input id="i_${k}" data-n="${k}" inputmode="${tp ? 'decimal' : 'numeric'}" autocomplete="off" value="${esc(fmtN(d[k], tp))}">${k === 'horasTreino' ? `<span class="hint">${hc.length ? 'Somadas sozinhas no relatório, não inclua aqui:<br>' + hc.map(x => `${esc(x.nome)}: ${x.n} pessoa(s) × ${fmtN(x.h)} h = <b>${fmtN(x.t)} h</b>`).join('<br>') : 'Informe só os treinamentos que a própria empresa fez. Os da Romseg, o relatório soma sozinho.'}</span>` : ''}</div>`).join('')}${t === IND_SECOES[0][0] ? '<div class="c12" id="iAr"></div>' : ''}</div></div>`; }
+  // onde aconteceu: aparece para cada campo com quantidade maior que zero; a soma das áreas tem de dar o total
+  d.areas = d.areas || {};
+  const areasSug = [...new Set(regsEmp('indicador').flatMap(x => Object.values(x.dados.areas || {}).flat().map(a => a.area)).concat(regsEmp('comportamental').map(x => x.dados.setor)).map(x => String(x || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const vAr = k => { const v = numBR($('#i_' + k).value); return Number.isInteger(v) && v > 0 ? v : 0; };
+  const linA = () => {
+    const ks = Object.keys(IND_AREA).filter(k => vAr(k));
+    ks.forEach(k => { const l = d.areas[k] = d.areas[k] && d.areas[k].length ? d.areas[k] : [{ area: '', qtd: '' }]; if (l.length === 1) l[0].qtd = vAr(k); });
+    $('#iAr').innerHTML = ks.length ? `<label class="lbl">Em que área aconteceu</label><datalist id="lsAr">${areasSug.map(x => `<option value="${esc(x)}">`).join('')}</datalist>${ks.map(k => { const l = d.areas[k]; return `<div style="padding:10px 0;border-top:1px solid #edf1ef"><b style="display:block;margin-bottom:8px">${IND_AREA[k]}: ${fmtN(vAr(k))}</b>${l.map((x, i) => `<div style="display:flex;gap:10px;align-items:flex-end;margin-bottom:8px"><div class="f" style="flex:1"><label>Área *</label><input data-ar="${k}.${i}.area" list="lsAr" autocomplete="off" maxlength="80" value="${esc(x.area)}"></div>${l.length > 1 ? `<div class="f" style="width:96px"><label>Quantidade</label><input data-ar="${k}.${i}.qtd" inputmode="numeric" value="${esc(x.qtd)}"></div>${pode ? `<button type="button" class="sm dan" data-arx="${k}.${i}" aria-label="Remover área">✕</button>` : ''}` : ''}</div>`).join('')}${pode && (vAr(k) > 1) ? `<button type="button" class="sm" data-arn="${k}">+ Outra área</button>` : ''}</div>`; }).join('')}` : '';
+    $$('[data-ar]').forEach(el => el.oninput = () => { const [k, i, c] = el.dataset.ar.split('.'); d.areas[k][+i][c] = el.value; SUJO = true; });
+    $$('[data-arx]').forEach(b => b.onclick = () => { const [k, i] = b.dataset.arx.split('.'); d.areas[k].splice(+i, 1); SUJO = true; linA(); });
+    $$('[data-arn]').forEach(b => b.onclick = () => { const k = b.dataset.arn; if (d.areas[k].length === 1) d.areas[k][0].qtd = ''; d.areas[k].push({ area: '', qtd: '' }); SUJO = true; linA(); });
+    if (!pode) $$('#iAr input').forEach(x => x.disabled = true);
+  };
+  // cada treinamento pode levar uma foto (sai no relatório) e um arquivo (lista de presença, certificado…)
+  const ft = {};   // imagens já carregadas
+  const anxT = (x, i) => `<div style="grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center">${x.foto || x._foto ? `${x._foto || ft[x.foto] ? `<img src="${x._foto || ft[x.foto]}" alt="Foto do treinamento" style="height:72px;border-radius:8px">` : '<span class="hint">Foto anexada</span>'}${pode ? `<button type="button" class="lnk dan" data-tfx="${i}">Remover foto</button>` : ''}` : pode ? `<label class="btn"><em class="i i-camera"></em> Foto<input type="file" accept="image/*" data-tf="${i}" hidden></label>` : ''}
+    ${x.arq ? `<button type="button" class="lnk" data-tv="${i}"><em class="i i-clipe"></em> ${esc(x.arq.nome)}</button>${pode ? `<button type="button" class="lnk dan" data-tax="${i}">Remover arquivo</button>` : ''}` : x._arq ? `<span><em class="i i-clipe"></em> ${esc(x._arq.name)} <span class="hint">será enviado ao salvar</span></span><button type="button" class="lnk dan" data-tax="${i}">Remover arquivo</button>` : pode ? `<label class="btn"><em class="i i-clipe"></em> Arquivo<input type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" data-ta="${i}" hidden></label>` : ''}</div>`;
+  const poeFoto = async (i, f) => { busy(true, 'Preparando foto…'); try { d.treinos[i]._foto = 'data:image/jpeg;base64,' + await prepararFoto(f); d.treinos[i].foto = ''; SUJO = true; linT(); } catch (x) { toast(x.message, 5000); } finally { busy(false); } };
+  const anxVelho = () => { if (!(S.versaoServ && S.versaoServ < 26)) return false; toast(ehCliente() ? 'Os anexos ainda estão sendo liberados. Tente mais tarde.' : 'Para anexar aqui, atualize antes o servidor (Código.gs, versão 26).', 6000); return true; };
   const linT = () => {
-    $('#tL').innerHTML = d.treinos.map((x, i) => `<div class="desv tr2"><div class="f"><label>Treinamento</label><input data-t="${i}.nome" maxlength="120" value="${esc(x.nome)}"></div><div class="f"><label>Nº de pessoas</label><input data-t="${i}.qtd" inputmode="numeric" value="${esc(x.qtd)}"></div>${pode ? `<button type="button" class="sm dan" data-td="${i}" aria-label="Remover treinamento">✕</button>` : ''}</div>`).join('') + (pode ? '<button type="button" class="sm" id="tA">+ Adicionar treinamento</button>' : d.treinos.length ? '' : '<p class="hint">Nenhum informado.</p>');
+    $('#tL').innerHTML = d.treinos.map((x, i) => `<div class="desv tr2"><div class="f"><label>Treinamento</label><input data-t="${i}.nome" maxlength="120" value="${esc(x.nome)}"></div><div class="f"><label>Nº de pessoas</label><input data-t="${i}.qtd" inputmode="numeric" value="${esc(x.qtd)}"></div>${pode ? `<button type="button" class="sm dan" data-td="${i}" aria-label="Remover treinamento">✕</button>` : ''}${anxT(x, i)}</div>`).join('') + (pode ? '<button type="button" class="sm" id="tA">+ Adicionar treinamento</button>' : d.treinos.length ? '' : '<p class="hint">Nenhum informado.</p>');
     $$('[data-t]').forEach(el => el.oninput = () => { const [i, k] = el.dataset.t.split('.'); d.treinos[+i][k] = el.value; SUJO = true; });
     $$('[data-td]').forEach(b => b.onclick = () => { d.treinos.splice(+b.dataset.td, 1); SUJO = true; linT(); });
+    $$('[data-tf]').forEach(el => el.onchange = () => { const f = el.files[0]; el.value = ''; if (f && !anxVelho()) poeFoto(+el.dataset.tf, f); });
+    $$('[data-ta]').forEach(el => el.onchange = () => { const f = el.files[0], i = +el.dataset.ta; el.value = ''; if (!f || anxVelho()) return;
+      if (/\.(jpe?g|png)$/i.test(f.name)) { if (!d.treinos[i].foto && !d.treinos[i]._foto) return poeFoto(i, f); } else if (!/\.(pdf|docx?|xlsx?)$/i.test(f.name)) return toast('Use PDF, Word, Excel, JPG ou PNG.', 5000);
+      if (!navigator.onLine) return toast('Para anexar arquivos é preciso estar conectado. A foto pode ser anexada sem internet.', 6000); if (f.size > 10e6) return toast('O arquivo precisa ter até 10 MB.', 5000);
+      d.treinos[i]._arq = f; SUJO = true; linT(); });
+    $$('[data-tfx]').forEach(b => b.onclick = () => { const x = d.treinos[+b.dataset.tfx]; x.foto = ''; delete x._foto; SUJO = true; linT(); });
+    $$('[data-tax]').forEach(b => b.onclick = () => { const x = d.treinos[+b.dataset.tax]; delete x.arq; delete x._arq; SUJO = true; linT(); });
+    $$('[data-tv]').forEach(b => b.onclick = () => { const a = d.treinos[+b.dataset.tv].arq; verArquivo(a.chave, a.nome); });
     if ($('#tA')) $('#tA').onclick = () => { d.treinos.push({ nome: '', qtd: '' }); SUJO = true; linT(); $(`[data-t="${d.treinos.length - 1}.nome"]`).focus(); };
   };
   linT(); $('#iCp').onclick = () => sairTela(compLista);
-  $$('[data-n]').forEach(el => el.oninput = () => { SUJO = true; }); $('#iO').oninput = () => { SUJO = true; };
+  { const ch = d.treinos.map(x => x.foto).filter(Boolean); if (ch.length) obterMidias(ch).then(m => { Object.assign(ft, m); if ($('#tL') && d.treinos.some(x => m[x.foto]) && !$('#tL').contains(document.activeElement)) linT(); }).catch(() => { }); }
+  linA(); $$('[data-n]').forEach(el => el.oninput = () => { SUJO = true; if (IND_AREA[el.dataset.n]) linA(); }); $('#iO').oninput = () => { SUJO = true; };
   if (!pode) $$('#inF input,#inF select,#inF textarea').forEach(x => x.disabled = true);
   ligaVolta(indLista); $('#iV').onclick = () => sairTela(indLista);
   if ($('#iS')) $('#iS').onclick = async () => {
@@ -2375,10 +2427,24 @@ function indForm(mes) {
       if (v === null || (!tp && v !== '' && !Number.isInteger(v))) { el.focus(); return toast(`Confira "${l}": use só números${tp ? ' (ex.: 1.250,50)' : ' inteiros'}.`, 5000); }
       d[k] = v;
     }
+    for (const k of Object.keys(IND_AREA)) {
+      if (!(d[k] > 0)) { delete d.areas[k]; continue; }
+      const l = (d.areas[k] || []).filter(x => String(x.area).trim() || (String(x.qtd).trim() && d.areas[k].length > 1)), foco = c => { const el = $(`[data-ar="${k}.${c}"]`); if (el) el.focus(); };
+      if (!l.length || l.some(x => !String(x.area).trim())) { foco((d.areas[k] || []).findIndex(x => !String(x.area).trim()) + '.area'); return toast(`Informe a área de "${IND_AREA[k]}".`, 5000); }
+      if (l.length === 1) l[0].qtd = d[k];
+      if (l.some(x => !/^[1-9]\d{0,4}$/.test(String(x.qtd).trim())) || l.reduce((a, x) => a + +x.qtd, 0) !== d[k]) { foco('0.qtd'); return toast(`"${IND_AREA[k]}": a soma das áreas precisa dar ${fmtN(d[k])}.`, 6000); }
+      d.areas[k] = l.map(x => ({ area: String(x.area).trim(), qtd: +x.qtd }));
+    }
     d.treinos = d.treinos.filter(x => String(x.nome).trim() || String(x.qtd).trim());
     const rt = d.treinos.findIndex(x => !String(x.nome).trim() || !/^[1-9]\d{0,4}$/.test(String(x.qtd).trim()));
     if (rt >= 0) { linT(); return toast(`Preencha o nome e o número de pessoas do treinamento ${rt + 1}.`, 5000); }
-    d.treinos = d.treinos.map(x => ({ nome: String(x.nome).trim(), qtd: +x.qtd }));
+    for (const x of d.treinos) if (x._arq) {   // um de cada vez: se um falhar, a tela continua aberta com o que falta
+      if (!navigator.onLine) return toast('Sem internet para enviar o arquivo. Tente de novo ou remova o arquivo para salvar.', 6000);
+      let a; try { a = await call('Enviando arquivo…', 'anexar', S.token, { indicador: S.empresaId, nome: x._arq.name, b64: await lerB64(x._arq) }); } catch (e) { return; }
+      x.arq = { chave: a.chave, nome: a.nome }; delete x._arq;
+    }
+    for (const x of d.treinos) if (x._foto) { x.foto = await guardarMidia(x._foto.split(',')[1], 'image/jpeg', id); ft[x.foto] = x._foto; delete x._foto; }
+    d.treinos = d.treinos.map(x => ({ nome: String(x.nome).trim(), qtd: +x.qtd, ...(x.foto ? { foto: x.foto } : {}), ...(x.arq ? { arq: x.arq } : {}) }));
     d.obs = $('#iO').value;
     await salvarRegistro('indicador', id, mes + '-01', d); SUJO = false;
     if (navigator.onLine) { busy(true, 'Enviando…'); await esperarSync(); busy(false); }
@@ -2474,6 +2540,7 @@ const CSS_REL = `<style>
  .rpTb{width:100%;border-collapse:collapse;font-size:12px}.rpTb th{background:#1f4d3a;color:#fff;padding:6px 8px;font-weight:600;text-align:right}.rpTb td{padding:5px 8px;border-bottom:1px solid #edf1ef;text-align:right}.rpTb tr.tt td{font-weight:600;border-top:1px solid #1f4d3a}.rpTb th:first-child,.rpTb td:first-child{text-align:left}
  .rpNt{font-size:11.5px;color:#5a6963;margin:0 0 8px}.rpFt{position:absolute;left:40px;right:40px;bottom:16px;display:flex;justify-content:space-between;font-size:11px;color:#5a6963;border-top:1px solid #e4eae7;padding-top:8px}
 </style>`;
+const FOTOS_REL = {};   // fotos dos treinamentos já carregadas neste aparelho (null: não foi possível baixar)
 function rpPaginas(emp, mes) {
   const D = dadosRel(emp, mes), e = empresa(emp) || {}, mi = D.mi, L = limInd(), Mes = mesExt(mes).split(' ')[0], mL = Mes.toLowerCase(), W = 683, ate = a => a.map((v, i) => i < mi ? v : null), nd = '–';
   const v0 = (v, d) => v == null ? nd : rpN(v, d), pc = (a, b) => b ? rpN(a / b * 100) + '%' : nd, ult = a => { for (let i = mi - 1; i >= 0; i--) if (a[i] != null) return a[i]; return null; };
@@ -2486,6 +2553,11 @@ function rpPaginas(emp, mes) {
    <div class="rpKp" style="margin-top:56px">${kpi(cf[0], 'Frequência com afastamento (CAF)', cf[2], cf[1])}${kpi(sf[0], 'Frequência sem afastamento (SAF)', sf[2], sf[1])}${kpi(gr[0], 'Taxa de gravidade', gr[2], gr[1])}</div>
    <p class="rpNt">Taxas acumuladas no ano: ocorrências (ou dias perdidos) × 1.000.000 ÷ horas trabalhadas. A frequência com afastamento inclui os acidentes fatais. Acidentes de trajeto não entram nas taxas.${D.falta.length ? ` <b>Meses sem dados ou incompletos: ${D.falta.join(', ')}.</b> Os acumulados consideram só o que foi informado.` : ''}</p>`);
   const bl = (t, s, serie, lim, cor) => `<div class="rpCard"><div class="rpCh"><span class="rpCt">${t}</span><span class="rpBig" style="color:${s[1]}">${s[0]}</span></div>${rpGraf(W, 350, { series: [{ v: serie, c: cor, area: 1, f: f2 }], lim, min: temL(lim) ? +lim : 1 })}</div>`;
+  // ocorrências por área: no mês e no ano
+  const tabAr = (ls, tit, vz, max) => { const m = {}, ks = Object.keys(IND_AREA); ls.forEach(d => ks.forEach(k => ((d && d.areas || {})[k] || []).forEach(a => { const c = norm(a.area).replace(/\s+/g, ' ').trim(); if (!c) return; (m[c] = m[c] || { n: a.area, v: ks.map(() => 0) }).v[ks.indexOf(k)] += +a.qtd || 0; })));
+    let l = Object.values(m).sort((a, b) => b.v.reduce((x, y, i) => x + (i === 3 ? 0 : y), 0) - a.v.reduce((x, y, i) => x + (i === 3 ? 0 : y), 0) || b.v[3] - a.v[3] || a.n.localeCompare(b.n, 'pt-BR')); if (l.length > max) { const o = l.slice(max - 1); l = l.slice(0, max - 1).concat({ n: `Outras ${o.length} áreas`, v: ks.map((_, i) => o.reduce((x, y) => x + y.v[i], 0)) }); }
+    return `<div class="rpCard"><div class="rpCt">${tit}</div>${l.length ? `<table class="rpTb"><tr><th>Área</th>${['Fatais', 'Com afastamento', 'Sem afastamento', 'Dias perdidos', 'Incidentes'].map(t => `<th style="width:92px">${t}</th>`).join('')}</tr>${l.map(x => `<tr><td>${esc(x.n)}</td>${x.v.map(v => `<td>${v ? rpN(v) : '–'}</td>`).join('')}</tr>`).join('')}</table>` : `<p class="rpVz">${vz}</p>`}</div>`; };
+  if (D.L.slice(0, mi).some(d => d && Object.keys(d.areas || {}).length)) pag('Ocorrências por área', 'Acidentes, dias perdidos e incidentes informados pela empresa', tabAr([D.L[mi - 1]], `Em ${mL}`, `Nenhuma ocorrência informada por área em ${mL}.`, 14) + tabAr(D.L.slice(0, mi), `No ano, até ${mL}`, '', 16));
   pag('Taxas de frequência', 'Acumuladas no ano', bl('CAF – Acidentes com afastamento', cf, D.tCaf, L.caf, RP.gold) + bl('SAF – Acidentes sem afastamento', sf, D.tSaf, L.saf, RP.blue));
   const tj = D.soma(D.trajeto);
   pag('Taxa de gravidade', 'Acumulada no ano', bl('Dias perdidos', gr, D.tGrav, L.grav, RP.blue) + `<h1 class="sg">Acidentes de trajeto</h1><div class="rpCard"><div class="rpCh"><span class="rpCt">Nº de acidentes registrados no ano</span><span class="rpBig" style="color:${tj ? RP.red : RP.nav}">${D.trajeto.some(v => v != null) ? tj : nd}</span></div>${rpGraf(W, 290, { vals: ate(D.trajeto), cor: RP.blue, min: 3 })}</div>`);
@@ -2503,6 +2575,12 @@ function rpPaginas(emp, mes) {
    <div class="rpCard">${rpGraf(W, 320, { vals: ate(D.pTrei), cor: RP.gold, lim: L.trei, limTxt: mt, min: 2, fy: v => rpN(v, 1) + '%', fv: v => rpN(v, 2) + '%', ml: 52 })}</div>
    ${tabTr(D.treinos.slice(0, 12), `Treinamentos realizados em ${mL}`)}`);
   for (let i = 12; i < D.treinos.length; i += 28) pag('Capacitação', 'Continuação', tabTr(D.treinos.slice(i, i + 28), `Treinamentos realizados em ${mL} (continuação)`));
+  // registros enviados pela empresa junto dos dados mensais: seis fotos por página; os arquivos saem listados pelo nome
+  const reg = ((D.L[mi - 1] || {}).treinos || []).filter(x => x.foto || x.arq), fts = reg.filter(x => x.foto), arqs = reg.filter(x => x.arq), nT = t => esc(t.length > 80 ? t.slice(0, 79) + '…' : t);
+  const tabA = arqs.length ? `<div class="rpCard"><div class="rpCt">Documentos enviados pela empresa</div><table class="rpTb"><tr><th>Treinamento</th><th style="text-align:left">Arquivo</th></tr>${arqs.slice(0, 20).map(x => `<tr><td>${nT(x.nome)}</td><td style="text-align:left;overflow-wrap:anywhere">${nT(x.arq.nome)}</td></tr>`).join('')}</table></div>` : '';
+  for (let i = 0; i < fts.length; i += 6) { const l = fts.slice(i, i + 6), fim = i + 6 >= fts.length; pag('Registros dos treinamentos', `Fotos enviadas pela empresa em ${mL}`, `<div style="display:flex;flex-wrap:wrap;gap:14px;margin-bottom:12px">${l.map(x => `<div class="rpCard" style="width:349px;margin:0;padding:10px">${FOTOS_REL[x.foto] ? `<img src="${FOTOS_REL[x.foto]}" alt="" style="display:block;width:327px;height:214px;object-fit:contain;background:#f3f7f5;border-radius:8px">` : '<div style="height:214px;background:#f3f7f5;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#5a6963">Foto indisponível sem internet</div>'}<div style="font-weight:600;color:#1f4d3a;margin-top:8px;line-height:1.3">${nT(x.nome)}</div><div style="font-size:12px;color:#5a6963">${rpN(x.qtd)} ${+x.qtd === 1 ? 'pessoa' : 'pessoas'}</div></div>`).join('')}</div>${fim && l.length <= 2 && arqs.length <= 8 ? tabA : ''}`);
+    if (fim && !(l.length <= 2 && arqs.length <= 8) && tabA) pag('Registros dos treinamentos', `Documentos enviados pela empresa em ${mL}`, tabA); }
+  if (!fts.length && tabA) pag('Registros dos treinamentos', `Documentos enviados pela empresa em ${mL}`, tabA);
   const eA = D.soma(D.custoEpi), eM = D.mesDe(D.custoEpi), efM = D.mesDe(D.efetivo), nE = D.custoEpi.filter(v => v != null).length;
   if (nE) pag('Investimento em EPI', 'Custo mensal informado pela empresa', `<div class="rpKp">${kpi(rpR(eA), 'No ano')}${kpi(eM == null ? nd : rpR(eM), 'Em ' + mL)}${kpi(nE ? rpR(eA / nE) : nd, 'Média mensal')}${kpi(eM != null && efM ? rpR(eM / efM) : nd, 'Por empregado em ' + mL)}</div>
    <div class="rpCard"><div class="rpCt">Custo por mês (R$)</div>${rpGraf(W, 400, { vals: ate(D.custoEpi), cor: RP.ac, ml: 60 })}</div>`);
@@ -2513,6 +2591,8 @@ function relMensal(mes) {
   if (ehCliente()) return indLista();
   const h = hoje().slice(0, 7), lim = mesLimite(), com = regsEmp('indicador').map(r => r.dados.mes).filter(m => m <= lim).sort(), ops = Array.from({ length: 40 }, (_, i) => new Date(Date.UTC(+lim.slice(0, 4), +lim.slice(5) - 1 - i, 1)).toISOString().slice(0, 7)).filter(m => m > addMeses(h + '-01', -24).slice(0, 7));
   RELM = mes || (ops.includes(com[com.length - 1]) ? com[com.length - 1] : addMeses(h + '-01', -1).slice(0, 7));
+  { const ch = ((((S.registros.find(x => x.id === 'ind-' + S.empresaId + '-' + RELM && !x.excluido) || {}).dados || {}).treinos) || []).map(x => x.foto).filter(k => k && !FOTOS_REL[k]), eu = RELM, em = S.empresaId;
+    if (ch.length && !relMensal.tentou) { busy(true, 'Abrindo fotos…'); relMensal.tentou = true; obterMidias(ch).then(m => Object.assign(FOTOS_REL, m)).catch(() => { }).finally(() => { busy(false); if (RELM === eu && S.empresaId === em) relMensal(eu); relMensal.tentou = false; }); return; } }
   VIEW = () => relMensal(RELM); SUJO = false; menu('empresa'); const { D, html } = rpPaginas(S.empresaId, RELM), tem = D.L.some(Boolean) || D.hPortal.some(Boolean) || D.desvios.some(v => v != null);
   $('#view').innerHTML = topo('Relatório mensal') + `${lim > h ? '<p class="hint" style="margin-top:-8px">Empresa de simulação: aqui dá para lançar dados e ver relatórios de meses futuros.</p>' : ''}<div class="toolbar"><select id="rM" aria-label="Mês do relatório" style="flex:0 1 240px">${ops.map(m => `<option value="${m}" ${m === RELM ? 'selected' : ''}>${mesExt(m)}${com.includes(m) ? '' : ' (sem dados)'}</option>`).join('')}</select><div class="sp"></div>${tem ? '<button class="pri" id="rP"><em class="i i-doc"></em> Baixar PDF</button>' : ''}</div>
    ${tem && D.falta.length ? `<div class="aviso"><b>Dados que faltam:</b> ${D.falta.join(', ')}. O relatório sai com o que foi informado e avisa os meses que faltam.</div>` : ''}
@@ -4759,6 +4839,7 @@ function servForm(r, pre, sol) {
    O que ficou começado e não terminado numa empresa. Parte o portal detecta sozinho (inspeção, auditoria, RIO, CIPA, visita);
    parte a técnica registra ao confirmar a visita ou na tela da empresa. Vale para administrador e técnicos. */
 const DIAS_PARADA = 15;   // sem prazo, fica em destaque depois de tantos dias parada
+const doCliente = r => (S.usuarios.find(u => u.id === r.criadoPorId) || {}).perfil === 'Cliente';
 const podePend = () => isAdm() || (S.user || {}).perfil === 'Técnico';
 const opRespPend = (sel, sec) => S.usuarios.filter(u => u.ativo === 'Sim' && (u.perfil === 'Técnico' || (sec && u.perfil === 'Secretária') || u.perfil === 'Administrador')).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map(u => `<option value="${esc(u.id)}" ${u.id === (sel || S.user.id) ? 'selected' : ''}>${esc(u.nome)}</option>`).join('');
 const diaLocal = iso => { if (!iso) return hoje(); const x = new Date(iso); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 10); };
@@ -4776,7 +4857,7 @@ function pendencias(empId) {
   regs.forEach(r => {
     const d = r.dados;
     if (r.modulo === 'inspecao' && d.status !== 'Finalizada') add('inspecao', r, `Inspeção de ${fmtD(d.data)} não finalizada (${modeloCL(d).nome})`, r.criadoPorId, nome(r));
-    if (r.modulo === 'auditoria' && d.status !== 'Finalizada') add('auditoria', r, `Patrulha de ${fmtD(d.data)} não finalizada`, r.criadoPorId, nome(r));
+    if (r.modulo === 'auditoria' && d.status !== 'Finalizada' && !doCliente(r)) add('auditoria', r, `Patrulha de ${fmtD(d.data)} não finalizada`, r.criadoPorId, nome(r));
     if (r.modulo === 'rio' && (rioAb(d).length ? semEq.has(r.id) : !rioPlano(d).length)) {   // com todas as ações abertas já listadas por responsável, o resumo do RIO não repete
       const ab = rioAb(d); add('rio', r, `RIO ${numStr(d)}: ${ab.length ? (ab.length === 1 ? '1 ação' : ab.length + ' ações') + ' em aberto' : 'sem plano de ação'}`, r.criadoPorId, nome(r), { atrasada: ab.some(a => a.termino && a.termino < h) }); }
     if (r.modulo === 'cipa' && (d.tipo || 'processo') === 'processo') {

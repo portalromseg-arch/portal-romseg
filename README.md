@@ -44,7 +44,7 @@ Endereço: https://portalromseg-arch.github.io/portal-romseg/
 | Administrador | ✔ | tudo | ✔ | ✔ |
 | Técnico | ✔ | o que lançou | – | – |
 | Secretária | ✔ | o que lançou | – | – (a definir) |
-| Cliente | dados mensais, auditoria comportamental e extintores | dados mensais da própria empresa, as auditorias que lançou e a situação das ações | – | – |
+| Cliente | dados mensais, auditoria comportamental, patrulha e extintores | dados mensais da própria empresa, as auditorias que lançou e a situação das ações | – | – |
 
 As regras ficam em `PERM`, no início do `Codigo.gs`.
 
@@ -91,7 +91,7 @@ As regras ficam em `PERM`, no início do `Codigo.gs`.
 - [x] Plano de ação integrado
 - [x] Investigação de acidentes (RIO) – offline, com fotos, corpo humano, assinaturas, relatório e PDF
 - [x] Processo da CIPA
-- [x] Auditoria comportamental (`comportamental`) – lançada pela equipe e pelo cliente; desvios por categoria (A a F) alimentam os indicadores (`desvMes`); relatório de cada auditoria em PDF
+- [x] Auditoria comportamental (`comportamental`) – lançada pela equipe e pelo cliente; desvios por categoria (A a F) alimentam os indicadores (`desvMes`); relatório de cada auditoria em PDF, com a assinatura do auditor (com o dedo ou a cadastrada; o cliente cadastra a dele a partir do servidor 26)
 - [x] Extintores e hidrantes (`extintor`) – opcional por empresa: cadastro (`ext-…`), inspeção mensal pela equipe e pelo cliente (`exi-…`, um registro por pessoa e mês), avisos de recarga e teste e relatório do mês em PDF
 - [x] Patrulha (módulo `auditoria`) – ocorrências com até 1 foto (opcional), relatório em PDF e ações no plano integrado
 - [x] Dados mensais para indicadores, lançados pelo cliente
@@ -143,8 +143,8 @@ O mural mostra prazos do processo eleitoral, reuniões sem ata e mandatos termin
 ## Acesso do cliente (perfil Cliente)
 
 - É o técnico de segurança da própria empresa cliente (não é da Romseg). Em **Usuários e perfis**, escolha o perfil *Cliente* e a(s) empresa(s) que a pessoa acessa.
-- O cliente só recebe do servidor os dados da empresa dele dos módulos `indicador`, `comportamental` e `extintor`, e os nomes dos técnicos da própria empresa e da Romseg, para escolher o responsável; a regra está no `Codigo.gs` (`sincronizar`, `salvarRegistro_`, `midias`).
-- Um registro por empresa e mês (`ind-<empresa>-<AAAA-MM>`): acidentes com e sem afastamento, dias perdidos, incidentes, conformes e não conformes, horas de treinamento, custo dos EPIs (opcional) e horas trabalhadas. Os desvios vêm das auditorias comportamentais do mês; mês sem auditoria usa o que foi digitado no modelo antigo, se houver.
+- O cliente só recebe do servidor os dados da empresa dele dos módulos `indicador`, `comportamental`, `extintor` e `auditoria` (patrulha: as finalizadas pela Romseg e as da própria empresa), e os nomes dos técnicos da própria empresa e da Romseg, para escolher o responsável; a regra está no `Codigo.gs` (`sincronizar`, `salvarRegistro_`, `midias`).
+- Um registro por empresa e mês (`ind-<empresa>-<AAAA-MM>`): acidentes com e sem afastamento, dias perdidos, incidentes, conformes e não conformes, horas de treinamento, custo dos EPIs (opcional) e horas trabalhadas. Os desvios vêm das auditorias comportamentais do mês; mês sem auditoria usa o que foi digitado no modelo antigo, se houver. Acidentes, dias perdidos e incidentes pedem também a área (`areas`), que vira a página "Ocorrências por área" do relatório.
 
 ## Cronograma de serviços
 
@@ -162,7 +162,7 @@ Em **Empresas › + Nova empresa** e **Editar cadastro** (só administrador). *O
 
 Em **Empresa › Indicadores › Relatório mensal**, só para a equipe da Romseg. Mesma diagramação do relatório mensal do Portal SMS: pirâmide, taxas de frequência, gravidade e trajeto, desvios, inspeções, capacitação com a lista de treinamentos do mês e investimento em EPI.
 
-- Lista de treinamentos do mês: os do portal (turmas com presença confirmada e os anteriores ao portal) somados aos que a empresa informa no lançamento mensal (`treinos`).
+- Lista de treinamentos do mês: os do portal (turmas com presença confirmada e os anteriores ao portal) somados aos que a empresa informa no lançamento mensal (`treinos`). Cada um aceita uma foto, que sai no relatório, e um arquivo, listado pelo nome (servidor 26).
 - A página de EPI só sai se a empresa informou o custo em pelo menos um mês do ano.
 
 - Taxas acumuladas: ocorrências (ou dias perdidos) × 1.000.000 ÷ horas trabalhadas. Meses sem horas ficam fora da conta. Acidente de trajeto tem campo próprio e não entra nas taxas.

@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 25;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 26;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 30;              // sem usar por 30 dias, precisa entrar de novo; cada uso renova
 const TENTATIVAS = 5, MIN_BLOQUEIO = 15;   // senha errada: 5 tentativas e o usuário fica 15 minutos bloqueado
@@ -442,8 +442,7 @@ function salvarUsuario(token, d) {
 
 /* Assinatura do próprio usuário (PNG). Fica no Drive e só é entregue ao dono (exceções: assinaturaInstrutor e assinaturaComunicado). */
 function salvarAssinatura(token, b64) {
-  const u = auth_(token);
-  if (ehCliente_(u)) throw Error('Sem permissão.');
+  const u = auth_(token);   // o técnico da empresa cliente também cadastra a dele
   b64 = String(b64 || '');
   if (b64 && (b64.length > 300000 || !/^iVBOR[A-Za-z0-9+/]+={0,2}$/.test(b64))) throw Error('Imagem da assinatura inválida ou muito grande.');
   return lock_(() => {
@@ -558,7 +557,7 @@ function soMaisArquivos_(u, ex, o) {
 }
 function salvarRegistro_(u, o, todos) {
   const perm = PERM[u.perfil];
-  if (ehCliente_(u) && ['indicador', 'comportamental', 'extintor'].indexOf(o.modulo) < 0) throw Error('Sem permissão.');
+  if (ehCliente_(u) && ['indicador', 'comportamental', 'extintor', 'auditoria'].indexOf(o.modulo) < 0) throw Error('Sem permissão.');
   if (!podeVer_(u, o.modulo, o.dados)) throw Error('Sem permissão.');
   if ((o.modulo === 'pgrcampo' || o.modulo === 'pgrcliente') && perm.tar !== true) throw Error('Sem permissão.');
   if (!/^[\w-]{8,80}$/.test(String(o.id || ''))) throw Error('Identificador inválido.');
@@ -574,6 +573,7 @@ function salvarRegistro_(u, o, todos) {
   if (o.modulo === 'indicador') return salvarIndicador_(u, o, ex, todos);
   if (o.modulo === 'comportamental') return salvarComportamental_(u, o, ex, todos);
   if (o.modulo === 'extintor') return salvarExtintor_(u, o, ex, todos);
+  if (o.modulo === 'auditoria' && ehCliente_(u)) return salvarPatrulhaCliente_(u, o, ex, todos);
   if (o.modulo === 'interno') return salvarInterno_(u, o, ex, todos);
   if (o.modulo === 'pendencia') return salvarPendencia_(u, o, ex, todos);
   if (o.modulo === 'solicitacao') return salvarSolicitacao_(u, o, ex, todos);
@@ -649,6 +649,7 @@ function salvarComportamental_(u, o, ex, todos) {
     if (!x || !/^(A[1-4]|B([1-9]|10)|C[1-7]|D[1-3]|E[1-3]|F[1-3])$/.test(x.cod || '') || !int(x.qtd) || !tem(x.desc) || ['Sim', 'Não'].indexOf(x.resolvido) < 0) throw Error('Desvio ' + (i + 1) + ' incompleto.');
     if (x.resolvido === 'Não' && (!tem(x.acao) || !tem(x.resp) || !dia(x.prazo) || ['Aberta', 'Em andamento', 'Concluída'].indexOf(x.status) < 0)) throw Error('Informe ação, responsável, prazo e situação do desvio ' + (i + 1) + '.');
   });
+  if (d.assin) { let a0 = {}; if (ex) { try { a0 = JSON.parse(ex.json || '{}').assin || {}; } catch (e) { } } if (a0.chave !== d.assin.chave) d.assin.porId = u.id; }   // em qual acesso a assinatura foi feita
   const json = JSON.stringify(d);
   if (json.length > 45000) throw Error('Registro grande demais. Reduza os textos.');
   const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, criadoPorId: u.id, excluido: '' };
@@ -687,13 +688,38 @@ function salvarExtintor_(u, o, ex, todos) {
   if (d.k === 'insp') { try { organizarMidiasInsp_(r, d); } catch (e) { } }
   return { obj: regPub_(r) };
 }
-/* verdadeiro quando a única diferença é a situação das ações */
-function soSituacao_(ex, o) {
-  const limpa = v => { const c = JSON.parse(typeof v === 'string' ? v : JSON.stringify(v || {})); (c.itens || []).forEach(x => { if (x && x.resolvido === 'Não') { delete x.status; delete x.feitaEm; } }); return JSON.stringify(c, (k, y) => y && typeof y === 'object' && !Array.isArray(y) ? Object.keys(y).sort().reduce((n, z) => { n[z] = y[z]; return n; }, {}) : y); };
+/* Patrulha (módulo auditoria) lançada pelo técnico da empresa cliente. Ele vê as finalizadas pela Romseg e as da própria empresa;
+   muda o conteúdo só das que ele fez e, nas demais, apenas a situação das ações. */
+function vePatrulha_(u, r, cli) {
+  if (r.modulo !== 'auditoria' || empresasDe_(u).indexOf(r.empresa) < 0) return false;
+  if (r.criadoPorId === u.id || cli[r.criadoPorId]) return true;
+  try { return JSON.parse(r.json || '{}').status === 'Finalizada'; } catch (e) { return false; }
+}
+const usuariosCliente_ = () => rows_('Usuarios').reduce((m, x) => { if (x.perfil === 'Cliente') m[x.id] = 1; return m; }, {});
+function salvarPatrulhaCliente_(u, o, ex, todos) {
+  const d = o.dados || {}, emp = String(o.empresa);
+  if (empresasDe_(u).indexOf(emp) < 0) throw Error('Sem permissão para esta empresa.');
+  if (!ex && String(o.id).indexOf('aud-' + emp + '-') !== 0) throw Error('Identificador inválido.');
+  if (ex && (ex.excluido === 'Sim' || !vePatrulha_(u, ex, usuariosCliente_()))) throw Error('Sem permissão.');
+  if (ex && ex.criadoPorId !== u.id && !soSituacao_(ex, o, true)) throw Error('Só quem fez a patrulha pode alterar o conteúdo dela.');
+  if (ex && (o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data || '') || !Array.isArray(d.itens) || d.itens.some(x => !x || ['Aberta', 'Em andamento', 'Concluída'].indexOf(x.status) < 0)) throw Error('Patrulha incompleta.');
+  if (d.assin) { let a0 = {}; if (ex) { try { a0 = JSON.parse(ex.json || '{}').assin || {}; } catch (e) { } } if (a0.chave !== d.assin.chave) d.assin.porId = u.id; }
+  const json = JSON.stringify(d);
+  if (json.length > 45000) throw Error('Registro grande demais. Reduza os textos.');
+  const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, criadoPorId: u.id, excluido: '' };
+  r.empresa = emp; r.modulo = 'auditoria'; r.data = d.data; r.json = json; r.atualizado = agora_(); r.atualizadoPor = u.login;
+  if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
+  try { organizarMidiasInsp_(r, d); } catch (e) { }
+  return { obj: regPub_(r) };
+}
+/* verdadeiro quando a única diferença é a situação das ações (patrulha: toda ocorrência com ação) */
+function soSituacao_(ex, o, patrulha) {
+  const limpa = v => { const c = JSON.parse(typeof v === 'string' ? v : JSON.stringify(v || {})); (c.itens || []).forEach(x => { if (x && (patrulha ? x.acao : x.resolvido === 'Não')) { delete x.status; delete x.feitaEm; } }); return JSON.stringify(c, (k, y) => y && typeof y === 'object' && !Array.isArray(y) ? Object.keys(y).sort().reduce((n, z) => { n[z] = y[z]; return n; }, {}) : y); };
   try { return limpa(ex.json || '{}') === limpa(o.dados); } catch (e) { return false; }
 }
 /* fotos que o cliente pode enviar e ver: só as das auditorias comportamentais e das inspeções de extintores da empresa dele */
-const midiaDoCliente_ = (u, registro) => empresasDe_(u).some(e => ['cmp-', 'exi-'].some(p => String(registro || '').indexOf(p + e + '-') === 0));
+const midiaDoCliente_ = (u, registro) => empresasDe_(u).some(e => ['cmp-', 'exi-', 'aud-', 'ind-'].some(p => String(registro || '').indexOf(p + e + '-') === 0));
 
 /* ===================== TREINAMENTOS =====================
    matriz e pessoas = quadro de treinamentos obrigatórios por funcionário.
@@ -834,10 +860,16 @@ const ANEXOS_ = { pdf: 'application/pdf', doc: 'application/msword', docx: 'appl
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png' };
 function anexar(token, a) {
   const u = auth_(token); a = a || {};
-  if (a.validade ? ehCliente_(u) || !PERM[u.perfil].lancar : a.turma ? PERM[u.perfil].trei !== true : !PERM[u.perfil].tar) throw Error('Sem permissão.');
+  if (a.indicador ? (ehCliente_(u) ? empresasDe_(u).indexOf(String(a.indicador)) < 0 : !PERM[u.perfil].lancar) : a.validade ? ehCliente_(u) || !PERM[u.perfil].lancar : a.turma ? PERM[u.perfil].trei !== true : !PERM[u.perfil].tar) throw Error('Sem permissão.');
   const nome = limpaNome_(a.nome), mime = ANEXOS_[(nome.split('.').pop() || '').toLowerCase()], b64 = String(a.b64 || '');
   if (!mime) throw Error('Tipo de arquivo não aceito. Use PDF, Word, Excel, JPG ou PNG.');
   if (!b64 || b64.length > 14000000) throw Error('O arquivo precisa ter até 10 MB.');
+  if (a.indicador) {   // arquivo de um treinamento dos dados mensais: pasta da empresa, em Treinamentos informados
+    const e = rows_('Empresas').find(x => x.id === String(a.indicador)); if (!e) throw Error('Empresa não encontrada. Sincronize e tente de novo.');
+    const ch = 'anx-' + Utilities.getUuid(), aq = subPasta_(subPasta_(pastaMidias_(), limpaNome_((e.fantasia || e.razao || 'Sem empresa') + (e.codigo ? ' (cód. ' + e.codigo + ')' : ''))), 'Treinamentos informados').createFile(Utilities.newBlob(Utilities.base64Decode(b64), mime, nome));
+    lock_(() => append_('Midias', { chave: ch, arquivo: aq.getId(), registro: 'indicador:' + e.id, mime: mime, criado: agora_(), criadoPor: u.login }));
+    return { chave: ch, nome: nome, mime: mime };
+  }
   if (a.validade) {   // arquivo de um documento do controle de validades: fica na pasta da empresa, em Validades
     const e = rows_('Empresas').find(x => x.id === String(a.validade)); if (!e) throw Error('Empresa não encontrada. Sincronize e tente de novo.');
     const ch = 'anx-' + Utilities.getUuid(), aq = pastaValidades_(e).createFile(Utilities.newBlob(Utilities.base64Decode(b64), mime, nome));
@@ -852,10 +884,11 @@ function anexar(token, a) {
   return { chave: chave, nome: nome, mime: mime };
 }
 function baixarAnexo(token, chave) {
-  const u = auth_(token); if (ehCliente_(u)) throw Error('Sem permissão.');
-  const m = rows_('Midias').find(x => x.chave === String(chave)); if (!m || !/^anx-/.test(m.chave)) throw Error('Arquivo não encontrado.');
+  const u = auth_(token), m = rows_('Midias').find(x => x.chave === String(chave));
+  if (ehCliente_(u) && !(m && empresasDe_(u).some(e => m.registro === 'indicador:' + e))) throw Error('Sem permissão.');   // o cliente abre só os arquivos dos dados mensais da empresa dele
+  if (!m || !/^anx-/.test(m.chave)) throw Error('Arquivo não encontrado.');
   const dono = rows_('Registros').find(x => x.id === m.registro);
-  if (!PERM[u.perfil][/^validade:/.test(m.registro) ? 'lancar' : dono && dono.modulo === 'treinamento' ? 'trei' : 'tar']) throw Error('Sem permissão.');
+  if (!ehCliente_(u) && !PERM[u.perfil][/^(validade|indicador):/.test(m.registro) ? 'lancar' : dono && dono.modulo === 'treinamento' ? 'trei' : 'tar']) throw Error('Sem permissão.');
   const b = blobMidia_(m);
   return { mime: m.mime, b64: Utilities.base64Encode(b.getBytes()) };
 }
@@ -1105,7 +1138,7 @@ function organizarDrive() {
 }
 const EXT_ = { 'image/png': '.png', 'image/jpeg': '.jpg', 'application/pdf': '.pdf' };
 function salvarMidia_(u, op) {
-  if (ehCliente_(u) && (op.mime !== 'image/jpeg' || !midiaDoCliente_(u, op.registro))) throw Error('Sem permissão.');
+  if (ehCliente_(u) && (['image/jpeg', 'image/png'].indexOf(op.mime) < 0 || !midiaDoCliente_(u, op.registro))) throw Error('Sem permissão.');
   const chave = String(op.chave || ''), b64 = String(op.b64 || ''), mime = String(op.mime || '');
   if (!/^[\w-]{8,80}$/.test(chave) || /^contrato/.test(String(op.registro || ''))) throw Error('Foto com identificador inválido.');
   if (['image/jpeg', 'image/png', 'application/pdf'].indexOf(mime) < 0) throw Error('Tipo de arquivo não aceito.');
@@ -1120,9 +1153,10 @@ function midias(token, chaves) {
   const u = auth_(token);
   if (!Array.isArray(chaves)) return {};
   const mapa = {}; rows_('Midias').forEach(x => mapa[x.chave] = x);
+  const pat = {}; if (ehCliente_(u)) { const cli = usuariosCliente_(); rows_('Registros').forEach(x => { if (x.excluido !== 'Sim' && vePatrulha_(u, x, cli)) pat[x.id] = 1; }); }   // patrulhas da Romseg que o cliente pode ver
   const out = {};
   chaves.slice(0, 20).forEach(k => {
-    const m = mapa[k]; if (!m || (ehCliente_(u) && !midiaDoCliente_(u, m.registro))) return;
+    const m = mapa[k]; if (!m || (ehCliente_(u) && !pat[m.registro] && !midiaDoCliente_(u, m.registro) && m.registro !== 'assinatura:' + u.id)) return;
     if (/^contrato/.test(m.registro)) return;   // contrato de cliente: só por baixarContrato, para o administrador
     if (/^assinatura:/.test(m.registro) && m.registro !== 'assinatura:' + u.id) return;   // assinatura: só para o dono
     try { out[k] = { mime: m.mime, b64: Utilities.base64Encode(blobMidia_(m).getBytes()) }; } catch (e) { }
@@ -1260,7 +1294,7 @@ function sincronizar(token, req) {
     const agora = agora_(), desde = String(req.desde || '');
     const novos = x => !desde || x.atualizado > desde;
     if (ehCliente_(u)) {   // o cliente recebe só a empresa dele: dados mensais, auditorias comportamentais e extintores
-      const minhas = empresasDe_(u), dele = x => minhas.indexOf(x.empresa) >= 0 && ['indicador', 'comportamental', 'extintor'].indexOf(x.modulo) >= 0;
+      const minhas = empresasDe_(u), cli = usuariosCliente_(), dele = x => minhas.indexOf(x.empresa) >= 0 && (['indicador', 'comportamental', 'extintor'].indexOf(x.modulo) >= 0 || vePatrulha_(u, x, cli));
       return { agora: agora, versao: VERSAO_API, usuario: meuUser_(u), cfg: {}, resultados: resultados,
         // nomes para escolher o responsável: os técnicos da própria empresa e os da Romseg (só nome e perfil)
         usuarios: rows_('Usuarios').filter(x => x.ativo === 'Sim' && (x.perfil === 'Técnico' || (x.perfil === 'Cliente' && empresasDe_(x).some(e => minhas.indexOf(e) >= 0)))).map(x => ({ id: x.id, nome: x.nome, perfil: x.perfil, ativo: x.ativo, empresas: x.perfil === 'Cliente' ? empresasDe_(x).filter(e => minhas.indexOf(e) >= 0) : [] })),
