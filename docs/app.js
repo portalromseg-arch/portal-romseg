@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.64';
+const VERSAO_APP = '0.20.65';
 const VERSAO_SERVIDOR = 24;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -2624,7 +2624,7 @@ function blocoEstab() {
   return `<div class="grp">Empregados com estabilidade</div><div style="overflow:auto"><table class="list"><thead><tr><th>Empregado</th><th>Condição</th><th class="hide-m">Início</th><th>Estável até</th></tr></thead><tbody>
    ${eleitos.map(x => `<tr><td><b>${esc(x.nome)}</b><br><span class="hint">${esc(x.funcao)}</span></td><td>${esc(x.cond)}<br><span class="hint">Gestão ${esc(x.gestao)}</span>${x.perdeu ? '<br><span class="tag s-ab" style="white-space:normal">Mais de 4 faltas: confirme a situação com o jurídico</span>' : ''}</td><td class="hide-m">${fmtD(x.ini) || '—'}</td><td><b>${txtAte(x)}</b></td></tr>`).join('')}
    ${inscritos.map(x => `<tr><td><b>${esc(x.nome)}</b><br><span class="hint">${esc(x.funcao)}</span></td><td>${esc(x.cond)}<br><span class="hint">Gestão ${esc(x.gestao)}</span></td><td class="hide-m">${fmtD(x.ini) || '—'}</td><td><b>Até a eleição${x.eleicao ? ' (' + fmtD(x.eleicao) + ')' : ''}</b></td></tr>`).join('')}
-   </tbody></table></div>${eleitos.length ? '<div class="toolbar" style="margin-top:12px"><button data-estab><em class="i i-escudo"></em> Comunicado de estabilidade à empresa (PDF)</button></div>' : ''}
+   </tbody></table></div>${eleitos.length ? '<div class="toolbar" style="margin-top:12px"><button data-estab><em class="i i-escudo"></em> Comunicado de garantia de emprego (PDF)</button></div>' : ''}
    <p class="hint">Vale para os eleitos pelos empregados, efetivos e suplentes. Os indicados pelo empregador não têm essa garantia.</p>`;
 }
 function ligaEstab() { $$('[data-estab]').forEach(b => b.onclick = () => comunicadoEstab()); }
@@ -2646,7 +2646,7 @@ function etapasCipa(d, reus) {
   st.push(!cal.length ? '' : feitas >= cal.length ? 'ok' : cal.some(c => c.data < h && !(reus || []).some(r => r.dados.data === c.data && r.dados.ata)) ? 'atr' : 'and');
   return st;
 }
-const ETAPAS_CIPA = ['Dados da gestão', 'Edital de convocação', 'Inscrição dos candidatos', 'Eleição (votação eletrônica)', 'Apuração', 'Treinamento', 'Posse', 'Comunicado de estabilidade', 'Reuniões e frequência'];
+const ETAPAS_CIPA = ['Dados da gestão', 'Edital de convocação', 'Inscrição dos candidatos', 'Eleição (votação eletrônica)', 'Apuração', 'Treinamento', 'Posse', 'Comunicado de garantia de emprego', 'Reuniões e frequência'];
 const TAG_ET = { ok: ['s-ok', 'Concluída'], and: ['s-pe', 'Em andamento'], atr: ['s-nc', 'Atrasada'], '': ['s-na', 'Não iniciada'] };
 
 /* ---------- lista de gestões ---------- */
@@ -2968,7 +2968,7 @@ function etapa8() {
   return `<div class="c12"><label class="lbl">Empregados eleitos com estabilidade</label><div class="hint">${l.map(([c, id]) => `${c}: <b>${esc(nomeCand(d, id))}</b>`).join(' · ')}</div>
     <div class="cdim" style="margin-top:10px">${pz ? `Estabilidade até <b>${fmtD(pz.ate)}</b>, um ano depois do fim do mandato, em ${fmtD(pz.fim)}.` : 'Informe a data da posse, na etapa 7, para o comunicado sair com a data final da estabilidade.'}</div></div>
    <div class="c12 hint">Assinado por ${ASSINA_ESTAB}.${em.em ? ` Último comunicado gerado em <b>${fmtD(em.em)}</b>, por ${esc(em.por)}.` : ''}</div>
-   <div class="c12 cbtns"><button type="button" data-doc="estabilidade"><em class="i i-escudo"></em> Comunicado de estabilidade (PDF)</button></div>`;
+   <div class="c12 cbtns"><button type="button" data-doc="estabilidade"><em class="i i-escudo"></em> Comunicado de garantia de emprego (PDF)</button></div>`;
 }
 function etapa9(reus) {
   const d = PROC, cal = d.posse.calendario || [], h = hoje();
@@ -3249,7 +3249,7 @@ const CSS_DOC = `<style>
  .cdoc th{background:#e8f0ed;font-size:8.5pt;text-transform:uppercase}
  .cdoc .ass{display:flex;flex-wrap:wrap;gap:30px 40px;margin-top:46px}.cdoc .ass div{position:relative;flex:1 1 40%;border-top:1px solid #333;padding-top:4px;text-align:center;font-size:9pt}
  .cdoc.of{padding:4mm 14mm 0;font-size:11.5pt;line-height:1.7}.cdoc.of p{margin:0 0 14px}.cdoc.of h1{font-size:16pt;margin:26px 0 28px}.cdoc.of .ass{margin-top:80px}.cdoc.of .ass div{font-size:10.5pt}
- .cdoc .ch.so{padding-bottom:12px;margin-bottom:14px}.cdoc .ch.so img{height:44px}.cdoc .cemp{margin-bottom:22px;line-height:1.45}.cdoc .cemp b{display:block;font-size:12pt}.cdoc .cemp span{font-size:10pt;color:#4f5d57}
+ .cdoc .cemp{margin-bottom:22px;padding-bottom:9px;border-bottom:2px solid #007f68;line-height:1.4}.cdoc .cemp b{display:block;font-size:13pt}.cdoc .cemp span{font-size:10pt;color:#4f5d57}
  .cdoc.ae1{line-height:1.45}.cdoc.ae1 th,.cdoc.ae1 td{padding:4px 8px}.cdoc.ae1 .cemp{margin-bottom:12px}.cdoc.ae1 h1{margin-bottom:12px}
  .cdoc.ae2{font-size:10pt;line-height:1.36}.cdoc.ae2 th,.cdoc.ae2 td{padding:2px 7px}.cdoc.ae2 p{margin-bottom:6px}.cdoc.ae2 table{margin:4px 0 8px}.cdoc.ae2 .cemp{margin-bottom:8px}.cdoc.ae2 h1{margin:4px 0 8px}
  .cdoc.co1{line-height:1.34!important}.cdoc.co1 .cemp{margin-bottom:6px}.cdoc.co1 h1{margin:2px 0 10px}.cdoc.co1 p{margin-bottom:6px}.cdoc.co1 td,.cdoc.co1 th{padding-top:4px;padding-bottom:4px}
@@ -3257,17 +3257,19 @@ const CSS_DOC = `<style>
  .cdoc .pq{page-break-inside:avoid}.cdoc .quebra{page-break-before:always}
 </style>`;
 function cabDoc() { const e = empresa(S.empresaId) || {}; return `<div class="ch"><img src="img/logo-doc.png"><div><b>${esc(e.razao || nomeEmp(e))}</b><span>${e.cnpj ? 'CNPJ ' + esc(e.cnpj) : ''}</span></div></div>`; }
-/* cabeçalho só com a logomarca; o nome e o CNPJ da empresa vêm logo abaixo da linha */
-function cabLogo() { const e = empresa(S.empresaId) || {}; return `<div class="ch so"><img src="img/logo-doc.png"></div><div class="cemp"><b>${esc(e.razao || nomeEmp(e))}</b>${e.cnpj ? `<span>CNPJ ${esc(e.cnpj)}</span>` : ''}</div>`; }
+/* documentos da CIPA: nome da empresa acima da linha verde; a marca da Romseg vai pequena no rodapé, à direita, em todas as páginas (pdfHtml) */
+function cabLogo() { const e = empresa(S.empresaId) || {}; return `<div class="cemp" data-marca><b>${esc(e.razao || nomeEmp(e))}</b>${e.cnpj ? `<span>CNPJ ${esc(e.cnpj)}</span>` : ''}</div>`; }
 async function pdfHtml(html, nome, paisagem, aperta) {   // aperta: classes que vão compactando o documento até caber em uma página
   busy(true, 'Gerando PDF…'); const w = document.createElement('div');
   try {
     await libPdf();
     w.style.cssText = `position:fixed;left:-12000px;top:0;width:${paisagem ? 281 : 194}mm;background:#fff`; w.innerHTML = html; document.body.appendChild(w);
     await Promise.all([...w.querySelectorAll('img')].map(i => i.complete ? 1 : new Promise(z => { i.onload = i.onerror = z; })));
-    const doc = w.firstElementChild, um = (paisagem ? 194 : 281) * 96 / 25.4 - 6; for (const c of aperta || []) { if (doc.scrollHeight <= um) break; doc.classList.remove(...aperta); doc.classList.add(c); }
-    await html2pdf().set({ margin: [8, 8, 8, 8], filename: nome, image: { type: 'jpeg', quality: 0.92 }, html2canvas: { scale: 2, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0, windowWidth: document.documentElement.clientWidth },
-      jsPDF: { unit: 'mm', format: 'a4', orientation: paisagem ? 'landscape' : 'portrait' }, pagebreak: { mode: ['css'], before: '.quebra', avoid: ['.pq', 'tr'] } }).from(w.firstElementChild).save();
+    const doc = w.firstElementChild, marca = !!doc.querySelector('[data-marca]'), pe = marca ? 14 : 8, um = ((paisagem ? 202 : 289) - pe) * 96 / 25.4 - 6; for (const c of aperta || []) { if (doc.scrollHeight <= um) break; doc.classList.remove(...aperta); doc.classList.add(c); }
+    const pdf = html2pdf().set({ margin: [8, 8, pe, 8], filename: nome, image: { type: 'jpeg', quality: 0.92 }, html2canvas: { scale: 2, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0, windowWidth: document.documentElement.clientWidth },
+      jsPDF: { unit: 'mm', format: 'a4', orientation: paisagem ? 'landscape' : 'portrait' }, pagebreak: { mode: ['css'], before: '.quebra', avoid: ['.pq', 'tr'] } }).from(w.firstElementChild);
+    if (marca) { const logo = await urlDados('img/logo-doc.png'); await pdf.toPdf().get('pdf').then(q => { const L = q.internal.pageSize.getWidth(), H = q.internal.pageSize.getHeight(); for (let n = 1; n <= q.internal.getNumberOfPages(); n++) { q.setPage(n); q.addImage(logo, 'PNG', L - 8 - 27, H - 12.5, 27, 6.4, 'marca', 'FAST'); } }); }
+    await pdf.save();
     toast('PDF baixado: ' + nome); return true;
   } catch (x) { toast(x.message || 'Erro ao gerar o PDF', 5000); return false; }
   finally { w.remove(); busy(false); }
@@ -3292,7 +3294,7 @@ function docCipa(tipo, extra) {
     const per = ed.inscIni && ed.inscFim ? `de ${fmtD(ed.inscIni)} a ${fmtD(ed.inscFim)}` : 'de ____/____/______ a ____/____/______', el0 = ed.eleicaoData ? fmtD(ed.eleicaoData) : '____/____/______';
     const cp = (t, w) => `<div style="flex:0 1 ${w}%"><span>${t}</span></div>`;
     html = `<div class="cdoc of fi">${CSS_DOC}<style>
-      .cdoc.fi{font-size:10.5pt;line-height:1.45;padding-top:0}.cdoc.fi p{margin:0 0 8px}.cdoc.fi h1{font-size:14pt;margin:4px 0 12px;line-height:1.35}.cdoc.fi .cemp{margin-bottom:8px}.cdoc.fi .ch.so{padding-bottom:8px;margin-bottom:10px}.cdoc.fi .ch.so img{height:36px}
+      .cdoc.fi{font-size:10.5pt;line-height:1.45;padding-top:0}.cdoc.fi p{margin:0 0 8px}.cdoc.fi h1{font-size:14pt;margin:4px 0 12px;line-height:1.35}.cdoc.fi .cemp{margin-bottom:8px}
       .fi .ln{display:flex;gap:14px;margin-bottom:12px}.fi .ln>div{flex-grow:1!important;border-bottom:1px solid #333;height:46px}.fi .ln span{font-size:8.5pt;color:#4f5d57}
       .cdoc.fi .ass{margin-top:54px;gap:30px}.cdoc.fi .ass div{font-size:9pt}.fi .corte{border-top:1.5px dashed #7c8a85;margin:38px 0 26px;text-align:center;height:0}.fi .corte span{position:relative;top:-9px;background:#fff;padding:0 10px;font-size:8.5pt;color:#5d6b66}</style>
      ${cabLogo()}<h1>FICHA DE INSCRIÇÃO DE CANDIDATO À CIPA<br><span style="font-size:11pt;font-weight:normal">Representante dos empregados – Gestão ${esc(d.gestao)}</span></h1>
@@ -3412,7 +3414,7 @@ async function buscaAssEstab() {
 function comunicadoEstab(d) {
   const { eleitos, inscritos } = estaveisCipa(S.empresaId), e = empresa(S.empresaId) || {}, razao = esc(e.razao || nomeEmp(e));
   if (!eleitos.length && !inscritos.length) return toast('Nenhum empregado com estabilidade nesta empresa.');
-  dialogo(`<h3 style="margin-top:0">Comunicado de estabilidade</h3><p class="hint">${eleitos.length} eleito(s)${inscritos.length ? ` e ${inscritos.length} candidato(s) inscrito(s)` : ''} de ${esc(nomeEmp(e))}. Confira os dados do documento:</p>
+  dialogo(`<h3 style="margin-top:0">Comunicado de garantia de emprego</h3><p class="hint">${eleitos.length} eleito(s)${inscritos.length ? ` e ${inscritos.length} candidato(s) inscrito(s)` : ''} de ${esc(nomeEmp(e))}. Confira os dados do documento:</p>
    <div class="in2"><div class="f"><label>Aos cuidados de</label><input id="eAc" value="Recursos Humanos / Departamento Pessoal"></div>
    <div class="f"><label>Cidade</label><input id="eCi" value="${esc((d && d.edital.cidade) || e.cidade)}"></div><div class="f"><label>Data</label><input type="date" id="eDt" value="${hoje()}"></div>
    <div class="f"><label>Assinado por</label><input id="eAs" value="${ASSINA_ESTAB}"></div><div class="f"><label>Cargo</label><input id="eCg" value="${CARGO_ESTAB}"></div></div><p class="hint">O documento já sai com a assinatura de ${ASSINA_ESTAB}. Se você trocar o nome, o espaço fica em branco para assinar.</p>
@@ -3424,10 +3426,10 @@ function comunicadoEstab(d) {
       const sub = t => `<p style="margin:14px 0 6px"><b>${t}</b></p>`, li = a => `<table style="border:0;margin:0">${a.map(t => `<tr><td style="border:0;padding:0 6px 6px 0;width:14px;vertical-align:top">•</td><td style="border:0;padding:0 0 6px;text-align:justify">${t}</td></tr>`).join('')}</table>`;
       let n = 0; const num = t => sub(`${++n}. ${t}`);
       const ok = await pdfHtml(`<div class="cdoc" style="font-size:10pt;line-height:1.42">${CSS_DOC}${cabLogo()}<p style="text-align:right">${ci ? ci + ', ' : ''}${dataLonga(dt)}.</p>
-       <h1>COMUNICADO<br><span style="font-size:11pt;font-weight:normal">Garantia provisória de emprego (estabilidade) – CIPA</span></h1>
+       <h1>COMUNICADO DE GARANTIA DE EMPREGO<br><span style="font-size:11pt;font-weight:normal">Comissão Interna de Prevenção de Acidentes e de Assédio – CIPA</span></h1>
        <p>À <b>${razao}</b>${ac ? '<br>A/C: ' + ac : ''}</p>
        <p>Relacionamos abaixo os empregados dessa empresa que têm garantia provisória de emprego por participarem da Comissão Interna de Prevenção de Acidentes e de Assédio – CIPA, para que essa condição seja observada antes de qualquer decisão de desligamento ou transferência.</p>
-       ${eleitos.length ? `${num('Empregados eleitos')}<table><thead><tr><th>Nome</th><th>Condição</th><th>Início da garantia</th><th>Fim do mandato</th><th>Estabilidade até</th></tr></thead><tbody>${eleitos.map(x => `<tr><td><b>${esc(x.nome)}</b>${x.funcao ? '<br>' + esc(x.funcao) : ''}</td><td>${esc(x.cond)}<br>Gestão ${esc(x.gestao)}</td><td>${fmtD(x.ini) || 'Registro da candidatura'}</td><td>${fmtD(x.fim) || 'A definir na posse'}</td><td><b>${x.ate ? fmtD(x.ate) : '1 ano após o fim do mandato'}</b></td></tr>`).join('')}</tbody></table>` : ''}
+       ${eleitos.length ? `${num('Empregados eleitos')}<table><thead><tr><th>Nome</th><th>Condição</th><th>Início da garantia</th><th>Fim do mandato</th><th>Garantia até</th></tr></thead><tbody>${eleitos.map(x => `<tr><td><b>${esc(x.nome)}</b>${x.funcao ? '<br>' + esc(x.funcao) : ''}</td><td>${esc(x.cond)}<br>Gestão ${esc(x.gestao)}</td><td>${fmtD(x.ini) || 'Registro da candidatura'}</td><td>${fmtD(x.fim) || 'A definir na posse'}</td><td><b>${x.ate ? fmtD(x.ate) : '1 ano após o fim do mandato'}</b></td></tr>`).join('')}</tbody></table>` : ''}
        ${inscritos.length ? `${num('Candidatos inscritos em eleição ainda não apurada')}<table><thead><tr><th>Nome</th><th>Gestão</th><th>Inscrição</th><th>Garantia</th></tr></thead><tbody>${inscritos.map(x => `<tr><td><b>${esc(x.nome)}</b>${x.funcao ? '<br>' + esc(x.funcao) : ''}</td><td>${esc(x.gestao)}</td><td>${fmtD(x.ini) || '—'}</td><td>Até a eleição${x.eleicao ? ', prevista para ' + fmtD(x.eleicao) : ''}</td></tr>`).join('')}</tbody></table>
         <p>Os candidatos que forem eleitos, efetivos ou suplentes, passam a ter a garantia até um ano após o fim do mandato. Um novo comunicado será enviado depois da apuração.</p>` : ''}
        <div class="pq">${num('Amparo legal')}${li([
@@ -3442,7 +3444,7 @@ function comunicadoEstab(d) {
         'O término normal de contrato por prazo determinado não caracteriza dispensa arbitrária (NR-5, item 5.4.12.1). Também não há despedida arbitrária na extinção do estabelecimento (Súmula 339, item II, do TST).'])}</div>
        <p style="font-size:9pt;color:#5d6b66">Este comunicado tem caráter informativo e não substitui a análise do jurídico da empresa em cada caso.</p>
        <div class="pq"><p>Atenciosamente,</p><div class="ass" style="margin-top:36px"><div>${dele ? sigImg(sig) : assImg(asB)}${as || '&nbsp;'}<br><b>${cg || 'Romseg – Segurança e Saúde do Trabalho'}</b>${cg ? '<br>Romseg – Segurança e Saúde do Trabalho' : ''}</div><div>Recebido pela empresa<br>Nome: ____________________ Data: ___/___/_____</div></div></div></div>`,
-       nomeArq('Comunicado_estabilidade_CIPA', { gestao: (d && d.gestao) || (eleitos[0] || inscritos[0]).gestao }), false, ['co1', 'co2']);
+       nomeArq('Comunicado_garantia_de_emprego_CIPA', { gestao: (d && d.gestao) || (eleitos[0] || inscritos[0]).gestao }), false, ['co1', 'co2']);
       if (ok && dele && !sig) toast(`O PDF saiu sem a imagem da assinatura de ${ASSINA_ESTAB}. ${navigator.onLine ? 'Confira se o servidor está atualizado e se ele cadastrou a assinatura.' : 'Conecte-se à internet e gere de novo.'}`, 8000);
       if (ok && d && d === PROC && d.id && d.resultado && podeProc()) { d.estab = { em: hoje(), por: S.user.nome }; SUJO = true; if (await salvaProc(true) && $('#cpF')) renderProc(); }
     };

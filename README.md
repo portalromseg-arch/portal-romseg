@@ -124,7 +124,7 @@ Módulo **Processo da CIPA** dentro de cada empresa, em 9 etapas:
 5. Apuração automática: quórum de 50% (prorrogação com mínimo de 1/3), classificação de efetivos e suplentes, desempate pelo maior tempo de serviço; ata de eleição e lista de votação (PDF).
 6. Treinamento (antes da posse): período conferido e sugerido pelo cronograma (depois da eleição e antes da posse), representantes indicados pelo empregador, carga horária pelo grau de risco, conteúdo da NR-5, lista de presença no modelo da Romseg (uma folha por dia, só com os nomes) e certificados (PDF). O botão "Treinamento concluído" lança os participantes marcados no controle de validades e na matriz: o processo da CIPA entra como evento calculado (`eventosCipa`), sem criar outro registro, por isso funciona também para os técnicos. As horas (pessoas × carga horária, no mês do término) somam no relatório de indicadores (`horasPortal`), junto com as das turmas com presenças confirmadas a partir de dez/2026.
 7. Posse: presidente, vice, secretário(a), calendário de 12 reuniões; ata de posse (PDF). A posse renova a validade da CIPA no Controle de validades (`posseCipa`): vale a partir do dia da posse, até o fim do mandato.
-8. Comunicado de estabilidade à empresa (PDF), assinado por Romel Dias (`ASSINA_ESTAB`); a equipe recebe a imagem da assinatura só para este documento (`assinaturaComunicado`, servidor 20), e cada uso fica no log.
+8. Comunicado de garantia de emprego à empresa (PDF), assinado por Romel Dias (`ASSINA_ESTAB`); a equipe recebe a imagem da assinatura só para este documento (`assinaturaComunicado`, servidor 20), e cada uso fica no log.
 9. Reuniões: ata (pauta, assuntos, deliberações que entram no Plano de ação integrado), presença (com efetivo ou suplente, presidente e vice) e controle de frequência com alerta de faltas; ata + lista de presença (PDF).
 
 O mural mostra prazos do processo eleitoral, reuniões sem ata e mandatos terminando.
@@ -133,7 +133,7 @@ O mural mostra prazos do processo eleitoral, reuniões sem ata e mandatos termin
 
 - A tela da CIPA lista os empregados com estabilidade e até quando: eleitos (efetivos e suplentes), do registro da candidatura até 1 ano após o fim do mandato; inscritos em eleição ainda não apurada, até a eleição.
 - O fim do mandato é contado da data da posse (1 ano). Sem a data da posse, o prazo final não é calculado.
-- **Comunicado de estabilidade (PDF)**: documento para a empresa cliente com a relação de empregados, o amparo legal e as orientações.
+- **Comunicado de garantia de emprego (PDF)**: documento para a empresa cliente com a relação de empregados, o amparo legal e as orientações.
 
 ## Visual
 
@@ -170,7 +170,7 @@ Em **Empresa › Indicadores › Relatório mensal**, só para a equipe da Romse
 
 ## Assinatura
 
-- Cada pessoa da equipe cadastra a própria em **seu nome › Minha assinatura**. A imagem fica no Drive (`Assinaturas dos usuários`), nunca neste repositório, e o servidor só a entrega ao dono, salvo nos certificados e no comunicado de estabilidade.
+- Cada pessoa da equipe cadastra a própria em **seu nome › Minha assinatura**. A imagem fica no Drive (`Assinaturas dos usuários`), nunca neste repositório, e o servidor só a entrega ao dono, salvo nos certificados e no comunicado de garantia de emprego.
 - Sai nos documentos em que o nome de quem assina é igual ao nome do usuário que está gerando.
 
 Requer o Código.gs versão 18.
