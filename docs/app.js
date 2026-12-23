@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.25';
+const VERSAO_APP = '0.20.26';
 const VERSAO_SERVIDOR = 19;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -1225,7 +1225,7 @@ async function baixarPdf(r) {
     w.style.cssText = 'position:fixed;left:-12000px;top:0;width:194mm;background:#fff'; w.innerHTML = montaRelatorio(r); document.body.appendChild(w);
     await Promise.all([...w.querySelectorAll('img')].map(i => i.complete ? 1 : new Promise(z => { i.onload = i.onerror = z; })));
     const nome = 'RIO_' + numStr(r).replace('/', '-') + '_' + String(r.empresa || '').replace(/[^\wÀ-ú]+/g, '_').slice(0, 30) + '.pdf';
-    await html2pdf().set({ margin: [8, 8, 8, 8], filename: nome, image: { type: 'jpeg', quality: 0.92 }, html2canvas: { scale: 2, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0 },
+    await html2pdf().set({ margin: [8, 8, 8, 8], filename: nome, image: { type: 'jpeg', quality: 0.92 }, html2canvas: { scale: 2, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0, windowWidth: document.documentElement.clientWidth },
       jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }, pagebreak: { mode: ['css'], before: '.pg2', avoid: 'tr' } }).from(w.firstChild).save();
     toast('PDF baixado: ' + nome);
   } catch (e) { toast(e.message || 'Erro ao gerar o PDF', 5000); }
@@ -1766,7 +1766,7 @@ async function pdfInsp(d) {
     await Promise.all([...w.querySelectorAll('img')].map(i => i.complete ? 1 : new Promise(z => { i.onload = i.onerror = z; })));
     const e = empresa(S.empresaId) || {};
     const nome = 'Inspecao_' + (d.data || hoje()) + '_' + String(nomeEmp(e)).replace(/[^\wÀ-ú]+/g, '_').slice(0, 30) + '.pdf';
-    await html2pdf().set({ margin: [10, 8, 10, 8], filename: nome, image: { type: 'jpeg', quality: 0.92 }, html2canvas: { scale: 2, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0 },
+    await html2pdf().set({ margin: [10, 8, 10, 8], filename: nome, image: { type: 'jpeg', quality: 0.92 }, html2canvas: { scale: 2, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0, windowWidth: document.documentElement.clientWidth },
       jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }, pagebreak: { mode: ['css'], avoid: ['.iq', '.ichart', '.icom', '.ifot>div', '.iass'] } }).from(w.firstChild).save();
     toast('PDF baixado: ' + nome); return true;
   } catch (x) { toast(x.message || 'Erro ao gerar o PDF', 5000); return false; }
@@ -2121,7 +2121,7 @@ async function pdfRel(html, nome) {
     const v = document.createElement('div'); v.textContent = '.'; const pdf = await html2pdf().set({ margin: 0, html2canvas: { scale: 1 }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(v).toPdf().get('pdf'), ps = [...w.querySelectorAll('.rp')], css = w.querySelector('style').outerHTML;
     for (let i = 0; i < ps.length; i++) {
       $('#busyT').textContent = `Gerando PDF… página ${i + 1} de ${ps.length}`; const b = document.createElement('div'); b.innerHTML = css + ps[i].outerHTML;
-      const cv = await html2pdf().set({ margin: 0, html2canvas: { scale: 2, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0 }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(b).toCanvas().get('canvas');
+      const cv = await html2pdf().set({ margin: 0, html2canvas: { scale: 2, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0, windowWidth: document.documentElement.clientWidth }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(b).toCanvas().get('canvas');
       pdf.addPage('a4', 'portrait'); pdf.addImage(cv.toDataURL('image/jpeg', .93), 'JPEG', 0, 0, 210, 210 * cv.height / cv.width);
     }
     pdf.deletePage(1); pdf.save(nome); toast('PDF baixado: ' + nome); return true;
@@ -2786,7 +2786,7 @@ async function pdfHtml(html, nome, paisagem) {
     await libPdf();
     w.style.cssText = `position:fixed;left:-12000px;top:0;width:${paisagem ? 281 : 194}mm;background:#fff`; w.innerHTML = html; document.body.appendChild(w);
     await Promise.all([...w.querySelectorAll('img')].map(i => i.complete ? 1 : new Promise(z => { i.onload = i.onerror = z; })));
-    await html2pdf().set({ margin: [8, 8, 8, 8], filename: nome, image: { type: 'jpeg', quality: 0.92 }, html2canvas: { scale: 2, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0 },
+    await html2pdf().set({ margin: [8, 8, 8, 8], filename: nome, image: { type: 'jpeg', quality: 0.92 }, html2canvas: { scale: 2, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0, windowWidth: document.documentElement.clientWidth },
       jsPDF: { unit: 'mm', format: 'a4', orientation: paisagem ? 'landscape' : 'portrait' }, pagebreak: { mode: ['css'], before: '.quebra', avoid: ['.pq', 'tr'] } }).from(w.firstElementChild).save();
     toast('PDF baixado: ' + nome); return true;
   } catch (x) { toast(x.message || 'Erro ao gerar o PDF', 5000); return false; }
@@ -2799,9 +2799,11 @@ function docCipa(tipo, extra) {
   let html = '', nome = '', pais = false;
   if (tipo === 'edital') {
     nome = nomeArq('Edital_CIPA', d);
+    // dia, horário e local na mesma frase; com mais de um local, cada um com o seu horário
+    const hv = x => `das <b>${esc(x.ini) || '__:__'}</b> às <b>${esc(x.fim) || '__:__'}</b>`, lv = ed.locais.filter(x => x.local);
+    const ondeVota = !lv.length ? 'no horário das __:__ às __:__, no local ____________________' : lv.length === 1 ? `no horário ${hv(lv[0])}, no local <b>${esc(lv[0].local)}</b>` : 'nos seguintes locais e horários: ' + lv.map(x => `<b>${esc(x.local)}</b>, ${hv(x)}`).join('; ');
     html = `<div class="cdoc">${CSS_DOC}${cabDoc()}<p style="text-align:right">${esc(ed.cidade) || '________'}, ${dataLonga(ed.data)}.</p><h1>EDITAL DE CONVOCAÇÃO</h1>
-     <p>Ficam convocados os empregados desta empresa para a eleição dos membros da Comissão Interna de Prevenção de Acidentes e de Assédio – CIPA, Gestão ${esc(d.gestao)}, de acordo com a Norma Regulamentadora NR-5, a ser realizada em escrutínio secreto no dia ${dataLonga(ed.eleicaoData)}, seguindo a seguinte programação:</p>
-     ${ed.locais.filter(x => x.local).map(x => `<p style="margin-left:24px"><b>${esc(x.local)}:</b> ${esc(x.ini) || '__:__'} às ${esc(x.fim) || '__:__'} horas</p>`).join('') || '<p style="margin-left:24px">Local e horário: ____________________</p>'}
+     <p>Ficam convocados os empregados da empresa <b>${razao}</b>${e.cnpj ? ', CNPJ <b>' + esc(e.cnpj) + '</b>,' : ''} para a eleição dos membros da Comissão Interna de Prevenção de Acidentes e de Assédio – CIPA, Gestão ${esc(d.gestao)}, de acordo com a Norma Regulamentadora NR-5, a ser realizada por voto secreto no dia <b>${dataLonga(ed.eleicaoData)}</b>, ${ondeVota}.</p>
      <p>As inscrições estarão abertas no dia ${dataLonga(ed.inscIni)} e serão encerradas no dia ${dataLonga(ed.inscFim)}. Todo e qualquer empregado, independentemente de setor ou filiação sindical, poderá se candidatar; os interessados deverão dirigir-se ao ${esc(ed.inscLocal) || '________'}.</p>
      <p>Atenciosamente,</p><div class="ass" style="justify-content:center"><div style="flex:0 1 60%">${assImg(ed.assNome)}${esc(ed.assNome) || '&nbsp;'}<br><b>${esc(ed.assCargo)}</b></div></div></div>`;
   } else if (tipo === 'inscritos') {
