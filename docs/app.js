@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.41';
+const VERSAO_APP = '0.20.42';
 const VERSAO_SERVIDOR = 19;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -2999,10 +2999,9 @@ function docCipa(tipo, extra) {
      <table><thead><tr><th>Nome</th><th>Representação</th><th>Situação</th><th style="width:32%">Assinatura</th></tr></thead><tbody>${ms.map(m => `<tr><td>${esc(m.nome)}</td><td>${repMembro(m)}</td><td>${PR[(x.presenca || {})[m.nome]] || ''}</td><td style="height:30px"></td></tr>`).join('')}</tbody></table></div>`;
   } else if (tipo === 'presTreino') {
     const tr = d.treino; nome = nomeArq('Presenca_treinamento_CIPA', d);
-    html = `<div class="cdoc">${CSS_DOC}${cabDoc()}<h1>LISTA DE PRESENÇA – TREINAMENTO DA CIPA<br><span style="font-size:11pt;font-weight:normal">Gestão ${esc(d.gestao)} · ${fmtD(tr.ini)}${tr.fim && tr.fim !== tr.ini ? ' a ' + fmtD(tr.fim) : ''} · ${esc(tr.carga)} horas · ${esc(tr.modalidade)}</span></h1>
-     <p>Instrutor(a): <b>${esc(tr.instrutor) || '________'}</b>${tr.local ? ' · Local: ' + esc(tr.local) : ''}</p>
-     <table><thead><tr><th>Nome</th><th>Representação</th><th style="width:36%">Assinatura</th></tr></thead><tbody>${membrosCipa(d).map(m => `<tr><td>${esc(m.nome)}</td><td>${repMembro(m)}</td><td style="height:30px"></td></tr>`).join('')}</tbody></table>
-     <p><b>Conteúdo programático:</b><br>${esc(tr.conteudo).replace(/\n/g, '<br>')}</p></div>`;
+    const semAc = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase(), ins = (instrutores().find(x => tr.instrutor && semAc(x.dados.nome) === semAc(tr.instrutor)) || { dados: {} }).dados;
+    html = htmlLista({ tema: `Treinamento para membros da CIPA – Gestão ${d.gestao}`, emp: S.empresaId, local: tr.local, instrutor: [tr.instrutor, ins.qualif].filter(Boolean).join(' – '), data: tr.ini, dataFim: tr.fim && tr.fim !== tr.ini ? tr.fim : '', carga: tr.carga,
+      ps: membrosCipa(d), conteudo: `<div style="text-align:justify">${esc(tr.conteudo).replace(/\n/g, '<br>')}</div>` });
   } else if (tipo === 'certificados') {
     const tr = d.treino; nome = nomeArq('Certificados_CIPA', d); pais = true;
     const ps = membrosCipa(d).filter(m => tr.presentes[m.nome]);
@@ -3594,19 +3593,35 @@ function instrForm(r) {
 
 /* ---------- documentos ---------- */
 const arqTr = (t, r) => [t, r.dados.curso, nomeEmp(empresa(r.empresa)), r.dados.data].join('_').replace(/[^\wÀ-ú-]+/g, '_').slice(0, 110) + '.pdf';
-async function pdfLista(r) {
-  const d = r.dados, c = (curso(d.cursoId) || { dados: { blocos: [] } }).dados, e = empresa(r.empresa) || {}, ins = (instrutores().find(x => x.id === d.instrutor) || { dados: {} }).dados, ps = d.participantes || [], n = Math.max(25, ps.length + 3), td = 'border:1px solid #222;padding:4px 7px;vertical-align:middle', vd = 'background:#00a651;color:#fff;font-weight:bold;text-align:center;' + td;
+/* dias do treinamento, para uma folha de presença por dia: do início ao término, só dias úteis;
+   se o início ou o término cair em fim de semana ou feriado, conta todos os dias */
+function diasTreino(ini, fim, uf) {
+  if (!dataOk(ini) || !dataOk(fim) || fim <= ini) return [ini || ''];
+  const util = x => diaUtil(x, uf) === x, todos = !util(ini) || !util(fim), l = [];
+  for (let x = ini; x <= fim && l.length < 60; x = addDias(x, 1)) if (todos || util(x)) l.push(x);
+  return l;
+}
+/* lista de presença no modelo da Romseg: serve para os treinamentos e para o treinamento da CIPA.
+   x: tema, emp (id), local, instrutor (nome e qualificação), data, dataFim, carga, ps [{ nome }], conteudo (HTML) */
+function htmlLista(x) {
+  const dias = diasTreino(x.data, x.dataFim, (empresa(x.emp) || {}).uf);
+  const e = empresa(x.emp) || {}, ps = x.ps, n = Math.max(25, ps.length + 3), td = 'border:1px solid #222;padding:4px 7px;vertical-align:middle', vd = 'background:#00a651;color:#fff;font-weight:bold;text-align:center;' + td;
   const cab = `<table style="width:100%;border-collapse:collapse;margin-bottom:12px"><tr><td style="${td};width:22%"><img src="img/logo-doc.png" style="height:28px;display:block;margin:auto"></td><td style="${td};text-align:center;font-weight:bold;font-size:12pt">LISTA DE PRESENÇA</td></tr></table>`, sn = '<span style="display:inline-block;width:10px;height:10px;border:1px solid #222;margin-right:5px"></span>';
   const fant = e.fantasia && e.fantasia !== e.razao ? ` (${e.fantasia})` : '';
-  return await pdfHtml(`<div style="font-family:Arial,Helvetica,sans-serif;font-size:9.5pt;color:#111;background:#fff">${cab}<table style="width:100%;border-collapse:collapse">
-    <tr><td colspan="3" style="${td}"><b>Evento / Tema:</b> Treinamento – ${esc(d.curso)}</td></tr><tr><td colspan="3" style="${td}"><b>Empresa:</b> <b>${esc((e.razao || nomeEmp(e)) + fant)}</b></td></tr><tr><td colspan="3" style="${td}"><b>Local:</b> ${esc(d.local)}</td></tr>
-    <tr><td colspan="3" style="${td}"><b>Instrutor/Responsável Técnico pelo treinamento:</b> ${esc([ins.nome || d.instrutorNome, ins.qualif].filter(Boolean).join(' – '))}</td></tr>
-    <tr><td colspan="3" style="${td};text-align:center"><b>Data:</b> ${fmtD(d.data)}${d.dataFim ? ' a ' + fmtD(d.dataFim) : ''} &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <b>Carga Horária:</b> ${String(d.carga).padStart(2, '0')} horas</td></tr>
+  return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:9.5pt;color:#111;background:#fff">${dias.map((dia, k) => `${k ? '<div class="quebra"></div><div style="height:4px"></div>' : ''}${cab}<table style="width:100%;border-collapse:collapse">
+    <tr><td colspan="3" style="${td}"><b>Evento / Tema:</b> ${esc(x.tema)}</td></tr><tr><td colspan="3" style="${td}"><b>Empresa:</b> <b>${esc((e.razao || nomeEmp(e)) + fant)}</b></td></tr><tr><td colspan="3" style="${td}"><b>Local:</b> ${esc(x.local)}</td></tr>
+    <tr><td colspan="3" style="${td}"><b>Instrutor/Responsável Técnico pelo treinamento:</b> ${esc(x.instrutor)}</td></tr>
+    <tr><td colspan="3" style="${td};text-align:center"><b>Data:</b> ${fmtD(dia)}${dias.length > 1 ? ` (dia ${k + 1} de ${dias.length})` : ''} &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <b>Carga Horária:</b> ${x.carga ? String(x.carga).padStart(2, '0') : '____'} horas${dias.length > 1 ? ' no total' : ''}</td></tr>
     <tr><td style="${vd};width:6%">Nº</td><td style="${vd};width:56%">Colaborador</td><td style="${vd}">Assinatura</td></tr>
-    ${Array.from({ length: n }, (_, i) => `<tr><td style="${td};height:25px;text-align:center">${String(i + 1).padStart(2, '0')}</td><td style="${td}">${esc(((ps[i] || {}).nome || '').toUpperCase())}</td><td style="${td}"></td></tr>`).join('')}</table>
-    <div class="quebra"></div>${cab}<table style="width:100%;border-collapse:collapse"><tr><td colspan="3" style="${vd}">Conteúdo Programático</td></tr><tr><td colspan="3" style="${td};line-height:1.45;font-size:9pt">${c.blocos.map(b => `<div style="text-align:center;font-weight:bold;margin-top:4px">${esc(b.t)}${b.c ? ` (${esc(b.c)})` : ''}</div><div style="text-align:justify">${esc(b.i.split('\n').join('; '))}.</div>`).join('') || '&nbsp;'}</td></tr>
+    ${Array.from({ length: n }, (_, i) => `<tr><td style="${td};height:25px;text-align:center">${String(i + 1).padStart(2, '0')}</td><td style="${td}">${esc(((ps[i] || {}).nome || '').toUpperCase())}</td><td style="${td}"></td></tr>`).join('')}</table>`).join('')}
+    <div class="quebra"></div><div style="height:4px"></div>${cab}<table style="width:100%;border-collapse:collapse"><tr><td colspan="3" style="${vd}">Conteúdo Programático</td></tr><tr><td colspan="3" style="${td};line-height:1.45;font-size:9pt">${x.conteudo || '&nbsp;'}</td></tr>
     <tr><td colspan="3" style="${vd}">Avaliação pelo instrutor(a)</td></tr>${['Foi aplicado o conteúdo programático previsto?', 'Os treinandos agiram de forma participativa no treinamento?', 'O ambiente foi adequado ao treinamento?', 'O material didático foi suficiente e adequado?'].map(q => `<tr><td style="${td};width:64%;border-right:0">${q}</td><td style="${td};border-left:0;border-right:0">${sn}SIM</td><td style="${td};border-left:0">${sn}NÃO</td></tr><tr><td colspan="3" style="${td};height:46px;vertical-align:top">Por quê?</td></tr>`).join('')}
-    <tr><td colspan="3" style="${td};height:90px;vertical-align:top">Comentários/sugestões:</td></tr><tr><td colspan="3" style="${td};height:50px">Assinatura Instrutor(a):</td></tr></table></div>`, arqTr('Lista_de_presenca', r));
+    <tr><td colspan="3" style="${td};height:90px;vertical-align:top">Comentários/sugestões:</td></tr><tr><td colspan="3" style="${td};height:50px">Assinatura Instrutor(a):</td></tr></table></div>`;
+}
+async function pdfLista(r) {
+  const d = r.dados, c = (curso(d.cursoId) || { dados: { blocos: [] } }).dados, ins = (instrutores().find(x => x.id === d.instrutor) || { dados: {} }).dados;
+  return await pdfHtml(htmlLista({ tema: 'Treinamento – ' + d.curso, emp: r.empresa, local: d.local, instrutor: [ins.nome || d.instrutorNome, ins.qualif].filter(Boolean).join(' – '), data: d.data, dataFim: d.dataFim, carga: d.carga, ps: d.participantes || [],
+    conteudo: c.blocos.map(b => `<div style="text-align:center;font-weight:bold;margin-top:4px">${esc(b.t)}${b.c ? ` (${esc(b.c)})` : ''}</div><div style="text-align:justify">${esc(b.i.split('\n').join('; '))}.</div>`).join('') }), arqTr('Lista_de_presenca', r));
 }
 /* protocolo de entrega dos certificados, com o mini relatório do curso */
 function pdfProt(r) {
