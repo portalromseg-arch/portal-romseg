@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.39';
+const VERSAO_APP = '0.20.40';
 const VERSAO_SERVIDOR = 19;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -2833,6 +2833,8 @@ const CSS_DOC = `<style>
  .cdoc .ass{display:flex;flex-wrap:wrap;gap:30px 40px;margin-top:46px}.cdoc .ass div{position:relative;flex:1 1 40%;border-top:1px solid #333;padding-top:4px;text-align:center;font-size:9pt}
  .cdoc.of{padding:4mm 14mm 0;font-size:11.5pt;line-height:1.7}.cdoc.of p{margin:0 0 14px}.cdoc.of h1{font-size:16pt;margin:26px 0 28px}.cdoc.of .ass{margin-top:80px}.cdoc.of .ass div{font-size:10.5pt}
  .cdoc .ch.so{padding-bottom:12px;margin-bottom:14px}.cdoc .ch.so img{height:44px}.cdoc .cemp{margin-bottom:22px;line-height:1.45}.cdoc .cemp b{display:block;font-size:12pt}.cdoc .cemp span{font-size:10pt;color:#4f5d57}
+ .cdoc.ae1{line-height:1.45}.cdoc.ae1 th,.cdoc.ae1 td{padding:4px 8px}.cdoc.ae1 .cemp{margin-bottom:12px}.cdoc.ae1 h1{margin-bottom:12px}
+ .cdoc.ae2{font-size:10pt;line-height:1.36}.cdoc.ae2 th,.cdoc.ae2 td{padding:2px 7px}.cdoc.ae2 p{margin-bottom:6px}.cdoc.ae2 table{margin:4px 0 8px}.cdoc.ae2 .cemp{margin-bottom:8px}.cdoc.ae2 h1{margin:4px 0 8px}
  .cdoc .pq{page-break-inside:avoid}.cdoc .quebra{page-break-before:always}
 </style>`;
 function cabDoc() { const e = empresa(S.empresaId) || {}; return `<div class="ch"><img src="img/logo-doc.png"><div><b>${esc(e.razao || nomeEmp(e))}</b><span>${e.cnpj ? 'CNPJ ' + esc(e.cnpj) : ''}</span></div></div>`; }
@@ -2930,7 +2932,7 @@ function docCipa(tipo, extra) {
     const lE = ed.locais.map(x => esc(x.local)).filter(Boolean), locE = !lE.length ? (el.local ? 'no local ' + esc(el.local) : '') : lE.length === 1 ? 'no local ' + lE[0] : 'nos locais ' + lE.slice(0, -1).join(', ') + ' e ' + lE[lE.length - 1];   // o local vem do edital
     const ef = r.efetivos.map((id, i) => [nomeCand(d, id), `${i + 1}º Efetivo`]), su = r.suplentes.map((id, i) => [nomeCand(d, id), `${i + 1}º Suplente`]);
     const naoEl = r.votos.filter(x => !r.efetivos.includes(x.id) && !r.suplentes.includes(x.id) && x.votos > 0);
-    html = `<div class="cdoc">${CSS_DOC}${cabDoc()}<h1>ATA DE ELEIÇÃO DA CIPA<br><span style="font-size:11pt;font-weight:normal">Gestão ${esc(d.gestao)}</span></h1>
+    html = `<div class="cdoc">${CSS_DOC}${cabLogo()}<h1>ATA DE ELEIÇÃO DA CIPA<br><span style="font-size:11pt;font-weight:normal">Gestão ${esc(d.gestao)}</span></h1>
      <p>Às ${horaH(el.hIni)} do dia ${dataExtenso(ed.eleicaoData || r.em.slice(0, 10))}, ${locE ? locE + ', ' : ''}na empresa ${razao}${el.presentes ? ', com a presença de ' + esc(el.presentes) : ''}, junto com a comissão eleitoral, instalou-se a mesa de apuração dos votos da eleição realizada por meio de votação eletrônica. ${el.mesaPres ? 'O(A) Presidente da mesa, ' + esc(el.mesaPres) + ', iniciou os trabalhos.' : ''} Foram apurados ${extenso(r.total)} votos (${r.total}), sendo ${extenso(r.brancos)} em branco, considerando o efetivo de ${extenso(r.empregados)} empregados (${r.empregados}), o que corresponde a uma participação de ${r.pct.toFixed(1).replace('.', ',')}%. ${el.ocorrencias ? 'Ocorrências: ' + esc(el.ocorrencias) + '.' : 'Durante a votação não se verificou nenhuma ocorrência anormal.'} Ficando os votos válidos distribuídos conforme o quadro abaixo:</p>
      <table><thead><tr><th>Nome dos candidatos</th><th style="width:22%">Nº de votos</th></tr></thead><tbody>${r.votos.map(x => `<tr><td>${esc(nomeCand(d, x.id)).toUpperCase()}</td><td>${String(x.votos).padStart(2, '0')}</td></tr>`).join('')}
       <tr><td>VOTOS EM BRANCO</td><td>${String(r.brancos).padStart(2, '0')}</td></tr><tr><th>Total de votos apurados</th><th>${String(r.total).padStart(2, '0')}</th></tr></tbody></table>
@@ -2950,7 +2952,7 @@ function docCipa(tipo, extra) {
     html = `<div class="cdoc posse">${CSS_DOC}<style>
       .posse.ap1,.posse.ap2{font-size:9.5pt;line-height:1.36}.posse.ap1 p,.posse.ap2 p{margin-bottom:6px}.posse.ap1 h1,.posse.ap2 h1{font-size:12.5pt;margin:2px 0 10px}.posse.ap1 .ch,.posse.ap2 .ch{margin-bottom:10px}.posse.ap1 table,.posse.ap2 table{margin:4px 0 8px;font-size:9pt}.posse.ap1 th,.posse.ap1 td,.posse.ap2 th,.posse.ap2 td{padding:3px 7px}
       .posse .ls td{height:30px}.posse.ap1 .ls td{height:27px}.posse.ap2 .ls td{height:26px}.posse.ap2 .reps{display:flex;gap:12px}.posse.ap2 .reps>div{flex:1}
-      .posse .ass{flex-wrap:nowrap;gap:22px}.posse .ass div{flex:1 1 0}.posse.ap1 .ass,.posse.ap2 .ass{margin-top:40px}</style>${cabDoc()}<h1>ATA DE POSSE DA COMISSÃO INTERNA DE PREVENÇÃO DE ACIDENTES E DE ASSÉDIO – CIPA<br><span style="font-size:11pt;font-weight:normal">Gestão ${esc(d.gestao)}</span></h1>
+      .posse .ass{flex-wrap:nowrap;gap:22px}.posse .ass div{flex:1 1 0}.posse.ap1 .ass,.posse.ap2 .ass{margin-top:40px}</style>${cabLogo()}<h1>ATA DE POSSE DA COMISSÃO INTERNA DE PREVENÇÃO DE ACIDENTES E DE ASSÉDIO – CIPA<br><span style="font-size:11pt;font-weight:normal">Gestão ${esc(d.gestao)}</span></h1>
      <p>Às ${horaH(po.hora)} do dia ${dataExtenso(po.data)}, ${po.local ? 'na ' + esc(po.local) + ' ' : ''}da empresa ${razao}${po.presentes ? ', com a presença de ' + esc(po.presentes) : ''}, para empossar a nova comissão da CIPA desta empresa, conforme o estabelecido pela Norma Regulamentadora NR-5, ${po.repLegal ? 'o(a) Sr.(a) ' + esc(po.repLegal) + ', representante legal da empresa e presidente da sessão,' : 'o representante legal da empresa e presidente da sessão'} declarou abertos os trabalhos, lembrando a todos dos objetivos, quais sejam: posse dos componentes da CIPA. Continuando, declarou instalada a comissão e empossados os</p>
      <div class="reps"><div><p><b>Representantes dos empregados:</b></p><table class="pq ls"><thead><tr><th>Nome</th><th style="width:18%"></th><th style="width:34%">Assinatura</th></tr></thead><tbody>${linhas(r.efetivos.map(id => nomeCand(d, id)), 'Efetivo')}${linhas(r.suplentes.map(id => nomeCand(d, id)), 'Suplente')}</tbody></table>
 </div><div><p>Da mesma forma, declarou empossados os <b>Representantes do empregador:</b></p><table class="pq ls"><thead><tr><th>Nome</th><th style="width:18%"></th><th style="width:34%">Assinatura</th></tr></thead><tbody>${linhas(emp.filter(x => x.tipo === 'Efetivo').map(x => x.nome), 'Efetivo')}${linhas(emp.filter(x => x.tipo === 'Suplente').map(x => x.nome), 'Suplente')}</tbody></table></div></div>
@@ -2961,13 +2963,14 @@ function docCipa(tipo, extra) {
   } else if (tipo === 'ataReuniao') {
     const x = extra; nome = nomeArq('Ata_reuniao_CIPA_' + (x.data || ''), d);
     const ms = membrosCipa(d), PR = { P: 'Presente', F: 'Falta', J: 'Falta justificada' };
-    html = `<div class="cdoc">${CSS_DOC}${cabDoc()}<h1>ATA DE REUNIÃO ${x.reuTipo === 'Extraordinária' ? 'EXTRAORDINÁRIA' : 'ORDINÁRIA'} DA CIPA<br><span style="font-size:11pt;font-weight:normal">Gestão ${esc(d.gestao)}</span></h1>
+    const lin = (t, ini = '') => (String(t || '').trim() || '—').split('\n').map((l, i) => `<div class="pq">${i ? '' : ini}${esc(l) || '&nbsp;'}</div>`).join('');   // cada parágrafo inteiro na mesma página
+    html = `<div class="cdoc">${CSS_DOC}${cabLogo()}<h1>ATA DE REUNIÃO ${x.reuTipo === 'Extraordinária' ? 'EXTRAORDINÁRIA' : 'ORDINÁRIA'} DA CIPA<br><span style="font-size:11pt;font-weight:normal">Gestão ${esc(d.gestao)}</span></h1>
      <p>No dia ${dataExtenso(x.data)}, às ${horaH(x.hIni)}, ${x.local ? 'na ' + esc(x.local) + ', ' : ''}reuniram-se os membros da CIPA da empresa ${razao}, sob a presidência de ${esc(po.presidente) || '________'}${x.convidados ? ', com a participação de ' + esc(x.convidados) : ''}, para tratar da seguinte pauta:</p>
-     <p style="margin-left:20px">${esc(x.pauta).replace(/\n/g, '<br>') || '—'}</p>
-     <p><b>Assuntos tratados:</b> ${esc(x.discussao).replace(/\n/g, '<br>') || '—'}</p>
+     <div style="margin:0 0 10px 20px">${lin(x.pauta)}</div>
+     <div style="margin:0 0 10px;text-align:justify">${lin(x.discussao, '<b>Assuntos tratados:</b> ')}</div>
      ${(x.deliberacoes || []).filter(a => a.acao).length ? `<p><b>Deliberações:</b></p><table><thead><tr><th>Ação</th><th>Responsável</th><th>Prazo</th></tr></thead><tbody>${x.deliberacoes.filter(a => a.acao).map(a => `<tr><td>${esc(a.acao)}</td><td>${esc(a.resp)}</td><td>${fmtD(a.prazo)}</td></tr>`).join('')}</tbody></table>` : ''}
      <p>Nada mais havendo a tratar, a reunião foi encerrada às ${horaH(x.hFim)}, e eu, ${esc(po.secretario) || 'Secretário(a)'}, lavrei a presente ata, que vai assinada pelos presentes.</p>
-     <div class="quebra"></div>${cabDoc()}<h1>LISTA DE PRESENÇA<br><span style="font-size:11pt;font-weight:normal">Reunião ${esc((x.reuTipo || 'Ordinária').toLowerCase())} da CIPA · ${fmtD(x.data)}</span></h1>
+     <div class="pq" style="padding-bottom:75px;margin-bottom:-75px"><p style="margin:14px 0 6px"><b>Lista de presença</b></p></div>
      <table><thead><tr><th>Nome</th><th>Representação</th><th>Situação</th><th style="width:32%">Assinatura</th></tr></thead><tbody>${ms.map(m => `<tr><td>${esc(m.nome)}</td><td>${repMembro(m)}</td><td>${PR[(x.presenca || {})[m.nome]] || ''}</td><td style="height:30px"></td></tr>`).join('')}</tbody></table></div>`;
   } else if (tipo === 'presTreino') {
     const tr = d.treino; nome = nomeArq('Presenca_treinamento_CIPA', d);
@@ -2986,7 +2989,7 @@ function docCipa(tipo, extra) {
       <p style="font-size:11pt;color:#5d6b66">${esc(m.rep)} · ${esc(m.tipo)} · Gestão ${esc(d.gestao)}</p>
       <div class="as"><div>${assImg(tr.instrutor)}${esc(tr.instrutor) || '&nbsp;'}<br>Instrutor(a)</div><div>${esc(po.repLegal) || '&nbsp;'}<br>Responsável pela empresa</div></div></div>`).join('')}</div>`;
   }
-  if (html) pdfHtml(html, nome, pais, tipo === 'ataPosse' ? ['ap1', 'ap2'] : null);
+  if (html) pdfHtml(html, nome, pais, tipo === 'ataPosse' ? ['ap1', 'ap2'] : tipo === 'ataEleicao' ? ['ae1', 'ae2'] : null);
 }
 /* Comunicado à empresa cliente: quem tem estabilidade, até quando e a base legal */
 function comunicadoEstab(d) {
