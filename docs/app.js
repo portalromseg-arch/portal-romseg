@@ -3,8 +3,8 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.20';
-const VERSAO_SERVIDOR = 18;   // versão do Codigo.gs que este app espera
+const VERSAO_APP = '0.20.21';
+const VERSAO_SERVIDOR = 19;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -267,6 +267,7 @@ async function sincronizar(manual) {
     await carregarMemoria();
     status();
     if (mudou && !SUJO && VIEW) VIEW();
+    if (!S.sync.erro && !rioNaoSalvo()) enviaRasc().catch(() => { });
     if (S.sync.denovo) { S.sync.denovo = false; setTimeout(sincronizar, 300); }
   }
 }
@@ -608,7 +609,7 @@ function home() {
   VIEW = home; SUJO = false; menu('empresa');
   const e = empresa(S.empresaId);
   $('#empTopo').textContent = nomeEmp(e);
-  const rios = regsEmp('rio'), rasc = rascRio(e.id), riosAb = rasc.length, riosAc = rios.filter(r => rioSt(r.dados) === 'ac');
+  const rios = regsEmp('rio'), rasc = rascTodos(e.id), riosAb = rasc.length, riosAc = rios.filter(r => rioSt(r.dados) === 'ac');
   const acoes = acoesIntegradas().map(x => x.a), abertas = acoes.filter(a => a.status !== 'Concluída'), atr = abertas.filter(atrasada).length;
   const conflitos = S.fila.filter(f => f.erro).length;
   // pedidos desta empresa: os que aguardam e os respondidos nos últimos 30 dias
@@ -627,7 +628,7 @@ function home() {
   const quadros = [
     ...(podePend() ? [{ k: 'pend', t: 'Pendências da equipe', tit: 'Pendências da equipe Romseg', n: pendencias(e.id).length, d: 'O que a equipe da Romseg ainda precisa resolver neste cliente: pendências registradas, inspeções e auditorias não finalizadas, RIOs com ação em aberto, CIPA atrasada, etapas do PGR e visitas sem confirmação.', html: listaPend(e.id) }] : []),
     { k: 'ab', t: 'Ações abertas', d: 'Medidas do plano de ação da empresa ainda não concluídas; as atrasadas aparecem primeiro. Vêm dos RIOs, das auditorias, das reuniões da CIPA e do que foi lançado direto no Plano de ação.', n: abertas.length, sub: atr ? `${atr} ${atr === 1 ? 'atrasada' : 'atrasadas'}` : '', lin: [], html: tabAc(abX), vazio: 'Nenhuma ação aberta.' },
-    { k: 'rio', t: 'RIOs em aberto', d: 'RIO em aberto é o que foi começado neste aparelho e ainda não foi salvo. Os já salvos aparecem aqui enquanto tiverem ação em aberto.', n: riosAb, sub: riosAc.length ? `${riosAc.length} com ação em aberto` : '', lin: rasc.map(x => `<tr class="cl" data-rasc="${esc(x.id)}"><td><b>RIO não salvo</b>${x.d.tipoOcorr ? ' · ' + esc(x.d.tipoOcorr) : ''}<br><span class="hint">${esc([fmtD(x.d.data), x.d.nome, x.d.local].filter(Boolean).join(' · '))}</span></td><td>${TAG_RASC}</td></tr>`).concat(riosAc.map(r => `<tr class="cl" data-rio="${esc(r.id)}"><td><b>RIO ${numStr(r.dados)}</b> · ${esc(r.dados.tipoOcorr)}<br><span class="hint">${esc([fmtD(r.dados.data), r.dados.nome, r.dados.local].filter(Boolean).join(' · '))}</span></td><td>${tagRio(r.dados)}</td></tr>`)), vazio: 'Nenhum RIO em aberto nem com ação em aberto.' },
+    { k: 'rio', t: 'RIOs em aberto', d: 'RIO em aberto é o que foi começado e ainda não foi salvo. Os já salvos aparecem aqui enquanto tiverem ação em aberto.', n: riosAb, sub: riosAc.length ? `${riosAc.length} com ação em aberto` : '', lin: rasc.map(linRasc).concat(riosAc.map(r => `<tr class="cl" data-rio="${esc(r.id)}"><td><b>RIO ${numStr(r.dados)}</b> · ${esc(r.dados.tipoOcorr)}<br><span class="hint">${esc([fmtD(r.dados.data), r.dados.nome, r.dados.local].filter(Boolean).join(' · '))}</span></td><td>${tagRio(r.dados)}</td></tr>`)), vazio: 'Nenhum RIO em aberto nem com ação em aberto.' },
     { k: 'val', t: 'Validades em alerta', d: `Documentos da empresa vencidos ou que vencem em até ${DIAS_AVISO} dias.`, n: vv.length + va.length, lin: vv.concat(va).sort((a, b) => a.d.vencimento.localeCompare(b.d.vencimento)).map(x => `<tr class="cl" data-vd="${esc(x.doc.nome)}"><td><b>${esc(x.doc.nome)}</b><br><span class="hint">Vencimento: ${fmtD(x.d.vencimento)}</span></td><td>${tagVal(x)}</td></tr>`), vazio: `Nenhum documento vencido ou a vencer em ${DIAS_AVISO} dias.` },
     ...(perm().sol ? [{ k: 'sol', t: 'Solicitações', d: 'Pedidos de visitas ou serviços.', tit: 'Solicitações desta empresa', n: solP.length, lin: [], html: tabSol(solP.concat(solEmp.filter(r => !solP.includes(r)))), vazio: 'Nenhuma solicitação aguardando nem respondida nos últimos 30 dias.' }] : [])], qAb = quadros.find(q => q.k === HQ);
   $('#view').innerHTML = `
@@ -658,10 +659,10 @@ function home() {
 }
 function topo(t) { return `<div class="ttl"><button id="bVolta"><em class="i i-volta"></em> Voltar</button><h2>${esc(t)}</h2></div>`; }
 async function sairTela(fn) {
-  if (SUJO && rioNaoSalvo()) { let ok = false; try { ok = await guardaRasc(); } catch (e) { } if (ok) { SUJO = false; toast('RIO não salvo: ficou em aberto neste aparelho para você continuar.', 5000); return fn(); } }
+  if (SUJO && rioNaoSalvo()) { let ok = false; try { ok = await guardaRasc(); } catch (e) { } if (ok) { SUJO = false; enviaRasc().catch(() => { }); toast('RIO não salvo: ficou em aberto para você continuar neste aparelho.', 5000); return fn(); } }
   if (SUJO && !(await confirma('Há alterações não salvas. Sair mesmo assim?', 'Sair'))) return; SUJO = false; fn(); }
 function ligaVolta(fn) { const b = $('#bVolta'); if (b) b.onclick = () => sairTela(fn || home); }
-function tituloReg(r) { if (!r) return ''; const d = r.dados || {}; return r.modulo === 'servico' ? 'Serviço – ' + fmtD(d.data) + ' – ' + nomeEmp(empresa(d.empresa)) : r.modulo === 'agenda' ? 'Cronograma – ' + fmtD(d.data) + ' – ' + ondeVisita(d) : r.modulo === 'treinamento' ? 'Treinamento – ' + (d.curso || d.nome || 'acompanhamento') : r.modulo === 'tarefa' ? 'Tarefa – ' + ((MODELOS_TAR[d.tipo] || {}).nome || '') : r.modulo === 'pgrcampo' ? 'PGR – campo: ' + (d.setor || '') + ' / ' + (d.funcao || '') : r.modulo === 'pgrcliente' ? 'PGR – formulário do cliente' : r.modulo === 'solicitacao' ? 'Solicitação – ' + d.tipo + ' em ' + fmtD(d.data) : r.modulo === 'pendencia' ? 'Pendência – ' + String(d.texto || '').slice(0, 60) : r.modulo === 'interno' ? 'Controle interno – ' + (d.nome || '') : r.modulo === 'indicador' ? 'Dados mensais – ' + mesExt(d.mes) : r.modulo === 'auditoria' ? 'Auditoria – ' + fmtD(d.data) : r.modulo === 'validade' ? 'Validade – ' + (d.doc || '') : r.modulo === 'cipa' ? (d.tipo === 'reuniao' ? 'CIPA – reunião ' + fmtD(d.data) : d.tipo === 'urna' ? 'CIPA – ' + (d.nome || 'urna') : 'CIPA – Gestão ' + (d.gestao || '')) : r.modulo === 'inspecao' ? 'Inspeção – ' + fmtD(d.data) + ' – ' + ((CHECKLISTS[d.modelo] || {}).nome || '') : r.modulo === 'rio' ? 'RIO ' + numStr(d) + ' – ' + (d.tipoOcorr || '') + (d.local ? ' – ' + d.local : '') : d.acao || d.titulo || d.descricao || r.modulo; }
+function tituloReg(r) { if (!r) return ''; const d = r.dados || {}; return r.modulo === 'riorasc' ? 'RIO em aberto (não salvo)' : r.modulo === 'servico' ? 'Serviço – ' + fmtD(d.data) + ' – ' + nomeEmp(empresa(d.empresa)) : r.modulo === 'agenda' ? 'Cronograma – ' + fmtD(d.data) + ' – ' + ondeVisita(d) : r.modulo === 'treinamento' ? 'Treinamento – ' + (d.curso || d.nome || 'acompanhamento') : r.modulo === 'tarefa' ? 'Tarefa – ' + ((MODELOS_TAR[d.tipo] || {}).nome || '') : r.modulo === 'pgrcampo' ? 'PGR – campo: ' + (d.setor || '') + ' / ' + (d.funcao || '') : r.modulo === 'pgrcliente' ? 'PGR – formulário do cliente' : r.modulo === 'solicitacao' ? 'Solicitação – ' + d.tipo + ' em ' + fmtD(d.data) : r.modulo === 'pendencia' ? 'Pendência – ' + String(d.texto || '').slice(0, 60) : r.modulo === 'interno' ? 'Controle interno – ' + (d.nome || '') : r.modulo === 'indicador' ? 'Dados mensais – ' + mesExt(d.mes) : r.modulo === 'auditoria' ? 'Auditoria – ' + fmtD(d.data) : r.modulo === 'validade' ? 'Validade – ' + (d.doc || '') : r.modulo === 'cipa' ? (d.tipo === 'reuniao' ? 'CIPA – reunião ' + fmtD(d.data) : d.tipo === 'urna' ? 'CIPA – ' + (d.nome || 'urna') : 'CIPA – Gestão ' + (d.gestao || '')) : r.modulo === 'inspecao' ? 'Inspeção – ' + fmtD(d.data) + ' – ' + ((CHECKLISTS[d.modelo] || {}).nome || '') : r.modulo === 'rio' ? 'RIO ' + numStr(d) + ' – ' + (d.tipoOcorr || '') + (d.local ? ' – ' + d.local : '') : d.acao || d.titulo || d.descricao || r.modulo; }
 
 /* ===================== PLANO DE AÇÃO INTEGRADO ===================== */
 const ST_PLANO = ['Aberta', 'Em andamento', 'Concluída'];
@@ -880,16 +881,34 @@ const rioNaoSalvo = () => !!(NOVO_RIO && CUR === NOVO_RIO && !CUR.id && $('#rPla
 async function guardaRasc() {
   clearTimeout(RASC_T); if (!rioNaoSalvo() || !SUJO) return false;
   CUR._rasc = CUR._rasc || uid();
-  const x = { id: CUR._rasc, emp: S.empresaId, user: S.user.id, em: new Date().toISOString(), d: JSON.parse(JSON.stringify(CUR)) };
+  const x = { id: CUR._rasc, emp: S.empresaId, user: S.user.id, em: new Date().toISOString(), env: ((S.rasc || []).find(y => y.id === CUR._rasc) || {}).env || '', d: JSON.parse(JSON.stringify(CUR)) };
   S.rasc = (S.rasc || []).filter(y => y.id !== x.id).concat(x); await kv.set('rasc:' + x.id, x); return true;
 }
-async function tiraRasc(id) { clearTimeout(RASC_T); if (!id) return; S.rasc = (S.rasc || []).filter(y => y.id !== id); await DB.del('kv', 'rasc:' + id); }
+async function tiraRasc(id) { clearTimeout(RASC_T); if (!id) return; S.rasc = (S.rasc || []).filter(y => y.id !== id); await DB.del('kv', 'rasc:' + id); const g = S.registros.find(y => y.id === id && y.modulo === 'riorasc' && !y.excluido); if (g) await excluirRegistro(g); }
+/* Cópia do RIO em aberto para o administrador acompanhar: vai para o servidor sem fotos nem assinaturas, que ficam no aparelho até salvar */
+async function enviaRasc() {
+  if (!S.token || !(S.versaoServ >= 19)) return;
+  let n = 0;
+  for (const x of rascRio()) {
+    if (x.em === x.env) continue;
+    const d = JSON.parse(JSON.stringify(Object.assign({}, x.d, { fotos: [], nFotos: (x.d.fotos || []).length }))), em = x.em; delete d._rasc;
+    Object.keys(d.com || {}).forEach(k => { d.com[k].ass = null; });
+    if (JSON.stringify(d).length > 44000) continue;
+    await salvarRegistro('riorasc', x.id, x.d.data, d, x.emp, true); n++;
+    const at = (S.rasc || []).find(y => y.id === x.id); if (at) { at.env = em; await kv.set('rasc:' + x.id, at); }
+  }
+  if (n) sincronizar();
+}
+/* RIOs em aberto que estão em outros aparelhos: o administrador vê todos; os demais, só os próprios */
+const rascFora = emp => { const meus = new Set(rascRio().map(x => x.id)); return S.registros.filter(g => g.modulo === 'riorasc' && !g.excluido && !meus.has(g.id) && (!emp || g.empresa === emp) && empresa(g.empresa) && (isAdm() || g.criadoPorId === S.user.id)).map(g => ({ id: g.id, emp: g.empresa, em: g.atualizado || g.criado, d: g.dados, quem: nomeUsr(g.criadoPorId), reg: g })); };
+const rascTodos = emp => rascRio(emp).concat(rascFora(emp)).sort((a, b) => b.em.localeCompare(a.em));
+const linRasc = x => `<tr class="cl" data-rasc="${esc(x.id)}"><td><b>RIO não salvo</b>${x.d.tipoOcorr ? ' · ' + esc(x.d.tipoOcorr) : ''}<br><span class="hint">${esc([fmtD(x.d.data), x.d.nome, x.d.local, x.quem && 'começado por ' + x.quem].filter(Boolean).join(' · '))}</span></td><td>${TAG_RASC}</td></tr>`;
 ['input', 'change', 'click', 'pointerup'].forEach(ev => document.addEventListener(ev, () => { if (rioNaoSalvo()) { clearTimeout(RASC_T); RASC_T = setTimeout(() => guardaRasc().catch(() => { }), 700); } }));
 let RF = { q: '', tipo: '', st: '' }, CUR = null, RQ = '';   // RQ: quadro de ações aberto na página do RIO
 
 function rioLista() {
   VIEW = rioLista; SUJO = false; CUR = null;
-  const rios = regsEmp('rio'), rasc = rascRio(S.empresaId);
+  const rios = regsEmp('rio'), rasc = rascTodos(S.empresaId);
   const cnt = t => rios.filter(r => r.dados.tipoOcorr === t).length;
   const acts = rios.flatMap(r => rioPlano(r.dados).filter(a => a.status !== 'Concluída')), late = acts.filter(a => a.termino && a.termino < hoje()).length;
   const q = norm(RF.q);
@@ -911,7 +930,7 @@ function rioLista() {
     ${perm().lancar ? '<button class="pri" id="bNew">+ Novo RIO</button>' : ''}
    </div>
    ${list.length || lRasc.length ? `<div style="overflow:auto"><table class="list"><thead><tr><th>Nº</th><th>Data</th><th>Tipo</th><th class="hide-m">Envolvido</th><th class="hide-m">Local</th><th>Status</th><th>PDF</th></tr></thead><tbody>
-    ${lRasc.map(({ id, d }) => `<tr class="cl" data-rasc="${esc(id)}"><td><b>Não salvo</b></td><td style="white-space:nowrap">${fmtD(d.data)}</td><td>${d.tipoOcorr ? `<span class="tag t-${esc(d.tipoOcorr.split(' ')[0])}">${esc(d.tipoOcorr)}</span>` : '—'}</td><td class="hide-m">${esc(d.nome) || '—'}</td><td class="hide-m">${esc(d.local) || '—'}</td><td>${TAG_RASC}</td><td></td></tr>`).join('')}
+    ${lRasc.map(({ id, d, quem }) => `<tr class="cl" data-rasc="${esc(id)}"><td><b>Não salvo</b>${quem ? `<br><span class="hint">${esc(quem)}</span>` : ''}</td><td style="white-space:nowrap">${fmtD(d.data)}</td><td>${d.tipoOcorr ? `<span class="tag t-${esc(d.tipoOcorr.split(' ')[0])}">${esc(d.tipoOcorr)}</span>` : '—'}</td><td class="hide-m">${esc(d.nome) || '—'}</td><td class="hide-m">${esc(d.local) || '—'}</td><td>${TAG_RASC}</td><td></td></tr>`).join('')}
     ${list.map(r => { const d = r.dados, p = rioAb(d), l = p.filter(a => a.termino && a.termino < hoje()).length;
       return `<tr class="cl" data-id="${esc(r.id)}"><td><b>${numStr(d)}</b>${r._pendente ? ' <span class="tag s-na" title="Ainda não enviado ao servidor"><em class="i i-relogio"></em></span>' : ''}</td><td style="white-space:nowrap">${fmtD(d.data)}</td>
       <td><span class="tag t-${esc((d.tipoOcorr || '').split(' ')[0])}">${esc(d.tipoOcorr)}</span></td><td class="hide-m">${esc(d.nome) || '—'}</td><td class="hide-m">${esc(d.local) || '—'}</td>
@@ -954,9 +973,10 @@ async function carregaRio(id) {
 }
 async function rioForm(id, rasc) {
   VIEW = null;
-  const x = rasc && rascRio().find(y => y.id === rasc);
+  const x = rasc && rascTodos().find(y => y.id === rasc);
   CUR = id ? await carregaRio(id) : x ? Object.assign(rioBlank(), JSON.parse(JSON.stringify(x.d))) : rioBlank();
-  NOVO_RIO = id ? null : CUR;
+  if (x && x.reg) CUR._fora = x;   // começado em outro aparelho: só consulta
+  NOVO_RIO = id || CUR._fora ? null : CUR;
   SUJO = false; renderRio();
 }
 const radio = (name, opts, val) => `<div class="opts">${opts.map(o => `<label><input type="radio" name="${name}" value="${esc(o)}" ${val === o ? 'checked' : ''}>${esc(o)}</label>`).join('')}</div>`;
@@ -965,10 +985,11 @@ const fld = (k, label, cls = 'c4', type = 'text') => `<div class="f ${cls}"><lab
 
 function renderRio() {
   const r = CUR, reg = r._reg || {};
-  const pode = !r.id || podeEditar({ criadoPor: reg.criadoPor, criadoPorId: reg.criadoPorId });
+  const fora = r._fora, pode = !fora && (!r.id || podeEditar({ criadoPor: reg.criadoPor, criadoPorId: reg.criadoPorId }));
   $('#view').innerHTML = `
   <div class="ttl"><button id="fBack0"><em class="i i-volta"></em> Voltar</button><h2>RIO nº ${numStr(r)}${r.num ? '' : ' <span class="hint">(o número é gerado ao sincronizar)</span>'}${r.id ? '' : ' ' + TAG_RASC}</h2>
    ${reg.criadoPor ? `<div class="hint">Criado por ${esc(reg.criadoPor)}${reg.atualizadoPor ? ` · última alteração: ${esc(reg.atualizadoPor)}` : ''}${reg.pendente ? ' · <b>aguardando envio</b>' : ''}</div>` : ''}</div>
+  ${fora ? `<div class="aviso"><b>RIO em aberto, começado por ${esc(fora.quem)}.</b> Última alteração em ${fmtD(diaLocal(fora.em))}. Aqui é só para consulta: quem começou continua no aparelho dele.${r.nFotos ? ` ${r.nFotos} foto(s) aparecem quando o RIO for salvo.` : ''}</div>` : ''}
   <div class="sec"><h2>Identificação</h2><div class="in">
    ${fld('abertura', 'Data de abertura', 'c4', 'date')}${fld('empresa', 'Empresa', 'c8')}
    ${fld('subcontratada', 'Parceiro – Nome', 'c12')}
@@ -1015,7 +1036,7 @@ function renderRio() {
   </div></div>
   <div class="sec"><h2>Plano de ação</h2><div class="in"><div class="c12 hint">Ações corretivas / preventivas para eliminar as causas básicas. Elas aparecem também no Plano de ação integrado da empresa.</div><div class="c12 rows" id="rPlano"></div></div></div>
   <div class="sec"><h2>Comissão da investigação</h2><div class="in" id="com"></div></div>
-  <div class="formbar">${r.id && perm().excluir ? '<button class="dan" id="fDel">Excluir</button>' : r._rasc ? '<button class="dan" id="fDesc">Descartar</button>' : ''}<div style="flex:1"></div><button id="fBack">Voltar</button>${r.id ? '<button id="fPrint"><em class="i i-print"></em> Imprimir</button><button id="fPdf"><em class="i i-doc"></em> PDF</button>' : ''}${pode ? '<button class="pri" id="fSave">Salvar</button>' : ''}</div>`;
+  <div class="formbar">${r.id && perm().excluir ? '<button class="dan" id="fDel">Excluir</button>' : r._rasc || (fora && perm().excluir) ? '<button class="dan" id="fDesc">Descartar</button>' : ''}<div style="flex:1"></div><button id="fBack">Voltar</button>${r.id ? '<button id="fPrint"><em class="i i-print"></em> Imprimir</button><button id="fPdf"><em class="i i-doc"></em> PDF</button>' : ''}${pode ? '<button class="pri" id="fSave">Salvar</button>' : ''}</div>`;
 
   $$('[data-k]').forEach(el => el.oninput = () => { CUR[el.dataset.k] = el.value; SUJO = true; if (el.dataset.k === 'data') { CUR.diaSemana = diaSem(el.value); $('#dia').value = CUR.diaSemana; } });
   $$('#view input[type=radio]').forEach(el => el.onchange = () => { CUR[el.name] = el.value; SUJO = true; });
@@ -1025,13 +1046,13 @@ function renderRio() {
   listRows('rCI', 'causasI'); listRows('rCB', 'causasB');
   rowsTable('rPlano', 'plano', [['acao', 'Ação', 'text'], ['inicio', 'Início', 'date'], ['termino', 'Término', 'date'], ['resp', 'Responsável', 'text'], ['status', 'Status', 'sel']], { acao: '', inicio: '', termino: '', resp: '', status: 'Pendente' });
   renderPhotos(); bodyMarks(); renderCom();
-  if (!pode) $$('#view input,#view textarea,#view select').forEach(x => x.disabled = true);
+  if (!pode) { $$('#view input,#view textarea,#view select,#view .in button').forEach(x => x.disabled = true); $('#bodyW').style.pointerEvents = 'none'; }
   const volta = () => sairTela(rioLista);
   $('#fBack').onclick = volta; $('#fBack0').onclick = volta;
   if ($('#fSave')) $('#fSave').onclick = () => salvaRio();
   if ($('#fPrint')) $('#fPrint').onclick = async () => { if (SUJO && pode && !(await salvaRio(true))) return; imprimir(montaRelatorio(CUR)); };
   if ($('#fPdf')) $('#fPdf').onclick = async () => { if (SUJO && pode && !(await salvaRio(true))) return; baixarPdf(CUR); };
-  if ($('#fDesc')) $('#fDesc').onclick = async () => { if (!(await confirma('Descartar este RIO em aberto? O que foi preenchido será perdido.', 'Descartar'))) return; SUJO = false; await tiraRasc(CUR._rasc); toast('RIO descartado'); rioLista(); };
+  if ($('#fDesc')) $('#fDesc').onclick = async () => { if (!(await confirma(fora ? 'Tirar este RIO em aberto da lista? O que está no aparelho de quem começou não é apagado.' : 'Descartar este RIO em aberto? O que foi preenchido será perdido.', 'Descartar'))) return; SUJO = false; if (fora) await excluirRegistro(fora.reg); else await tiraRasc(CUR._rasc); toast('RIO descartado'); rioLista(); };
   if ($('#fDel')) $('#fDel').onclick = async () => {
     if (!(await confirma('Excluir o RIO ' + numStr(CUR) + '? As ações dele saem do plano integrado.', 'Excluir'))) return;
     await excluirRegistro(S.registros.find(x => x.id === CUR.id)); SUJO = false; toast('RIO excluído'); rioLista();
@@ -1116,7 +1137,7 @@ async function salvaRio(silent) {
     for (const f of r.fotos) if (!f.chave && f.src) f.chave = await guardarMidia(f.src.split(',')[1], 'image/jpeg', r.id);
     for (const k of COMK) { const a = r.com[k].ass; if (a && !a.chave && a.src) a.chave = await guardarMidia(a.src.split(',')[1], 'image/png', r.id); }
     const dados = {};
-    Object.keys(r).forEach(k => { if (!['id', 'fotos', 'com', '_reg', '_rasc'].includes(k)) dados[k] = r[k]; });
+    Object.keys(r).forEach(k => { if (!['id', 'fotos', 'com', '_reg', '_rasc', '_fora', 'nFotos'].includes(k)) dados[k] = r[k]; });
     dados.fotos = r.fotos.map(f => f.chave).filter(Boolean);
     dados.com = {}; COMK.forEach(k => { const c = r.com[k]; dados.com[k] = { nome: c.nome, data: c.data, ass: c.ass ? c.ass.chave : '' }; });
     await salvarRegistro('rio', novo ? r.id : r.id, r.data, dados);
@@ -4852,12 +4873,14 @@ function mural() {
   const pds = podePend() ? [...new Set(S.registros.filter(r => ['inspecao', 'auditoria', 'pendencia'].includes(r.modulo) && !r.excluido && empresa(r.empresa)).map(r => r.empresa))]
     .flatMap(id => pendencias(id).filter(x => ['inspecao', 'auditoria', 'pendencia'].includes(x.tipo) && (isAdm() || x.quemId === S.user.id)).map(x => Object.assign(x, { emp: id }))).sort(ordPend) : [];
   const linhaCipa = x => `<tr class="cl" data-emp="${esc(x.emp)}" data-go="cipa"><td><b>${esc(nomeEmp(empresa(x.emp)))}</b><br><span class="hint">${esc(x.txt)}</span></td><td><span class="tag ${x.atr ? 's-nc' : 's-ab'}">${x.atr ? 'Atrasado' : 'Próximo'}</span></td></tr>`;
+  const rascM = isAdm() ? rascTodos() : [];
   const atencao = [
     venc.length ? at('s-nc', pl(venc.length, 'vencido', 'vencidos'), 'Documentos vencidos', nomes(venc.map(x => x.empresa)), tab(venc.map(linhaVal).join(''))) : '',
     urg.length ? at('s-ab', pl(urg.length, 'documento', 'documentos'), urg.every(x => !x.dias) ? 'Vence hoje' : `Vencem em até ${URG} dias`, nomes(urg.map(x => x.empresa)), tab(urg.map(linhaVal).join(''))) : '',
     intU.length ? at(intU.some(x => x.dias < 0) ? 's-nc' : 's-ab', pl(intU.length, 'item', 'itens'), 'Controle interno Romseg', intU.filter(x => x.dias < 0).length ? pl(intU.filter(x => x.dias < 0).length, 'vencido', 'vencidos') : `vence em até ${URG} dias`, tab(intU.map(x => linhaInt(x)).join(''))) : '',
     blocoTec || blocoGestao ? at('s-na', pl((veGestao() ? semConf : minhasConf).length, 'visita', 'visitas'), 'Visitas sem confirmação', `a mais antiga é de ${fmtD((veGestao() ? semConf : minhasConf)[0].dados.data)}`, blocoTec || blocoGestao) : '',
     solP.length ? at(solP.some(r => r.dados.data < h) ? 's-nc' : 's-ab', pl(solP.length, 'pedido', 'pedidos'), 'Solicitações para alocar', nomes(solP.map(r => r.empresa)), tab(solP.map(linhaSol).join(''))) : '',
+    rascM.length ? at('s-ab', pl(rascM.length, 'RIO', 'RIOs'), 'RIOs em aberto, ainda não salvos', nomes(rascM.map(x => x.emp)), tab(rascM.map(x => `<tr class="cl" data-rm="${esc(x.id)}" data-re="${esc(x.emp)}"><td><b>${esc(nomeEmp(empresa(x.emp)))}</b><br><span class="hint">${esc(['Começado por ' + (x.quem || S.user.nome), x.d.tipoOcorr, x.d.nome].filter(Boolean).join(' · '))}</span></td><td style="white-space:nowrap">${fmtD(diaLocal(x.em))}</td><td>${TAG_RASC}</td></tr>`).join(''))) : '',
     trM.length ? at(trM.some(x => x.a.cor === 's-nc') ? 's-nc' : 's-ab', pl(trM.length, 'turma', 'turmas'), 'Treinamentos para providenciar', nomes(trM.map(x => x.r.empresa)), tab(trM.map(x => `<tr class="cl" data-trm="${esc(x.r.id)}" data-tk="${x.a.k}"><td><b>${esc(nomeEmp(empresa(x.r.empresa)))}</b><br><span class="hint">${esc(x.r.dados.curso)} · ${esc(x.a.nome)}</span></td><td><span class="tag ${x.a.cor}">${esc(x.a.txt)}</span></td></tr>`).join(''))) : '',
     trR.length ? at(trR.some(x => x.venc) ? 's-nc' : 's-ab', pl(trR.reduce((n, x) => n + x.venc + x.prox, 0), 'treinamento', 'treinamentos'), trR.every(x => !x.prox) ? 'Treinamentos vencidos' : trR.every(x => !x.venc) ? `Treinamentos que vencem em até ${URG} dias` : `Treinamentos vencidos ou que vencem em até ${URG} dias`, nomes(trR.map(x => x.id)), tab(trR.map(x => `<tr class="cl" data-tre="${esc(x.id)}"><td><b>${esc(nomeEmp(empresa(x.id)))}</b></td><td>${x.venc ? `<span class="tag s-nc">${pl(x.venc, 'vencido', 'vencidos')}</span> ` : ''}${x.prox ? `<span class="tag s-ab">${x.prox} a vencer</span>` : ''}</td></tr>`).join(''))) : '',
     tarM.length ? at(tarM.some(x => x.cor === 's-nc') ? 's-nc' : 's-ab', pl(tarM.length, 'aviso', 'avisos'), 'Tarefas: prazos e avisos', nomes(tarM.map(x => x.r.empresa)), tab(tarM.map(x => `<tr class="cl" data-tar="${esc(x.r.id)}" data-tk="${esc(x.k)}"><td><b>${esc(nomeEmp(empresa(x.r.empresa)))}</b><br><span class="hint">${esc(MODELOS_TAR[x.r.dados.tipo].nome)} · ${esc(x.nome)}${isAdm() ? ' · ' + esc(nomeUsr(x.r.dados.tecnico)) : ''}</span></td><td><span class="tag ${x.cor}">${esc(x.txt)}</span></td></tr>`).join(''))) : '',
@@ -4882,7 +4905,7 @@ function mural() {
   const hr = new Date().getHours();
   $('#view').innerHTML = `
    <div class="cab"><div><small>${(t => t[0].toUpperCase() + t.slice(1))(new Date(h + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }))}</small><h1>${hr < 12 ? 'Bom dia' : hr < 18 ? 'Boa tarde' : 'Boa noite'}, ${esc(String(S.user.nome).split(' ')[0])}</h1></div></div>
-   ${isAdm() && S.versaoServ && S.versaoServ < VERSAO_SERVIDOR ? `<div class="erro"><b>O servidor (Apps Script) está desatualizado</b> – versão ${S.versaoServ}, o portal precisa da ${VERSAO_SERVIDOR}. Cole o Código.gs mais recente do GitHub e faça Implantar › Gerenciar implantações › Nova versão. Até lá, periodicidades e outros dados novos não são gravados.</div>` : ''}
+   ${isAdm() && S.versaoServ && S.versaoServ < VERSAO_SERVIDOR ? `<div class="erro"><b>O servidor (Apps Script) está desatualizado</b> – versão ${S.versaoServ}, o portal precisa da ${VERSAO_SERVIDOR}. Cole o Código.gs mais recente do GitHub e faça Implantar › Gerenciar implantações › Nova versão. Até lá, os dados das novidades não são gravados.</div>` : ''}
    ${isAdm() && pendUsr() ? `<div class="aviso">${pendUsr()} cadastro(s) aguardando sua aprovação. <a href="#" id="lUsr">Ver</a></div>` : ''}
    ${isAdm() && S.backup && sitBk()[0] !== 's-ok' ? `<div class="aviso"><b>${sitBk()[1]}.</b> ${sitBk()[2]}</div>` : ''}
    ${S.fila.some(f => f.erro) ? '<div class="erro">Há alterações que não puderam ser enviadas. <a href="#" id="lPend">Ver detalhes</a></div>' : ''}
@@ -4902,6 +4925,7 @@ function mural() {
    ${cProx.length ? `<div class="sec"><h2>CIPA · próximos prazos</h2>${tab(cProx.map(linhaCipa).join(''))}</div>` : ''}`;
   $$('#view [data-trm]').forEach(t => t.onclick = () => { TRV.emp = ''; TRV.aba = 'turma'; TRV.id = ''; TRV.ir = t.dataset.tk; trVer(t.dataset.trm); });
   $$('#view [data-tre]').forEach(t => t.onclick = async () => { await escolher(t.dataset.tre, true); trTela(t.dataset.tre, 'val'); });
+  $$('#view [data-rm]').forEach(t => t.onclick = async () => { await escolher(t.dataset.re, true); rioForm('', t.dataset.rm); });
   $$('#view [data-tar]').forEach(t => t.onclick = () => { TABERTA = { id: t.dataset.tar, k: t.dataset.tk }; tarVer(t.dataset.tar); });
   $$('#view [data-sol]').forEach(t => t.onclick = () => solDet(S.registros.find(r => r.id === t.dataset.sol)));
   $$('#view [data-int]').forEach(t => t.onclick = () => internoForm(t.dataset.int, null, mural));
@@ -5163,7 +5187,7 @@ async function iniciar() {
   window.addEventListener('offline', status);
   window.addEventListener('beforeunload', e => { if (SUJO) { e.preventDefault(); e.returnValue = ''; } });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizar(); });
-  setInterval(() => sincronizar(), 120000);
+  setInterval(() => sincronizar(), 120000); setInterval(() => enviaRasc().catch(() => { }), 60000);
   if (!S.api) return telaServidor();
   // aparelho parado há mais de 30 dias, sem nada a enviar: apaga a cópia mesmo sem internet
   if (S.user && S.sync.ultima && Date.now() - Date.parse(S.sync.ultima) > 30 * 864e5 && !S.fila.length && !temUrna() && !temRasc()) { await apagaAparelho(); telaLogin(); return toast('Este aparelho ficou mais de 30 dias sem se conectar. Os dados foram apagados; entre de novo.', 7000); }

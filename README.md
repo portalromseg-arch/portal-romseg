@@ -63,7 +63,7 @@ As regras ficam em `PERM`, no início do `Codigo.gs`.
 - Fotos e assinaturas ficam guardadas no aparelho e vão para o Drive, organizadas em
   `Portal ROMSEG / Fotos e assinaturas / EMPRESA (cód.) / RIO 001-2026 / RIO 001-2026 - Foto 01.jpg`.
   Para reorganizar o que já existe, rode a função **organizarDrive** no editor do Apps Script.
-- **Status**: *Em aberto* (começado e não salvo: rascunho guardado só no aparelho, `kv` `rasc:<id>`), *Com ação em aberto* (salvo, com ação por concluir) e *Concluído*.
+- **Status**: *Em aberto* (começado e não salvo: rascunho no aparelho, `kv` `rasc:<id>`, com cópia sem fotos no servidor, módulo `riorasc`, que só quem começou e o administrador recebem), *Com ação em aberto* (salvo, com ação por concluir) e *Concluído*.
 - As ações do plano de ação do RIO aparecem no **Plano de ação integrado** da empresa.
 - O PDF é gerado no próprio aparelho (funciona sem internet). Cabeçalho (documento de referência e revisão)
   em **Configurações do RIO**.

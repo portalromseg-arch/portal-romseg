@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 18;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 19;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 30;              // sem usar por 30 dias, precisa entrar de novo; cada uso renova
 const TENTATIVAS = 5, MIN_BLOQUEIO = 15;   // senha errada: 5 tentativas e o usuário fica 15 minutos bloqueado
@@ -56,9 +56,11 @@ const PERM = {
   'Secretária': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: 'ver', interno: true, sol: true, tar: 'psico', trei: true },
   'Cliente': { lancar: false, editar: false, excluir: false, admin: false, agenda: false, cliente: true }
 };
-const MODULOS = ['rio', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao', 'indicador', 'interno', 'pendencia', 'solicitacao', 'tarefa', 'pgrcampo', 'pgrcliente', 'servico'];
+const MODULOS = ['rio', 'riorasc', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao', 'indicador', 'interno', 'pendencia', 'solicitacao', 'tarefa', 'pgrcampo', 'pgrcliente', 'servico'];
 /* módulos que só vão para quem tem a permissão indicada */
 const RESTRITOS = { treinamento: 'trei', interno: 'interno', pendencia: 'pend', solicitacao: 'sol', tarefa: 'tar', pgrcampo: 'tar', pgrcliente: 'tar' };
+/* RIO começado e ainda não salvo (riorasc): só quem começou e o administrador recebem */
+const veRasc_ = (u, r) => r.modulo !== 'riorasc' || r.criadoPorId === u.id || PERM[u.perfil].admin === true;
 /* quem pode receber/alterar cada registro restrito; a secretária só alcança pendência ligada a tarefa */
 function podeVer_(u, modulo, dados) {
   const p = PERM[u.perfil]; if (!RESTRITOS[modulo] || p[RESTRITOS[modulo]]) return true;
@@ -544,6 +546,7 @@ function salvarRegistro_(u, o, todos) {
   const ex = todos.find(x => x.id === o.id);
   if (ex && (ex.modulo !== o.modulo || (o.modulo !== 'agenda' && ex.empresa !== String(o.empresa)))) throw Error('Identificador já usado em outro registro.');
   if (ex && !podeVer_(u, ex.modulo, ex.json)) throw Error('Sem permissão.');
+  if (o.modulo === 'riorasc') return salvarRasc_(u, o, ex, todos);
   if (o.modulo === 'agenda') return salvarAgenda_(u, o, ex, todos);
   if (o.modulo === 'servico') return salvarServico_(u, o, ex, todos);
   if (o.modulo === 'indicador') return salvarIndicador_(u, o, ex, todos);
@@ -578,6 +581,17 @@ function salvarRegistro_(u, o, todos) {
   if (o.modulo === 'rio') { try { organizarMidiasRio_(r, o.dados); } catch (e) { } }   // organização do Drive nunca impede salvar
   if (o.modulo === 'inspecao') { try { organizarMidiasInsp_(r, o.dados); } catch (e) { } }
   if (o.modulo === 'auditoria') { try { organizarMidiasInsp_(r, o.dados); } catch (e) { } }
+  return { obj: regPub_(r) };
+}
+
+/* RIO em aberto: cópia do que está sendo preenchido, sem fotos nem assinaturas. Só quem começou grava; sai quando o RIO é salvo. */
+function salvarRasc_(u, o, ex, todos) {
+  if (!PERM[u.perfil].lancar || (ex && ex.criadoPorId !== u.id)) throw Error('Sem permissão.');
+  const json = JSON.stringify(o.dados || {});
+  if (json.length > 45000) throw Error('Registro grande demais. Reduza os textos.');
+  const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, criadoPorId: u.id };
+  r.empresa = String(o.empresa); r.modulo = 'riorasc'; r.data = String(o.data || '').slice(0, 10); r.json = json; r.excluido = ''; r.atualizado = agora_(); r.atualizadoPor = u.login;
+  if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
   return { obj: regPub_(r) };
 }
 
@@ -1100,7 +1114,7 @@ function excluirRegistro_(u, id, todos) {
   if (ehCliente_(u)) throw Error('Sem permissão para excluir.');
   const ex = todos.find(x => x.id === id);
   if (!ex) return { obj: null };
-  if (!(PERM[u.perfil].excluir || (ex.modulo === 'agenda' && PERM[u.perfil].agenda === true) || (ex.modulo === 'interno' && PERM[u.perfil].interno) || (ex.modulo === 'pgrcampo' && PERM[u.perfil].tar === true && ex.criadoPorId === u.id))) throw Error('Sem permissão para excluir.');
+  if (!(PERM[u.perfil].excluir || (ex.modulo === 'agenda' && PERM[u.perfil].agenda === true) || (ex.modulo === 'interno' && PERM[u.perfil].interno) || (ex.modulo === 'riorasc' && ex.criadoPorId === u.id) || (ex.modulo === 'pgrcampo' && PERM[u.perfil].tar === true && ex.criadoPorId === u.id))) throw Error('Sem permissão para excluir.');
   ex.excluido = 'Sim'; ex.atualizado = agora_(); ex.atualizadoPor = u.login;
   write_('Registros', ex._row, ex);
   log_(u, 'excluiu registro', ex.modulo + ' ' + id);
@@ -1151,7 +1165,7 @@ function sincronizar(token, req) {
       cfg: cfg_(),
       resultados: resultados,
       empresas: rows_('Empresas').filter(novos).map(e => limpa_(e)),
-      registros: todos.filter(novos).filter(x => podeVer_(u, x.modulo, x.json)).map(regPub_),
+      registros: todos.filter(novos).filter(x => podeVer_(u, x.modulo, x.json) && veRasc_(u, x)).map(regPub_),
       // o administrador recebe o cadastro completo; os demais, só nome e perfil (para o cronograma)
       usuarios: rows_('Usuarios').filter(novos).map(x => PERM[u.perfil].admin ? pubUser_(x) : { id: x.id, nome: x.nome, perfil: x.perfil, ativo: x.ativo })
     };
