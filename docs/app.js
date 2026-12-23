@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.38';
+const VERSAO_APP = '0.20.39';
 const VERSAO_SERVIDOR = 19;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -2223,8 +2223,12 @@ function membrosCipa(d) {
   const out = [], r = d.resultado;
   if (r) { r.efetivos.forEach((id, i) => out.push({ nome: nomeCand(d, id), rep: 'Empregados', tipo: 'Efetivo', ord: i + 1 })); r.suplentes.forEach((id, i) => out.push({ nome: nomeCand(d, id), rep: 'Empregados', tipo: 'Suplente', ord: i + 1 })); }
   (d.posse.empregador || []).filter(x => x.nome).forEach(x => out.push({ nome: x.nome, rep: 'Empregador', tipo: x.tipo }));
+  const po = d.posse, marca = (nome, rep, cargo) => { const m = nome && out.find(x => x.nome === nome && x.rep === rep); if (m) m.cargo = cargo; };
+  marca(po.presidente, 'Empregador', 'Presidente'); marca(po.vice, 'Empregados', 'Vice-presidente');
   return out;
 }
+/* representação, efetivo ou suplente e, quando houver, o cargo na CIPA */
+const repMembro = m => `${esc(m.rep)} · ${esc(m.tipo)}${m.cargo ? ` · <b>${m.cargo}</b>` : ''}`;
 /* ---------- estabilidade (garantia provisória de emprego) ----------
    Eleitos, efetivos e suplentes: do registro da candidatura até 1 ano após o fim do mandato (ADCT, art. 10, II, "a"; NR-5, 5.4.12).
    Inscritos em eleição ainda não apurada: garantia de emprego até a eleição (NR-5, 5.5.3, "d").
@@ -2269,14 +2273,14 @@ function etapasCipa(d, reus) {
   st.push((d.candidatos || []).length && (res || (ed.inscFim && ed.inscFim < h)) ? 'ok' : (d.candidatos || []).length ? 'and' : ed.inscIni && ed.inscIni < h ? 'atr' : '');
   st.push(res ? 'ok' : (d.urnasAbertas ? 'and' : ed.eleicaoData && ed.eleicaoData < h ? 'atr' : ''));
   st.push(res ? 'ok' : '');
+  const tr = d.treino || {}, limTr = d.primeira ? po.data && addDias(po.data, 30) : po.data || p.posse;   // antes da posse; na primeira CIPA, até 30 dias depois (NR-5, 5.7.1)
+  st.push(tr.ini && Object.values(tr.presentes || {}).some(Boolean) ? 'ok' : res && limTr && limTr < h ? 'atr' : res ? 'and' : '');
   st.push(po.data && po.presidente && po.vice ? 'ok' : res ? (p.posse && p.posse < h ? 'atr' : 'and') : '');
-  const tr = d.treino || {};
-  st.push(tr.ini && Object.values(tr.presentes || {}).some(Boolean) ? 'ok' : po.data && addDias(po.data, 30) < h ? 'atr' : res ? 'and' : '');
   const cal = po.calendario || [], feitas = (reus || []).filter(r => r.dados.ata).length;
   st.push(!cal.length ? '' : feitas >= cal.length ? 'ok' : cal.some(c => c.data < h && !(reus || []).some(r => r.dados.data === c.data && r.dados.ata)) ? 'atr' : 'and');
   return st;
 }
-const ETAPAS_CIPA = ['Dados da gestão', 'Edital de convocação', 'Inscrição dos candidatos', 'Eleição (votação eletrônica)', 'Apuração', 'Posse', 'Treinamento', 'Reuniões e frequência'];
+const ETAPAS_CIPA = ['Dados da gestão', 'Edital de convocação', 'Inscrição dos candidatos', 'Eleição (votação eletrônica)', 'Apuração', 'Treinamento', 'Posse', 'Reuniões e frequência'];
 const TAG_ET = { ok: ['s-ok', 'Concluída'], and: ['s-pe', 'Em andamento'], atr: ['s-nc', 'Atrasada'], '': ['s-na', 'Não iniciada'] };
 
 /* ---------- lista de gestões ---------- */
@@ -2398,14 +2402,15 @@ function sinaisCipa(d) {
   });
   if (p && !d.primeira && dataOk(po.data) && po.data !== p.posse) poe('posse.data', po.data, `A posse deve ser no primeiro dia útil após o término do mandato: ${f(p.posse)} (NR-5, 5.4.7).`, p.posse);
   if (dataOk(tr.ini) && tr.fim < tr.ini) poe('treino.fim', tr.fim, 'O término do treinamento está antes do início.', tr.ini);
-  if (dataOk(po.data)) {
-    const k = dataOk(tr.fim) ? 'treino.fim' : 'treino.ini', v = dataOk(tr.fim) ? tr.fim : tr.ini, mx = addDias(po.data, 30);
-    if (!d.primeira && v >= po.data) poe(k, v, `O treinamento deve terminar antes da posse, em ${f(po.data)} (NR-5, 5.7.1).`);
+  const dPosse = dataOk(po.data) ? po.data : !d.primeira && p ? p.posse : '';   // sem a data da posse, vale a prevista
+  if (dPosse) {
+    const k = dataOk(tr.fim) ? 'treino.fim' : 'treino.ini', v = dataOk(tr.fim) ? tr.fim : tr.ini, mx = addDias(dPosse, 30);
+    if (!d.primeira && v >= dPosse) poe(k, v, `O treinamento deve terminar antes da posse, ${dataOk(po.data) ? 'em' : 'prevista para'} ${f(dPosse)} (NR-5, 5.7.1).`);
     if (d.primeira && v > mx) poe(k, v, `Na primeira CIPA, o treinamento vai até 30 dias após a posse: ${f(mx)} (NR-5, 5.7.1.1).`, mx);
   }
   return o;
 }
-const ETAPA_SINAL = k => k === 'mandatoFim' ? 0 : k.startsWith('edital') ? 1 : k.startsWith('cand') ? 2 : k.startsWith('posse') ? 5 : 6;
+const ETAPA_SINAL = k => k === 'mandatoFim' ? 0 : k.startsWith('edital') ? 1 : k.startsWith('cand') ? 2 : k.startsWith('posse') ? 6 : 5;
 const aceito = (d, k, x) => { const a = (d.aceites || {})[k]; return a && a.v === x.v && a.t === x.t ? a : null; };
 const sinaisAbertos = d => { const s = sinaisCipa(d); return Object.keys(s).filter(k => !aceito(d, k, s[k])); };
 /* mostra os avisos embaixo de cada data, sem redesenhar a tela (roda a cada data digitada) */
@@ -2533,7 +2538,9 @@ function atualizaPosse() {
   $('#cEmprH').innerHTML = qEf !== ef || qSu !== su ? `<em class="i i-alerta"></em> O empregador deve indicar ${ef} efetivo(s) e ${su} suplente(s); hoje há ${qEf} e ${qSu}.` : '';
   const poe = (k, l, vazio) => { const sel = $(`#cpF [data-p="posse.${k}"]`); if (l.length === 1 && !po[k] && k === 'vice') po[k] = l[0]; if (po[k] && !l.includes(po[k])) po[k] = '';
     sel.innerHTML = `<option value="">${l.length ? 'Escolha…' : '—'}</option>` + l.map(n => `<option ${po[k] === n ? 'selected' : ''}>${esc(n)}</option>`).join(''); $('#h-' + k).textContent = l.length ? '' : vazio; };
-  poe('presidente', emp.filter(x => x.tipo === 'Efetivo').map(x => x.nome), 'Digite acima, nos representantes do empregador, o nome de quem ele indicou como Efetivo. Ele aparece aqui.');
+  $('#cEmprL').innerHTML = emp.length ? ['Efetivo', 'Suplente'].map(t => emp.filter(x => x.tipo === t).map((x, i) => `${i + 1}º ${t}: <b>${esc(x.nome)}</b>`).join(' · ')).filter(Boolean).join(' · ') : 'Ninguém indicado ainda. Preencha na etapa 6, em Treinamento.';
+  $('#cTpL').innerHTML = membrosCipa(d).map(m => `<label><input type="checkbox" data-tp="${esc(m.nome)}" ${d.treino.presentes[m.nome] ? 'checked' : ''}>${esc(m.nome)} <span class="hint">(${repMembro(m)})</span></label>`).join('') || '<span class="hint">Os membros aparecem aqui depois da apuração e da indicação do empregador.</span>';
+  poe('presidente', emp.filter(x => x.tipo === 'Efetivo').map(x => x.nome), 'Digite na etapa 6, em Treinamento, o nome de quem o empregador indicou como Efetivo. Ele aparece aqui.');
   poe('vice', r.efetivos.map(id => nomeCand(d, id)).filter(Boolean), ef ? 'Nenhum titular eleito nesta apuração.' : 'Falta o número de efetivos e suplentes. Preencha na etapa 1, em Dados da gestão, e os eleitos aparecem aqui.');
 }
 /* apuração feita sem o dimensionamento: quando ele é preenchido, define os eleitos pelos votos já contados */
@@ -2543,7 +2550,7 @@ function completaEleitos(d) {
   const l = (r.votos || []).filter(x => x.votos > 0).map(x => x.id); if (!l.length) return;
   r.efetivos = l.slice(0, ef); r.suplentes = l.slice(ef, ef + su); SUJO = true;
 }
-function etapa6() {
+function etapa7() {
   const d = PROC, po = d.posse, r = d.resultado, ef = +d.efetivos || 0, su = +d.suplentes || 0, pzE = prazoEstab(d), pz = prazosCipa(d);
   if (!r) return '<div class="c12 hint">Disponível depois da apuração.</div>';
   return `${inp('posse.data', 'Data da posse', 'c4', 'date')}${inp('posse.hora', 'Hora', 'c4', 'time')}${inp('posse.local', 'Local', 'c4')}
@@ -2551,8 +2558,7 @@ function etapa6() {
    ${inp('posse.repLegal', 'Representante legal da empresa (presidente da sessão)', 'c6')}${inp('posse.presentes', 'Presentes', 'c6')}
    <div class="c12"><label class="lbl">Representantes dos empregados (eleitos)</label><div class="hint">${r.efetivos.map((id, i) => `${i + 1}º Efetivo: <b>${esc(nomeCand(d, id))}</b>`).join(' · ')}${r.suplentes.length ? ' · ' + r.suplentes.map((id, i) => `${i + 1}º Suplente: <b>${esc(nomeCand(d, id))}</b>`).join(' · ') : ''}</div>
     <div class="cdim" style="margin-top:10px">${pzE ? `Mandato até <b>${fmtD(pzE.fim)}</b>. Os eleitos, efetivos e suplentes, têm <b>estabilidade até ${fmtD(pzE.ate)}</b>.` : 'Informe a data da posse para calcular até quando vai a estabilidade dos eleitos.'}</div></div>
-   <div class="c12"><label class="lbl">Representantes do empregador (indicados) – ${ef} efetivo(s) e ${su} suplente(s)</label><div id="cEmpr"></div>
-    <div class="hint" id="cEmprH" style="color:#8a5a00"></div></div>
+   <div class="c12"><label class="lbl">Representantes do empregador (indicados)</label><div class="hint" id="cEmprL"></div></div>
    <div class="f c4"><label>Presidente (indicado pelo empregador)</label><select data-p="posse.presidente"></select><span class="hint" id="h-presidente"></span></div>
    <div class="f c4"><label>Vice-presidente (eleito entre os titulares dos empregados)</label><select data-p="posse.vice"></select><span class="hint" id="h-vice"></span></div>
    ${inp('posse.secretario', 'Secretária(o)', 'c4')}
@@ -2577,10 +2583,10 @@ function etapa8(reus) {
    <div class="c12 cbtns"><button type="button" id="cExtra">+ Reunião extraordinária</button></div>
    <div class="c12"><label class="lbl">Controle de frequência (reuniões ordinárias com ata)</label>
     <table class="list"><thead><tr><th>Membro</th><th>Representação</th><th>Presenças</th><th>Faltas sem justificativa</th></tr></thead><tbody>
-    ${fr.map(m => `<tr><td>${esc(m.nome)}</td><td>${esc(m.rep)} · ${esc(m.tipo)}</td><td>${m.pres}</td><td>${m.faltas >= 4 && m.tipo === 'Efetivo' ? `<span class="tag s-nc">${m.faltas} – ${m.faltas > 4 ? 'perdeu o mandato' : 'no limite'}</span>` : m.faltas}</td></tr>`).join('')}</tbody></table>
+    ${fr.map(m => `<tr><td>${esc(m.nome)}</td><td>${repMembro(m)}</td><td>${m.pres}</td><td>${m.faltas >= 4 && m.tipo === 'Efetivo' ? `<span class="tag s-nc">${m.faltas} – ${m.faltas > 4 ? 'perdeu o mandato' : 'no limite'}</span>` : m.faltas}</td></tr>`).join('')}</tbody></table>
     <p class="hint">O titular que faltar a mais de quatro reuniões ordinárias sem justificativa perde o mandato e é substituído pelo suplente.</p></div>`;
 }
-function etapa7() {
+function etapa6() {
   const d = PROC, tr = d.treino, ms = membrosCipa(d);
   if (!d.resultado) return '<div class="c12 hint">Disponível depois da apuração.</div>';
   if (!tr.carga && CARGA_CIPA[d.grau]) tr.carga = String(CARGA_CIPA[d.grau]);
@@ -2588,7 +2594,9 @@ function etapa7() {
    ${inp('treino.ini', 'Início', 'c4', 'date')}${inp('treino.fim', 'Término', 'c4', 'date')}${inp('treino.carga', 'Carga horária (h)', 'c4', 'number')}
    ${inp('treino.instrutor', 'Instrutor(a)', 'c4')}${inp('treino.modalidade', 'Modalidade', 'c4')}${inp('treino.local', 'Local', 'c4')}
    ${txa('treino.conteudo', 'Conteúdo programático', 'c12', 6)}
-   <div class="c12"><label class="lbl">Participantes (marque quem concluiu)</label><div class="opts">${ms.map(m => `<label><input type="checkbox" data-tp="${esc(m.nome)}" ${tr.presentes[m.nome] ? 'checked' : ''}>${esc(m.nome)} <span class="hint">(${esc(m.rep)} · ${esc(m.tipo)})</span></label>`).join('') || '<span class="hint">Os membros aparecem aqui depois da apuração e da indicação do empregador.</span>'}</div></div>
+   <div class="c12"><label class="lbl">Representantes do empregador (indicados) – ${+d.efetivos || 0} efetivo(s) e ${+d.suplentes || 0} suplente(s)</label><div id="cEmpr"></div>
+    <div class="hint" id="cEmprH" style="color:#8a5a00"></div></div>
+   <div class="c12"><label class="lbl">Participantes (marque quem concluiu)</label><div class="opts" id="cTpL"></div></div>
    <div class="c12 cbtns"><button type="button" data-doc="presTreino" ${ms.length ? '' : 'disabled'}><em class="i i-doc"></em> Lista de presença (PDF)</button><button type="button" data-doc="certificados" ${Object.values(tr.presentes).some(Boolean) && tr.ini ? '' : 'disabled'}><em class="i i-cap"></em> Certificados (PDF)</button></div>`;
 }
 
@@ -2608,14 +2616,14 @@ function ligaProc(pode, urnas, reus) {
   $$('#cpF [data-p]').forEach(el => el.oninput = el.onchange = () => { setPath(d, el.dataset.p, el.value); SUJO = true; if (el.type === 'date') sinaliza(pode, rerender); });
   $$('#cpF [data-ck]').forEach(el => el.onchange = () => { d[el.dataset.ck] = el.checked; SUJO = true; rerender(CIPA_ETAPA); });
   $$('#cpF [data-c]').forEach(el => el.oninput = () => { const [i, k] = el.dataset.c.split('.'); d.candidatos[+i][k] = el.value; SUJO = true; if (el.type === 'date') sinaliza(pode, rerender); });
-  $$('#cpF [data-tp]').forEach(el => el.onchange = () => { d.treino.presentes[el.dataset.tp] = el.checked; SUJO = true; });
+  if ($('#cTpL')) $('#cTpL').onchange = e => { d.treino.presentes[e.target.dataset.tp] = e.target.checked; SUJO = true; };
   $$('#cpF details.cet').forEach(x => x.addEventListener('toggle', () => { if (!x.open) return; CIPA_ETAPA = +x.dataset.et;
     if (CIPA_ETAPA === 3) { sugereMesa(d); ['mesaPres', 'mesaSec'].forEach(k => { $(`#cpF [data-p="eleicao.${k}"]`).value = d.eleicao[k] || ''; }); $('#lsMesa').innerHTML = d.comissao.filter(c => c.nome).map(c => `<option value="${esc(c.nome)}">`).join(''); }   // a comissão pode ter mudado na etapa 1
   }));
   $$('#cpF .cstep [data-go]').forEach(b => b.onclick = () => { CIPA_ETAPA = +b.dataset.go; renderProc(); const s = $(`details[data-et="${CIPA_ETAPA}"]`); if (s) s.scrollIntoView({ behavior: 'smooth' }); });
   linhasEdit($('#cCom'), d.comissao, [['nome', 'Nome'], ['funcao', 'Função']], { nome: '', funcao: '' }, '+ Membro da comissão');
   linhasEdit($('#cLoc'), d.edital.locais, [['local', 'Local (ex.: Escritório)'], ['ini', 'Início', 'time'], ['fim', 'Término', 'time']], { local: '', ini: '', fim: '' }, '+ Local/horário');
-  if ($('#cEmpr')) linhasEdit($('#cEmpr'), d.posse.empregador, [['nome', 'Nome'], ['tipo', 'Tipo', 'sel', ['Efetivo', 'Suplente']]], { nome: '', tipo: 'Efetivo' }, '+ Representante do empregador', (k, ant, novo) => { if (k === 'nome' && ant && d.posse.presidente === ant) d.posse.presidente = novo; atualizaPosse(); });
+  if ($('#cEmpr')) linhasEdit($('#cEmpr'), d.posse.empregador, [['nome', 'Nome'], ['tipo', 'Tipo', 'sel', ['Efetivo', 'Suplente']]], { nome: '', tipo: 'Efetivo' }, '+ Representante do empregador', (k, ant, novo) => { if (k === 'nome' && ant && d.posse.presidente === ant) d.posse.presidente = novo; const pr = d.treino.presentes; if (k === 'nome' && ant !== novo && ant in pr) { pr[novo] = pr[ant]; delete pr[ant]; } atualizaPosse(); });
   if ($('#cEmpr')) atualizaPosse();
   if ($('#cCalL')) linhasEdit($('#cCalL'), d.posse.calendario, [['data', 'Data', 'date'], ['hora', 'Hora', 'time'], ['local', 'Local']], { data: '', hora: '', local: '' }, '+ Data');
   if ($('#cUsaVal')) { $('#cUsaVal').disabled = !pode; $('#cUsaVal').onclick = () => { d.mandatoManual = false; d.mandatoFim = vencCipa(S.empresaId); SUJO = true; rerender(0); }; }
@@ -2634,7 +2642,7 @@ function ligaProc(pode, urnas, reus) {
   if ($('#cCal')) $('#cCal').onclick = () => {
     if (!d.posse.data) return toast('Informe a data da posse.');
     d.posse.calendario.splice(0, d.posse.calendario.length, ...Array.from({ length: 12 }, (_, i) => ({ data: addMeses(d.posse.data, i + 1), hora: d.posse.hora || '', local: d.posse.local || '' })));
-    SUJO = true; rerender(5);
+    SUJO = true; rerender(6);
   };
   $$('#cpF [data-doc]').forEach(b => b.onclick = async () => { if (SUJO && pode && !(await salvaProc(true))) return; if (b.dataset.doc === 'estabilidade') return comunicadoEstab(d); docCipa(b.dataset.doc); });
   if ($('#cUrna')) $('#cUrna').onclick = async () => { if (SUJO && pode && !(await salvaProc(true))) return; abrirUrna($('#cUrna').dataset.u); };
@@ -2793,7 +2801,7 @@ function reuniaoForm(id, data, tipo) {
     <div class="f c12"><label>Convidados</label><input data-r="convidados" value="${esc(REU.convidados)}"></div>
    </div></div>
    <div class="sec"><h2>Deliberações (entram no Plano de ação integrado)</h2><div class="in"><div class="c12 rows" id="rDel"></div></div></div>
-   <div class="sec"><h2>Presença</h2><div class="in"><div class="c12">${ms.map(m => `<div class="cpres"><span><b>${esc(m.nome)}</b><br><span class="hint">${esc(m.rep)} · ${esc(m.tipo)}</span></span>
+   <div class="sec"><h2>Presença</h2><div class="in"><div class="c12">${ms.map(m => `<div class="cpres"><span><b>${esc(m.nome)}</b><br><span class="hint">${repMembro(m)}</span></span>
      <select data-pr="${esc(m.nome)}"><option value=""></option><option value="P" ${REU.presenca[m.nome] === 'P' ? 'selected' : ''}>Presente</option><option value="F" ${REU.presenca[m.nome] === 'F' ? 'selected' : ''}>Falta</option><option value="J" ${REU.presenca[m.nome] === 'J' ? 'selected' : ''}>Falta justificada</option></select></div>`).join('') || '<span class="hint">Sem membros (conclua a posse).</span>'}</div></div></div>
    <div class="formbar">${id && perm().excluir ? '<button class="dan" id="rDel0">Excluir</button>' : ''}<div style="flex:1"></div><button id="rBack">Voltar</button>${id ? '<button id="rPdf"><em class="i i-doc"></em> Ata e lista de presença (PDF)</button>' : ''}${pode ? '<button class="pri" id="rSave">Salvar ata</button>' : ''}</div>`;
   $$('[data-r]').forEach(el => el.oninput = el.onchange = () => { REU[el.dataset.r] = el.value; SUJO = true; });
@@ -2960,12 +2968,12 @@ function docCipa(tipo, extra) {
      ${(x.deliberacoes || []).filter(a => a.acao).length ? `<p><b>Deliberações:</b></p><table><thead><tr><th>Ação</th><th>Responsável</th><th>Prazo</th></tr></thead><tbody>${x.deliberacoes.filter(a => a.acao).map(a => `<tr><td>${esc(a.acao)}</td><td>${esc(a.resp)}</td><td>${fmtD(a.prazo)}</td></tr>`).join('')}</tbody></table>` : ''}
      <p>Nada mais havendo a tratar, a reunião foi encerrada às ${horaH(x.hFim)}, e eu, ${esc(po.secretario) || 'Secretário(a)'}, lavrei a presente ata, que vai assinada pelos presentes.</p>
      <div class="quebra"></div>${cabDoc()}<h1>LISTA DE PRESENÇA<br><span style="font-size:11pt;font-weight:normal">Reunião ${esc((x.reuTipo || 'Ordinária').toLowerCase())} da CIPA · ${fmtD(x.data)}</span></h1>
-     <table><thead><tr><th>Nome</th><th>Representação</th><th>Situação</th><th style="width:32%">Assinatura</th></tr></thead><tbody>${ms.map(m => `<tr><td>${esc(m.nome)}</td><td>${esc(m.rep)} · ${esc(m.tipo)}</td><td>${PR[(x.presenca || {})[m.nome]] || ''}</td><td style="height:30px"></td></tr>`).join('')}</tbody></table></div>`;
+     <table><thead><tr><th>Nome</th><th>Representação</th><th>Situação</th><th style="width:32%">Assinatura</th></tr></thead><tbody>${ms.map(m => `<tr><td>${esc(m.nome)}</td><td>${repMembro(m)}</td><td>${PR[(x.presenca || {})[m.nome]] || ''}</td><td style="height:30px"></td></tr>`).join('')}</tbody></table></div>`;
   } else if (tipo === 'presTreino') {
     const tr = d.treino; nome = nomeArq('Presenca_treinamento_CIPA', d);
     html = `<div class="cdoc">${CSS_DOC}${cabDoc()}<h1>LISTA DE PRESENÇA – TREINAMENTO DA CIPA<br><span style="font-size:11pt;font-weight:normal">Gestão ${esc(d.gestao)} · ${fmtD(tr.ini)}${tr.fim && tr.fim !== tr.ini ? ' a ' + fmtD(tr.fim) : ''} · ${esc(tr.carga)} horas · ${esc(tr.modalidade)}</span></h1>
      <p>Instrutor(a): <b>${esc(tr.instrutor) || '________'}</b>${tr.local ? ' · Local: ' + esc(tr.local) : ''}</p>
-     <table><thead><tr><th>Nome</th><th>Representação</th><th style="width:36%">Assinatura</th></tr></thead><tbody>${membrosCipa(d).map(m => `<tr><td>${esc(m.nome)}</td><td>${esc(m.rep)} · ${esc(m.tipo)}</td><td style="height:30px"></td></tr>`).join('')}</tbody></table>
+     <table><thead><tr><th>Nome</th><th>Representação</th><th style="width:36%">Assinatura</th></tr></thead><tbody>${membrosCipa(d).map(m => `<tr><td>${esc(m.nome)}</td><td>${repMembro(m)}</td><td style="height:30px"></td></tr>`).join('')}</tbody></table>
      <p><b>Conteúdo programático:</b><br>${esc(tr.conteudo).replace(/\n/g, '<br>')}</p></div>`;
   } else if (tipo === 'certificados') {
     const tr = d.treino; nome = nomeArq('Certificados_CIPA', d); pais = true;
