@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.71';
+const VERSAO_APP = '0.20.72';
 const VERSAO_SERVIDOR = 26;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -2376,25 +2376,27 @@ function indForm(mes) {
   const id = 'ind-' + S.empresaId + '-' + mes, r = S.registros.find(x => x.id === id && !x.excluido), d = Object.assign({ mes, desvios: [], treinos: [], semDesvios: false, obs: '' }, r ? JSON.parse(JSON.stringify(r.dados)) : {});
   const pode = ehCliente() || perm().lancar, hc = horasPortal(S.empresaId, mes), dv = desvMes(S.empresaId, mes, d);
   $('#view').innerHTML = topo(mesExt(mes)) + `<div id="inF"><p class="hint" style="margin-top:-10px">${esc(nomeEmp(empresa(S.empresaId)))} · Se não houve nada no mês, informe 0. Deixe em branco só o que ainda não sabe.</p>
-   ${IND_SECOES.slice(0, 1).map(secInd).join('')}
+   ${secAc(IND_SECOES[0])}
    <div class="sec"><h2>Desvios</h2><div class="in"><div class="c12"><p style="margin:0 0 4px">${dv.n ? `<b>${fmtN(dv.tot)}</b> desvio(s), <b>${fmtN(dv.trat)}</b> tratado(s), em ${dv.n} auditoria(s) comportamental(is) neste mês.` : dv.tot == null ? 'Nenhuma auditoria comportamental neste mês.' : `<b>${fmtN(dv.tot)}</b> desvio(s) informados no modelo antigo.`}</p><p class="hint" style="margin:0 0 12px">Os desvios vêm sozinhos da auditoria comportamental. Não é preciso digitar aqui.</p><button type="button" class="sm" id="iCp">Abrir auditoria comportamental</button></div></div></div>
    ${IND_SECOES.slice(1).map(secInd).join('')}
    <div class="sec"><h2>Treinamentos realizados no mês</h2><div class="in"><div class="c12"><p class="hint" style="margin:0 0 12px">Informe os que a própria empresa fez. Os realizados pela Romseg entram sozinhos no relatório.</p><div id="tL"></div></div></div></div>
    <div class="sec"><h2>Observações</h2><div class="in"><div class="f c12"><textarea id="iO" rows="2" aria-label="Observações">${esc(d.obs)}</textarea></div></div></div>
    <div class="formbar"><button id="iV">Voltar</button>${pode ? '<button class="pri" id="iS">Salvar</button>' : ''}</div></div>`;
-  function secInd([t, cs]) { return `<div class="sec"><h2>${t}</h2><div class="in">${cs.map(([k, l, tp]) => `<div class="f c4"><label for="i_${k}">${l}</label><input id="i_${k}" data-n="${k}" inputmode="${tp ? 'decimal' : 'numeric'}" autocomplete="off" value="${esc(fmtN(d[k], tp))}">${k === 'horasTreino' ? `<span class="hint">${hc.length ? 'Somadas sozinhas no relatório, não inclua aqui:<br>' + hc.map(x => `${esc(x.nome)}: ${x.n} pessoa(s) × ${fmtN(x.h)} h = <b>${fmtN(x.t)} h</b>`).join('<br>') : 'Informe só os treinamentos que a própria empresa fez. Os da Romseg, o relatório soma sozinho.'}</span>` : ''}</div>`).join('')}${t === IND_SECOES[0][0] ? '<div class="c12" id="iAr"></div>' : ''}</div></div>`; }
-  // onde aconteceu: aparece para cada campo com quantidade maior que zero; a soma das áreas tem de dar o total
+  // acidentes e incidentes: uma linha por tipo, com quantidade e área lado a lado
+  function secAc([t, cs]) { return `<div class="sec"><h2>${t}</h2><div class="in"><div class="c12"><datalist id="lsAr"></datalist><div class="oc och"><span>Ocorrência</span><span>Quantidade</span><span>Área</span></div>${cs.map(([k, l]) => { const m = l.match(/^(.*?)(?: \((.*)\))?$/); return `<div class="oc"><label class="ocn" for="i_${k}">${m[1]}${m[2] ? `<small>${m[2]}</small>` : ''}</label><div class="f"><label class="ocm" for="i_${k}">Quantidade</label><input id="i_${k}" data-n="${k}" inputmode="numeric" autocomplete="off" value="${esc(fmtN(d[k]))}"></div>${IND_AREA[k] ? `<div class="f"><span class="lbl ocm">Área</span><div data-arc="${k}"></div></div>` : '<span class="hint ocs">Não pede área</span>'}</div>`; }).join('')}</div></div></div>`; }
+  function secInd([t, cs]) { return `<div class="sec"><h2>${t}</h2><div class="in">${cs.map(([k, l, tp]) => `<div class="f c4"><label for="i_${k}">${l}</label><input id="i_${k}" data-n="${k}" inputmode="${tp ? 'decimal' : 'numeric'}" autocomplete="off" value="${esc(fmtN(d[k], tp))}">${k === 'horasTreino' ? `<span class="hint">${hc.length ? 'Somadas sozinhas no relatório, não inclua aqui:<br>' + hc.map(x => `${esc(x.nome)}: ${x.n} pessoa(s) × ${fmtN(x.h)} h = <b>${fmtN(x.t)} h</b>`).join('<br>') : 'Informe só os treinamentos que a própria empresa fez. Os da Romseg, o relatório soma sozinho.'}</span>` : ''}</div>`).join('')}</div></div>`; }
+  // onde aconteceu: o campo Área abre quando a quantidade é maior que zero; com mais de uma área, a soma das áreas tem de dar o total
   d.areas = d.areas || {};
   const areasSug = [...new Set(regsEmp('indicador').flatMap(x => Object.values(x.dados.areas || {}).flat().map(a => a.area)).concat(regsEmp('comportamental').map(x => x.dados.setor)).map(x => String(x || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
   const vAr = k => { const v = numBR($('#i_' + k).value); return Number.isInteger(v) && v > 0 ? v : 0; };
-  const linA = () => {
-    const ks = Object.keys(IND_AREA).filter(k => vAr(k));
-    ks.forEach(k => { const l = d.areas[k] = d.areas[k] && d.areas[k].length ? d.areas[k] : [{ area: '', qtd: '' }]; if (l.length === 1) l[0].qtd = vAr(k); });
-    $('#iAr').innerHTML = ks.length ? `<label class="lbl">Em que área aconteceu</label><datalist id="lsAr">${areasSug.map(x => `<option value="${esc(x)}">`).join('')}</datalist>${ks.map(k => { const l = d.areas[k]; return `<div style="padding:10px 0;border-top:1px solid #edf1ef"><b style="display:block;margin-bottom:8px">${IND_AREA[k]}: ${fmtN(vAr(k))}</b>${l.map((x, i) => `<div style="display:flex;gap:10px;align-items:flex-end;margin-bottom:8px"><div class="f" style="flex:1"><label>Área *</label><input data-ar="${k}.${i}.area" list="lsAr" autocomplete="off" maxlength="80" value="${esc(x.area)}"></div>${l.length > 1 ? `<div class="f" style="width:96px"><label>Quantidade</label><input data-ar="${k}.${i}.qtd" inputmode="numeric" value="${esc(x.qtd)}"></div>${pode ? `<button type="button" class="sm dan" data-arx="${k}.${i}" aria-label="Remover área">✕</button>` : ''}` : ''}</div>`).join('')}${pode && (vAr(k) > 1) ? `<button type="button" class="sm" data-arn="${k}">+ Outra área</button>` : ''}</div>`; }).join('')}` : '';
-    $$('[data-ar]').forEach(el => el.oninput = () => { const [k, i, c] = el.dataset.ar.split('.'); d.areas[k][+i][c] = el.value; SUJO = true; });
-    $$('[data-arx]').forEach(b => b.onclick = () => { const [k, i] = b.dataset.arx.split('.'); d.areas[k].splice(+i, 1); SUJO = true; linA(); });
-    $$('[data-arn]').forEach(b => b.onclick = () => { const k = b.dataset.arn; if (d.areas[k].length === 1) d.areas[k][0].qtd = ''; d.areas[k].push({ area: '', qtd: '' }); SUJO = true; linA(); });
-    if (!pode) $$('#iAr input').forEach(x => x.disabled = true);
+  $('#lsAr').innerHTML = areasSug.map(x => `<option value="${esc(x)}">`).join('');
+  const linA = k => {
+    const v = vAr(k), cx = $(`[data-arc="${k}"]`); if (v && !(d.areas[k] || []).length) d.areas[k] = [{ area: '', qtd: '' }];
+    const l = v ? d.areas[k] : [{ area: '', qtd: '' }], n = l.length > 1; if (v && !n) l[0].qtd = v;
+    cx.innerHTML = l.map((x, i) => `<div class="ocl"><input data-ar="${k}.${i}.area" list="lsAr" autocomplete="off" maxlength="80" aria-label="${IND_AREA[k]}: área${n ? ' ' + (i + 1) : ''}" placeholder="${v ? 'Onde aconteceu' : ''}" value="${esc(x.area)}"${v && pode ? '' : ' disabled'}>${n ? `<input class="ocq" data-ar="${k}.${i}.qtd" inputmode="numeric" aria-label="Quantidade na área ${i + 1}" placeholder="Qtd." value="${esc(x.qtd)}"${pode ? '' : ' disabled'}>${pode ? `<button type="button" class="sm dan" data-arx="${i}" aria-label="Remover área">✕</button>` : ''}` : ''}</div>`).join('') + (pode && v > 1 ? '<button type="button" class="lnk" data-arn>+ Outra área</button>' : '');
+    cx.querySelectorAll('[data-ar]').forEach(el => el.oninput = () => { const [, i, c] = el.dataset.ar.split('.'); d.areas[k][+i][c] = el.value; SUJO = true; });
+    cx.querySelectorAll('[data-arx]').forEach(b => b.onclick = () => { d.areas[k].splice(+b.dataset.arx, 1); SUJO = true; linA(k); });
+    const nv = cx.querySelector('[data-arn]'); if (nv) nv.onclick = () => { if (!n) d.areas[k][0].qtd = ''; d.areas[k].push({ area: '', qtd: '' }); SUJO = true; linA(k); $(`[data-ar="${k}.${d.areas[k].length - 1}.area"]`).focus(); };
   };
   // cada treinamento pode levar uma foto (sai no relatório) e um arquivo (lista de presença, certificado…)
   const ft = {};   // imagens já carregadas
@@ -2418,7 +2420,7 @@ function indForm(mes) {
   };
   linT(); $('#iCp').onclick = () => sairTela(compLista);
   { const ch = d.treinos.map(x => x.foto).filter(Boolean); if (ch.length) obterMidias(ch).then(m => { Object.assign(ft, m); if ($('#tL') && d.treinos.some(x => m[x.foto]) && !$('#tL').contains(document.activeElement)) linT(); }).catch(() => { }); }
-  linA(); $$('[data-n]').forEach(el => el.oninput = () => { SUJO = true; if (IND_AREA[el.dataset.n]) linA(); }); $('#iO').oninput = () => { SUJO = true; };
+  Object.keys(IND_AREA).forEach(linA); $$('[data-n]').forEach(el => el.oninput = () => { SUJO = true; if (IND_AREA[el.dataset.n]) linA(el.dataset.n); }); $('#iO').oninput = () => { SUJO = true; };
   if (!pode) $$('#inF input,#inF select,#inF textarea').forEach(x => x.disabled = true);
   ligaVolta(indLista); $('#iV').onclick = () => sairTela(indLista);
   if ($('#iS')) $('#iS').onclick = async () => {
