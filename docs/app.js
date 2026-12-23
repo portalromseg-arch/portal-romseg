@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.52';
+const VERSAO_APP = '0.20.53';
 const VERSAO_SERVIDOR = 20;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -752,7 +752,7 @@ function planoForm(r, volta = plano) {
   $('#view').innerHTML = topo(r ? 'Ação do plano' : 'Nova ação') + `<form id="fA"><div class="sec"><h2>${esc(nomeEmp(empresa(S.empresaId)))}</h2><div class="in">
    <div class="f c12"><label>Ação *</label><textarea name="acao" required>${esc(a.acao)}</textarea></div>
    <div class="f c6"><label>Origem</label><input name="origem" value="${esc(a.origem)}" placeholder="Ex.: Inspeção, auditoria, RIO, CIPA…"></div>
-   <div class="f c6"><label>Responsável</label><input name="responsavel" value="${esc(a.responsavel)}"></div>
+   <div class="f c6"><label>Responsável</label><input ${LS_RESP} name="responsavel" value="${esc(a.responsavel)}"></div>
    <div class="f c4"><label>Prazo</label><input type="date" name="prazo" value="${esc(a.prazo)}"></div>
    <div class="f c4"><label>Situação</label><select name="status">${ST_PLANO.map(s => `<option ${a.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
    <div class="f c4"><label>Concluída em</label><input type="date" name="conclusao" value="${esc(a.conclusao)}"></div>
@@ -1060,13 +1060,22 @@ function renderRio() {
   };
   window.scrollTo(0, 0);
 }
+/* Responsável por uma ação: campo livre com os usuários cadastrados como sugestão (equipe e, quando se sabe a empresa, os clientes dela).
+   Uma lista só para todas as telas, refeita quando o campo recebe o foco. */
+const LS_RESP = 'list="lsResp" autocomplete="off" placeholder="Digite ou escolha"';
+const nomesResp = () => [...new Set(S.usuarios.filter(u => u.ativo === 'Sim' && u.nome && (u.perfil !== 'Cliente' || (u.empresas || []).includes(S.empresaId))).map(u => u.nome.trim()))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+document.addEventListener('focusin', e => {
+  if (!e.target.matches || !e.target.matches('input[list=lsResp]')) return;
+  let l = document.getElementById('lsResp'); if (!l) { l = document.createElement('datalist'); l.id = 'lsResp'; document.body.appendChild(l); }
+  l.innerHTML = nomesResp().map(n => `<option value="${esc(n)}">`).join('');
+});
 function rowsTable(cid, key, cols, empty) {
   const box = $('#' + cid); CUR[key] = CUR[key] && CUR[key].length ? CUR[key] : [Object.assign({}, empty)];
   const draw = () => {
     box.innerHTML = `<div style="overflow:auto"><table><thead><tr>${cols.map(c => `<th>${c[1]}</th>`).join('')}<th></th></tr></thead><tbody>
      ${CUR[key].map((row, i) => `<tr>${cols.map(c => `<td>${c[2] === 'sel' ? `<select data-i="${i}" data-c="${c[0]}">${ST_RIO.map(o => `<option ${row[c[0]] === o ? 'selected' : ''}>${o}</option>`).join('')}</select>`
        : c[0] === 'acao' || c[0] === 'item' ? `<textarea rows="2" style="min-height:40px;min-width:170px" data-i="${i}" data-c="${c[0]}">${esc(row[c[0]])}</textarea>`
-       : `<input type="${c[2]}" data-i="${i}" data-c="${c[0]}" value="${esc(row[c[0]])}">`}</td>`).join('')}
+       : `<input type="${c[2]}" ${c[0] === 'resp' ? LS_RESP : ''} data-i="${i}" data-c="${c[0]}" value="${esc(row[c[0]])}">`}</td>`).join('')}
       <td><button class="sm dan" data-del="${i}" title="Remover">✕</button></td></tr>`).join('')}</tbody></table></div>
      <button class="sm add">+ Adicionar linha</button>`;
     box.querySelectorAll('[data-c]').forEach(el => el.oninput = el.onchange = () => { CUR[key][+el.dataset.i][el.dataset.c] = el.value; SUJO = true; });
@@ -1816,12 +1825,12 @@ async function audForm(id) {
 }
 function renderAud() {
   const d = AUD, reg = d._reg || {}, pode = podeAud();
-  const cp = (i, k, rot, cls, t) => `<div class="f ${cls}"><label>${rot}</label>${t === 'area' ? `<textarea data-o="${i}.${k}" rows="2">${esc(d.itens[i][k])}</textarea>` : `<input ${t ? `type="${t}"` : ''} data-o="${i}.${k}" value="${esc(d.itens[i][k])}">`}</div>`;
+  const cp = (i, k, rot, cls, t) => `<div class="f ${cls}"><label>${rot}</label>${t === 'area' ? `<textarea data-o="${i}.${k}" rows="2">${esc(d.itens[i][k])}</textarea>` : `<input ${t ? `type="${t}"` : ''} ${k === 'resp' ? LS_RESP : ''} data-o="${i}.${k}" value="${esc(d.itens[i][k])}">`}</div>`;
   $('#view').innerHTML = `<div id="auF"><div class="ttl"><button id="aBack0"><em class="i i-volta"></em> Voltar</button><h2>Auditoria / patrulha</h2>
    ${reg.criadoPor ? `<div class="hint">Criada por ${esc(reg.criadoPor)}${reg.pendente ? ' · <b>aguardando envio</b>' : ''}</div>` : ''}</div>
    <div class="sec"><h2>${esc(nomeEmp(empresa(S.empresaId)))}</h2><div class="in">
     <div class="f c4"><label>Data</label><input type="date" data-k="data" value="${esc(d.data)}"></div>
-    <div class="f c4"><label>Responsável pela auditoria</label><input data-k="responsavel" value="${esc(d.responsavel)}"></div>
+    <div class="f c4"><label>Responsável pela auditoria</label><input ${LS_RESP} data-k="responsavel" value="${esc(d.responsavel)}"></div>
     <div class="f c4"><label>Acompanhado por</label><input data-k="acompanhante" value="${esc(d.acompanhante)}" placeholder="Nome de quem acompanhou"></div></div></div>
    <div class="grp">Ocorrências</div>
    ${d.itens.map((x, i) => `<div class="qcard" data-oc="${i}"><div class="ocab"><b>Ocorrência ${i + 1}</b>${pode ? `<button type="button" class="sm dan" data-rmo="${i}">Remover</button>` : ''}</div>
@@ -3203,7 +3212,7 @@ function validadeForm(nome, editId) {
    <div class="c12 hint">${esc(nomeEmp(empresa(S.empresaId)))} · ${doc.meses ? `Validade de ${doc.meses} meses: o vencimento é calculado pela data de emissão.` : 'Validade indeterminada.'}</div>
    <div class="f c4"><label>Data de emissão *</label><input type="date" name="emissao" value="${esc(d.emissao)}"></div>
    <div class="f c4"><label>Vencimento</label><input id="venc" readonly value="${esc(d.vencimento ? fmtD(d.vencimento) : '')}" placeholder="${doc.meses ? 'Informe a emissão' : 'Indeterminada'}"></div>
-   <div class="f c4"><label>Responsável / elaborado por</label><input name="responsavel" value="${esc(d.responsavel)}"></div>
+   <div class="f c4"><label>Responsável / elaborado por</label><input ${LS_RESP} name="responsavel" value="${esc(d.responsavel)}"></div>
    <div class="f c12"><label>Observações</label><textarea name="obs">${esc(d.obs != null ? d.obs : doc.meses ? '' : INDET)}</textarea></div>
    <div class="f c12"><div class="opts"><label><input type="checkbox" name="naoAplica" ${d.naoAplica ? 'checked' : ''}>Este documento não se aplica a esta empresa</label></div></div>
   </div></div>
