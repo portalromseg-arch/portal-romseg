@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.24';
+const VERSAO_APP = '0.20.25';
 const VERSAO_SERVIDOR = 19;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -2372,17 +2372,62 @@ function etapa1() {
      <tr><td>Eleição</td><td>até <b>${fmtD(p.eleicao)}</b></td></tr>
      <tr><td>Posse da nova gestão</td><td><b>${fmtD(p.posse)}</b> <span class="hint">(primeiro dia útil após o término)</span></td></tr></tbody></table></div>` : d.primeira ? '<div class="c12 hint">Primeira CIPA: os prazos são contados pela organização; o treinamento deve ocorrer em até 30 dias após a posse.</div>' : ''}`;
 }
-function avisosEdital() {
-  const d = PROC, ed = d.edital, p = prazosCipa(d), av = [];
-  if (p && ed.data && ed.data > p.edital) av.push(`O edital deveria ser publicado até ${fmtD(p.edital)} (60 dias antes do fim do mandato).`);
-  if (ed.inscIni && ed.inscFim && difDias(ed.inscIni, ed.inscFim) + 1 < 15) av.push('O período de inscrição deve ter no mínimo 15 dias corridos.');
-  if (p && ed.eleicaoData && ed.eleicaoData > p.eleicao) av.push(`A eleição deve ocorrer até ${fmtD(p.eleicao)} (30 dias antes do fim do mandato).`);
-  if (ed.inscFim && ed.eleicaoData && ed.inscFim >= ed.eleicaoData) av.push('As inscrições devem terminar antes da data da eleição.');
-  if (!ed.sindicato) av.push('Comunique ao sindicato da categoria o início do processo eleitoral e registre a data. Pode ser por meio eletrônico, com confirmação de entrega (NR-5, 5.5.1.1).');
-  return av;
+/* Confere cada data do processo com a NR-5. Devolve { campo: { t: aviso, sug: data sugerida } }.
+   O aviso não impede salvar: a pessoa usa a data sugerida ou mantém a dela (fica registrado em d.aceites). */
+const dataOk = x => /^20\d{2}-\d{2}-\d{2}$/.test(x || '');
+function sinaisCipa(d) {
+  const o = {}, h = hoje(), ed = d.edital || {}, po = d.posse || {}, tr = d.treino || {}, p = dataOk(d.mandatoFim) ? prazosCipa(d) : null, uf = (empresa(S.empresaId) || {}).uf, f = fmtD;
+  const poe = (k, v, t, sug) => { if (dataOk(v) && !o[k]) o[k] = { v, t, sug: dataOk(sug) && sug !== v ? sug : '' }; };
+  const util = x => diaUtil(x, uf) === x, antes = x => { while (!util(x)) x = addDias(x, -1); return x; };
+  if (p && !d.resultado && p.edital < h && !(dataOk(ed.data) && ed.data <= p.edital)) poe('mandatoFim', d.mandatoFim, `O prazo para convocar a eleição, de 60 dias antes do término, acabou em ${f(p.edital)}.`);
+  if (p && ed.data > p.edital) poe('edital.data', ed.data, `O edital deveria sair até ${f(p.edital)}, 60 dias antes do fim do mandato (NR-5, 5.5.1).`, p.edital >= h ? p.edital : '');
+  if (dataOk(ed.sindicato) && dataOk(ed.data) && ed.sindicato > ed.data) poe('edital.sindicato', ed.sindicato, `O sindicato deve ser comunicado com antecedência; o edital é de ${f(ed.data)} (NR-5, 5.5.1.1).`);
+  if (dataOk(ed.data) && ed.inscIni < ed.data) poe('edital.inscIni', ed.inscIni, `As inscrições começam antes do edital, que é de ${f(ed.data)}.`, ed.data);
+  if (dataOk(ed.inscIni)) {
+    const min = addDias(ed.inscIni, 14);
+    if (ed.inscFim < ed.inscIni) poe('edital.inscFim', ed.inscFim, 'O término das inscrições está antes do início.', min);
+    else if (ed.inscFim < min) poe('edital.inscFim', ed.inscFim, `As inscrições ficam abertas por ${difDias(ed.inscIni, ed.inscFim) + 1} dia(s); o mínimo é de 15 dias corridos, até ${f(min)} (NR-5, 5.5.3, “b”).`, min);
+  }
+  const lim = p ? antes(p.eleicao) : '', fi = dataOk(ed.inscFim) ? ed.inscFim : '';
+  if (fi && ed.eleicaoData <= fi) poe('edital.eleicaoData', ed.eleicaoData, `A eleição precisa ser depois do fim das inscrições, em ${f(fi)}.`, diaUtil(addDias(fi, 1), uf));
+  if (p && ed.eleicaoData > p.eleicao) poe('edital.eleicaoData', ed.eleicaoData, `A eleição deve ser até ${f(p.eleicao)}, 30 dias antes do fim do mandato (NR-5, 5.5.3, “f”).`, lim >= h && lim > fi ? lim : '');
+  if (dataOk(ed.eleicaoData) && !util(ed.eleicaoData)) poe('edital.eleicaoData', ed.eleicaoData, 'A eleição deve ser em dia normal de trabalho, e esta data cai em fim de semana ou feriado (NR-5, 5.5.3, “g”).', antes(ed.eleicaoData) > fi ? antes(ed.eleicaoData) : diaUtil(ed.eleicaoData, uf));
+  (d.candidatos || []).forEach((c, n) => {
+    if (dataOk(ed.inscIni) && c.inscricao < ed.inscIni) poe('cand.' + n, c.inscricao, `Inscrição antes da abertura, em ${f(ed.inscIni)}.`);
+    if (fi && c.inscricao > fi) poe('cand.' + n, c.inscricao, `Inscrição depois do encerramento, em ${f(fi)}.`);
+  });
+  if (p && !d.primeira && dataOk(po.data) && po.data !== p.posse) poe('posse.data', po.data, `A posse deve ser no primeiro dia útil após o término do mandato: ${f(p.posse)} (NR-5, 5.4.7).`, p.posse);
+  if (dataOk(tr.ini) && tr.fim < tr.ini) poe('treino.fim', tr.fim, 'O término do treinamento está antes do início.', tr.ini);
+  if (dataOk(po.data)) {
+    const k = dataOk(tr.fim) ? 'treino.fim' : 'treino.ini', v = dataOk(tr.fim) ? tr.fim : tr.ini, mx = addDias(po.data, 30);
+    if (!d.primeira && v >= po.data) poe(k, v, `O treinamento deve terminar antes da posse, em ${f(po.data)} (NR-5, 5.7.1).`);
+    if (d.primeira && v > mx) poe(k, v, `Na primeira CIPA, o treinamento vai até 30 dias após a posse: ${f(mx)} (NR-5, 5.7.1.1).`, mx);
+  }
+  return o;
+}
+const ETAPA_SINAL = k => k === 'mandatoFim' ? 0 : k.startsWith('edital') ? 1 : k.startsWith('cand') ? 2 : k.startsWith('posse') ? 5 : 7;
+const aceito = (d, k, x) => { const a = (d.aceites || {})[k]; return a && a.v === x.v && a.t === x.t ? a : null; };
+const sinaisAbertos = d => { const s = sinaisCipa(d); return Object.keys(s).filter(k => !aceito(d, k, s[k])); };
+/* mostra os avisos embaixo de cada data, sem redesenhar a tela (roda a cada data digitada) */
+function sinaliza(pode, refaz) {
+  const d = PROC, s = sinaisCipa(d);
+  $$('#cpF .sinal,#cpF .sinN').forEach(x => x.remove()); $$('#cpF .foraNR').forEach(x => x.classList.remove('foraNR'));
+  const n = {};
+  Object.keys(s).forEach(k => {
+    const x = s[k], a = aceito(d, k, x), el = k.startsWith('cand.') ? $(`#cpF [data-c="${k.slice(5)}.inscricao"]`) : $(`#cpF [data-p="${k}"]`);
+    if (!a) n[ETAPA_SINAL(k)] = (n[ETAPA_SINAL(k)] || 0) + 1;
+    if (!el) return;
+    const b = document.createElement('div'); b.className = 'sinal' + (a ? ' ok' : ''); b.setAttribute('role', 'status');
+    b.innerHTML = a ? `${esc(x.t)} <b>Data mantida por ${esc(a.por)} em ${fmtD(a.em)}.</b>` : `<span>${esc(x.t)}</span>${pode ? `<div>${x.sug ? `<button type="button" class="sm" data-sug>Usar ${fmtD(x.sug)}</button>` : ''}<button type="button" class="sm" data-man>Manter ${fmtD(x.v)}</button></div>` : ''}`;
+    if (!a) el.classList.add('foraNR'); el.insertAdjacentElement('afterend', b);
+    const us = b.querySelector('[data-sug]'), ma = b.querySelector('[data-man]');
+    if (us) us.onclick = () => { setPath(d, k, x.sug); SUJO = true; refaz(ETAPA_SINAL(k)); };
+    if (ma) ma.onclick = () => { d.aceites = Object.assign({}, d.aceites, { [k]: { v: x.v, t: x.t, por: S.user.nome, em: hoje() } }); SUJO = true; sinaliza(pode, refaz); };
+  });
+  Object.keys(n).forEach(e => { const t = $(`#cpF details[data-et="${e}"]>summary b`); if (t) t.insertAdjacentHTML('afterend', `<span class="tag s-ab sinN">${n[e]} data${n[e] > 1 ? 's' : ''} a rever</span>`); });
 }
 function etapa2() {
-  const ed = PROC.edital, av = avisosEdital();
+  const ed = PROC.edital, av = ed.sindicato ? [] : ['Comunique ao sindicato da categoria o início do processo eleitoral e registre a data. Pode ser por meio eletrônico, com confirmação de entrega (NR-5, 5.5.1.1).'];
   return `${inp('edital.cidade', 'Cidade', 'c4')}${inp('edital.data', 'Data do edital', 'c4', 'date')}${inp('edital.eleicaoData', 'Data da eleição', 'c4', 'date')}
    ${inp('edital.inscIni', 'Inscrições – início', 'c4', 'date')}${inp('edital.inscFim', 'Inscrições – término', 'c4', 'date')}${inp('edital.inscLocal', 'Onde se inscrever', 'c4')}
    <div class="c12"><label class="lbl">Locais e horários de votação</label><div id="cLoc"></div></div>
@@ -2508,9 +2553,9 @@ function linhasEdit(box, arr, cols, vazio, rot) {
 function ligaProc(pode, urnas, reus) {
   const d = PROC, v = $('#cpF');
   const rerender = i => { CIPA_ETAPA = i; const y = window.scrollY; renderProc(); window.scrollTo(0, y); };
-  $$('#cpF [data-p]').forEach(el => el.oninput = el.onchange = () => { setPath(d, el.dataset.p, el.value); SUJO = true; });
+  $$('#cpF [data-p]').forEach(el => el.oninput = el.onchange = () => { setPath(d, el.dataset.p, el.value); SUJO = true; if (el.type === 'date') sinaliza(pode, rerender); });
   $$('#cpF [data-ck]').forEach(el => el.onchange = () => { d[el.dataset.ck] = el.checked; SUJO = true; rerender(CIPA_ETAPA); });
-  $$('#cpF [data-c]').forEach(el => el.oninput = () => { const [i, k] = el.dataset.c.split('.'); d.candidatos[+i][k] = el.value; SUJO = true; });
+  $$('#cpF [data-c]').forEach(el => el.oninput = () => { const [i, k] = el.dataset.c.split('.'); d.candidatos[+i][k] = el.value; SUJO = true; if (el.type === 'date') sinaliza(pode, rerender); });
   $$('#cpF [data-tp]').forEach(el => el.onchange = () => { d.treino.presentes[el.dataset.tp] = el.checked; SUJO = true; });
   $$('#cpF details.cet').forEach(x => x.addEventListener('toggle', () => { if (x.open) CIPA_ETAPA = +x.dataset.et; }));
   $$('#cpF .cstep [data-go]').forEach(b => b.onclick = () => { CIPA_ETAPA = +b.dataset.go; renderProc(); const s = $(`details[data-et="${CIPA_ETAPA}"]`); if (s) s.scrollIntoView({ behavior: 'smooth' }); });
@@ -2546,7 +2591,8 @@ function ligaProc(pode, urnas, reus) {
   if (!pode) $$('#cpF input,#cpF textarea,#cpF select,#cpF .add,#cpF [data-del],#cpF [data-rmc],#cpF #cAddC,#cpF #cCal').forEach(x => x.disabled = true);
   const volta = () => sairTela(cipaLista);
   $('#cBack').onclick = volta; $('#cBack0').onclick = volta;
-  if ($('#cSave')) $('#cSave').onclick = async () => { if (await salvaProc()) rerender(CIPA_ETAPA); };
+  if ($('#cSave')) $('#cSave').onclick = async () => { if (!(await salvaProc())) return; rerender(CIPA_ETAPA); const n = sinaisAbertos(d).length; if (n) toast(`Processo salvo, mas há ${n} data(s) fora do que a NR-5 pede. Veja os avisos embaixo das datas.`, 6000); };
+  sinaliza(pode, rerender);
   if ($('#cDel')) $('#cDel').onclick = async () => { if (!(await confirma('Excluir este processo da CIPA (com urnas e reuniões)?', 'Excluir'))) return; for (const r of urnas.concat(reus)) await excluirRegistro(r); await excluirRegistro(S.registros.find(x => x.id === d.id)); SUJO = false; toast('Processo excluído'); cipaLista(); };
 }
 /* foto do candidato: recorte quadrado no centro (sai igual em qualquer tela e no PDF) */
