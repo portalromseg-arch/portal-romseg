@@ -422,7 +422,7 @@ details.cet>summary{padding:16px 20px}details.cet>summary b{color:var(--ink)}
 .uhead{background:var(--gd);border-radius:12px}.ucard img,.ucard .usem{border-color:#d9e6df}
 #urna,.ucard{font-family:inherit}
 @media(max-width:520px){.qb,.qb.qb4{display:grid;grid-template-columns:1fr 1fr}.qb button{padding:0 6px}.ccand{flex-direction:column}}
-.formbar:not(:last-child){position:static;margin:0 0 28px;padding:0;border:0;background:none}
+.formbar:not(:last-child),form:not(:last-child)>.formbar{position:static;margin:0 0 28px;padding:0;border:0;background:none}
 .toolbar input[type=checkbox]{flex:none;min-width:0}.toolbar select{min-width:200px}
 table.ctl .tag{white-space:normal}table.ctl td.tot{border-left:1px solid var(--bd2);border-right:1px solid var(--bd2)}
 @media (max-width:900px){.toast{bottom:190px}.formbar button{padding:9px 13px;flex:1 1 auto}.formbar>div{display:none}}

@@ -94,7 +94,7 @@ As regras ficam em `PERM`, no início do `Codigo.gs`.
 - [x] Auditoria / patrulha – ocorrências com até 1 foto (opcional), relatório em PDF e ações no plano integrado
 - [x] Dados mensais para indicadores, lançados pelo cliente
 - [x] Indicadores (relatório mensal em PDF)
-- [x] Controle de validades – prazos por documento (Administração › Documentos e prazos), alerta 60 dias antes
+- [x] Controle de validades – prazos por documento (Administração › Documentos e prazos), alerta 60 dias antes; cada documento aceita arquivos (PDF, Word, Excel, imagem, até 10 MB, servidor 22), guardados em `EMPRESA / Validades`
 - [x] Mural de avisos e cronograma semanal das técnicas
 - [x] Treinamentos
 

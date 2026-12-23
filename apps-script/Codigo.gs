@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 21;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 22;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 30;              // sem usar por 30 dias, precisa entrar de novo; cada uso renova
 const TENTATIVAS = 5, MIN_BLOQUEIO = 15;   // senha errada: 5 tentativas e o usuário fica 15 minutos bloqueado
@@ -548,6 +548,14 @@ function soMinhasAcoes_(u, ex, o) {
   a[k].forEach((x, i) => { const y = b[k][i]; if (x && y && x.acao && meu(x.resp) && st.indexOf(y.status) >= 0) { n++; livre(x, ['status', 'feitaEm']); livre(y, ['status', 'feitaEm']); } });
   return n > 0 && igual(a) === igual(b);
 }
+/* Qualquer pessoa da equipe pode acrescentar arquivos a um registro do controle de validades, sem mudar nem retirar o que já existe */
+function soMaisArquivos_(u, ex, o) {
+  if (ex.modulo !== 'validade' || ex.excluido === 'Sim' || ehCliente_(u) || !(PERM[u.perfil] || {}).lancar || String(o.data || '').slice(0, 10) !== String(ex.data || '').slice(0, 10)) return false;
+  let a, b; try { a = JSON.parse(ex.json || '{}'); b = JSON.parse(JSON.stringify(o.dados || {})); } catch (e) { return false; }
+  const x = a.anexos || [], y = b.anexos || []; delete a.anexos; delete b.anexos;
+  const plano = v => JSON.stringify(Object.keys(v).sort().map(k => [k, v[k]]));
+  return Array.isArray(y) && y.length > x.length && x.every((f, i) => y[i] && plano(f) === plano(y[i])) && plano(a) === plano(b);
+}
 function salvarRegistro_(u, o, todos) {
   const perm = PERM[u.perfil];
   if (ehCliente_(u) && o.modulo !== 'indicador') throw Error('Sem permissão.');
@@ -577,7 +585,7 @@ function salvarRegistro_(u, o, todos) {
     if (!String(d.descricao || '').trim()) throw Error('RIO sem descrição.');
   }
   if (ex) {
-    if (!(perm.editar === true || (perm.editar === 'proprios' && (ex.criadoPorId ? ex.criadoPorId === u.id : ex.criadoPor === u.login))) && !soMinhasAcoes_(u, ex, o)) throw Error('Sem permissão para alterar este registro.');
+    if (!(perm.editar === true || (perm.editar === 'proprios' && (ex.criadoPorId ? ex.criadoPorId === u.id : ex.criadoPor === u.login))) && !soMinhasAcoes_(u, ex, o) && !soMaisArquivos_(u, ex, o)) throw Error('Sem permissão para alterar este registro.');
     // conflito: alguém salvou depois da versão que este aparelho editou
     if ((o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
   } else if (!perm.lancar) throw Error('Sem permissão para lançar.');
@@ -764,10 +772,16 @@ const ANEXOS_ = { pdf: 'application/pdf', doc: 'application/msword', docx: 'appl
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png' };
 function anexar(token, a) {
   const u = auth_(token); a = a || {};
-  if (a.turma ? PERM[u.perfil].trei !== true : !PERM[u.perfil].tar) throw Error('Sem permissão.');
+  if (a.validade ? ehCliente_(u) || !PERM[u.perfil].lancar : a.turma ? PERM[u.perfil].trei !== true : !PERM[u.perfil].tar) throw Error('Sem permissão.');
   const nome = limpaNome_(a.nome), mime = ANEXOS_[(nome.split('.').pop() || '').toLowerCase()], b64 = String(a.b64 || '');
   if (!mime) throw Error('Tipo de arquivo não aceito. Use PDF, Word, Excel, JPG ou PNG.');
   if (!b64 || b64.length > 14000000) throw Error('O arquivo precisa ter até 10 MB.');
+  if (a.validade) {   // arquivo de um documento do controle de validades: fica na pasta da empresa, em Validades
+    const e = rows_('Empresas').find(x => x.id === String(a.validade)); if (!e) throw Error('Empresa não encontrada. Sincronize e tente de novo.');
+    const ch = 'anx-' + Utilities.getUuid(), aq = pastaValidades_(e).createFile(Utilities.newBlob(Utilities.base64Decode(b64), mime, nome));
+    lock_(() => append_('Midias', { chave: ch, arquivo: aq.getId(), registro: 'validade:' + e.id, mime: mime, criado: agora_(), criadoPor: u.login }));
+    return { chave: ch, nome: nome, mime: mime };
+  }
   const t = rows_('Registros').find(x => (a.turma ? x.id === a.turma && x.modulo === 'treinamento' : x.id === a.tarefa && x.modulo === 'tarefa') && x.excluido !== 'Sim');
   if (!t) throw Error('Registro não encontrado. Sincronize e tente de novo.');
   const chave = 'anx-' + Utilities.getUuid();
@@ -779,10 +793,11 @@ function baixarAnexo(token, chave) {
   const u = auth_(token); if (ehCliente_(u)) throw Error('Sem permissão.');
   const m = rows_('Midias').find(x => x.chave === String(chave)); if (!m || !/^anx-/.test(m.chave)) throw Error('Arquivo não encontrado.');
   const dono = rows_('Registros').find(x => x.id === m.registro);
-  if (!PERM[u.perfil][dono && dono.modulo === 'treinamento' ? 'trei' : 'tar']) throw Error('Sem permissão.');
+  if (!PERM[u.perfil][/^validade:/.test(m.registro) ? 'lancar' : dono && dono.modulo === 'treinamento' ? 'trei' : 'tar']) throw Error('Sem permissão.');
   const b = blobMidia_(m);
   return { mime: m.mime, b64: Utilities.base64Encode(b.getBytes()) };
 }
+function pastaValidades_(e) { return subPasta_(subPasta_(pastaMidias_(), limpaNome_((e.fantasia || e.razao || 'Sem empresa') + (e.codigo ? ' (cód. ' + e.codigo + ')' : ''))), 'Validades'); }
 function pastaTarefa_(t) {
   const e = rows_('Empresas').find(x => x.id === t.empresa) || {};
   return subPasta_(subPasta_(pastaMidias_(), limpaNome_((e.fantasia || e.razao || 'Sem empresa') + (e.codigo ? ' (cód. ' + e.codigo + ')' : ''))), (t.modulo === 'treinamento' ? 'Treinamento ' : 'PGR ') + t.data + ' (' + String(t.id).slice(-4) + ')');

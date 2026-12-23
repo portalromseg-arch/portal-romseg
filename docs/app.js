@@ -3,8 +3,8 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.60';
-const VERSAO_SERVIDOR = 21;   // versão do Codigo.gs que este app espera
+const VERSAO_APP = '0.20.61';
+const VERSAO_SERVIDOR = 22;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -689,7 +689,7 @@ function acoesIntegradas(emp = S.empresaId) {
 /* usuário da equipe com o nome posto como responsável; nome de fora da equipe não gera pendência */
 const respEquipe = nome => nome ? S.usuarios.find(u => u.ativo === 'Sim' && u.perfil !== 'Cliente' && mesmoNome(u.nome, nome)) : null;
 /* o responsável muda a situação da própria ação mesmo sem ter criado o registro (regra soMinhasAcoes_ no servidor, versão 21) */
-const minhaAcao = nome => !ehCliente() && perm().lancar && mesmoNome(nome, S.user.nome) && !servidorVelho();
+const minhaAcao = nome => !ehCliente() && perm().lancar && mesmoNome(nome, S.user.nome) && !(S.versaoServ && S.versaoServ < 21);
 function abreAcao(id, i, volta) {
   const r = S.registros.find(x => x.id === id); if (!r) return;
   if (!podeEditar(r)) {   // responsável que não criou o registro: abre só a situação da ação dele
@@ -3250,7 +3250,7 @@ function validades() {
    <p class="hint" style="margin-top:-6px">${esc(nomeEmp(empresa(S.empresaId)))} · alerta a partir de ${DIAS_AVISO} dias antes do vencimento (CIPA: ${DIAS_CIPA} dias). Toque no documento para registrar uma emissão.</p>
    <div class="cards">${[['vencido', 'Vencidos', 'alert'], ['avencer', 'A vencer', 'alert'], ['ok', 'Em dia', ''], ['sem', 'Sem registro', '']].map(([k, l, c]) => { const n = v.filter(x => x.st === k).length; return `<div class="card ${n && c ? c : ''}"><b>${n}</b><span>${l}</span></div>`; }).join('')}</div>
    <div style="overflow:auto"><table class="list"><thead><tr><th>Documento</th><th>Emissão</th><th>Vencimento</th><th>Situação</th></tr></thead><tbody>
-   ${v.map((x, i) => `<tr class="cl" data-i="${i}"><td><b>${esc(x.doc.nome)}</b><br><span class="hint">${x.doc.meses ? 'Validade: ' + x.doc.meses + ' meses' : 'Validade indeterminada'}${x.posse ? ` · pela posse da gestão ${esc(x.posse.gestao)}` : ''}${x.futura ? ` · nova posse em ${fmtD(x.futura.data)}, a data muda nesse dia` : ''}</span>${x.r && x.r._pendente ? ' <span class="tag s-na"><em class="i i-relogio"></em></span>' : ''}</td>
+   ${v.map((x, i) => `<tr class="cl" data-i="${i}"><td><b>${esc(x.doc.nome)}</b><br><span class="hint">${x.doc.meses ? 'Validade: ' + x.doc.meses + ' meses' : 'Validade indeterminada'}${x.posse ? ` · pela posse da gestão ${esc(x.posse.gestao)}` : ''}${x.futura ? ` · nova posse em ${fmtD(x.futura.data)}, a data muda nesse dia` : ''}${x.r && !x.posse && (x.r.dados.anexos || []).length ? ` · <em class="i i-clipe"></em> ${x.r.dados.anexos.length === 1 ? '1 arquivo' : x.r.dados.anexos.length + ' arquivos'}` : ''}</span>${x.r && x.r._pendente ? ' <span class="tag s-na"><em class="i i-relogio"></em></span>' : ''}</td>
      <td style="white-space:nowrap">${x.d && !x.d.naoAplica ? fmtD(x.d.emissao) : '—'}</td>
      <td style="white-space:nowrap">${x.d && !x.d.naoAplica ? (x.d.vencimento ? fmtD(x.d.vencimento) : '<span class="hint">Indeterminada</span>') : '—'}</td><td>${tagVal(x)}</td></tr>`).join('')}
    </tbody></table></div>`;
@@ -3264,6 +3264,9 @@ function validadeForm(nome, editId) {
   const hist = S.registros.filter(r => r.empresa === S.empresaId && r.modulo === 'validade' && !r.excluido && r.dados.doc === nome)
     .sort((a, b) => (b.dados.emissao || '').localeCompare(a.dados.emissao || '') || b.criado.localeCompare(a.criado));
   const ed = editId ? hist.find(r => r.id === editId) : null, d = ed ? ed.dados : {};
+  // arquivos: qualquer pessoa da equipe acrescenta; só quem pode corrigir o registro retira. Os novos sobem ao salvar.
+  let anx = (d.anexos || []).slice(), novos = [];
+  const podeAnx = !ehCliente() && perm().lancar;
   const pode = ed ? podeEditar(ed) : perm().lancar, vp = ed ? null : (validadesDe(S.empresaId).find(x => x.doc.nome === nome) || {}).posse;
   $('#view').innerHTML = topo(doc.nome) + `${vp ? `<div class="aviso">Data atualizada pelo processo da CIPA: posse da gestão <b>${esc(vp.gestao)}</b> em <b>${fmtD(vp.data)}</b>, com mandato até <b>${fmtD(vp.fim)}</b>. Não é preciso registrar aqui.</div>` : ''}<form id="fV"><div class="sec"><h2>${ed ? 'Corrigir registro' : 'Registrar emissão'}</h2><div class="in">
    <div class="c12 hint">${esc(nomeEmp(empresa(S.empresaId)))} · ${doc.meses ? `Validade de ${doc.meses} meses: o vencimento é calculado pela data de emissão.` : 'Validade indeterminada.'}</div>
@@ -3271,21 +3274,57 @@ function validadeForm(nome, editId) {
    <div class="f c4"><label>Vencimento</label><input id="venc" readonly value="${esc(d.vencimento ? fmtD(d.vencimento) : '')}" placeholder="${doc.meses ? 'Informe a emissão' : 'Indeterminada'}"></div>
    <div class="f c4"><label>Responsável / elaborado por</label><input ${LS_RESP} name="responsavel" value="${esc(d.responsavel)}"></div>
    <div class="f c12"><label>Observações</label><textarea name="obs">${esc(d.obs != null ? d.obs : doc.meses ? '' : INDET)}</textarea></div>
-   <div class="f c12"><div class="opts"><label><input type="checkbox" name="naoAplica" ${d.naoAplica ? 'checked' : ''}>Este documento não se aplica a esta empresa</label></div></div>
+   <div class="f c12"><div class="opts"><label><input type="checkbox" name="naoAplica" ${d.naoAplica ? 'checked' : ''}>Este documento não se aplica a esta empresa</label>${podeAnx ? '<label id="vL"><em class="i i-clipe"></em> Anexar documento ou imagem<input type="file" id="vF" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" multiple hidden></label>' : ''}</div><div id="vA" style="margin-top:8px"></div></div>
   </div></div>
-  <div class="formbar">${ed && perm().excluir ? '<button type="button" class="dan" id="bDel">Excluir registro</button>' : ''}<div style="flex:1"></div><button type="button" id="bV">Voltar</button>${pode ? '<button class="pri">Salvar</button>' : ''}</div></form>
-  ${hist.length ? `<div class="grp">Histórico</div><table class="list"><tbody>${hist.map(r => `<tr class="cl" data-id="${esc(r.id)}"><td>${r.dados.naoAplica ? 'Não se aplica' : 'Emissão ' + fmtD(r.dados.emissao)}${r.dados.vencimento ? ' · vence ' + fmtD(r.dados.vencimento) : ''}<br><span class="hint">${esc(r.criadoPor)}${r.dados.obs ? ' · ' + esc(r.dados.obs) : ''}</span></td><td style="text-align:right">${r.id === editId ? '<b>editando</b>' : '<em class="i i-lapis"></em>'}</td></tr>`).join('')}</tbody></table>` : ''}`;
+  <div class="formbar">${ed && perm().excluir ? '<button type="button" class="dan" id="bDel">Excluir registro</button>' : ''}<div style="flex:1"></div><button type="button" id="bV">Voltar</button>${pode || podeAnx ? '<button class="pri">Salvar</button>' : ''}</div></form>
+  ${hist.length ? `<div class="grp">Histórico</div><table class="list"><tbody>${hist.map(r => `<tr class="cl" data-id="${esc(r.id)}"><td>${r.dados.naoAplica ? 'Não se aplica' : 'Emissão ' + fmtD(r.dados.emissao)}${r.dados.vencimento ? ' · vence ' + fmtD(r.dados.vencimento) : ''}<br><span class="hint">${esc(r.criadoPor)}${r.dados.obs ? ' · ' + esc(r.dados.obs) : ''}</span>${(r.dados.anexos || []).map(a => `<br><button type="button" class="lnk" data-va="${esc(a.chave)}" data-nm="${esc(a.nome)}"><em class="i i-clipe"></em> ${esc(a.nome)}</button>`).join('')}</td><td style="text-align:right">${r.id === editId ? '<b>editando</b>' : '<em class="i i-lapis"></em>'}</td></tr>`).join('')}</tbody></table>` : ''}`;
   const f = $('#fV');
   const calc = () => { $('#venc').value = f.naoAplica.checked ? '' : doc.meses && f.emissao.value ? fmtD(addMeses(f.emissao.value, doc.meses)) : doc.meses ? '' : 'Indeterminada'; };
   calc(); f.oninput = () => { SUJO = true; calc(); };
-  if (!pode) $$('#fV input,#fV textarea').forEach(x => x.disabled = true);
+  if (!pode) $$('#fV input:not([type=file]),#fV textarea').forEach(x => x.disabled = true);
+  const abreAnx = () => $$('[data-va]').forEach(b => b.onclick = ev => { ev.stopPropagation(); verArquivo(b.dataset.va, b.dataset.nm); });
+  const mostraAnx = () => {
+    $('#vA').innerHTML = anx.map((a, i) => `<div class="tax" style="max-width:520px"><button type="button" class="lnk" data-va="${esc(a.chave)}" data-nm="${esc(a.nome)}"><em class="i i-doc"></em> ${esc(a.nome)}</button><span>${esc(a.por)} · ${fmtD(a.em)}</span>${pode ? `<button type="button" class="lnk dan" data-vr="${i}" aria-label="Retirar arquivo">✕</button>` : ''}</div>`).join('')
+      + novos.map((a, i) => `<div class="tax" style="max-width:520px"><em class="i i-doc"></em> ${esc(a.name)}<span>Será enviado ao salvar</span><button type="button" class="lnk dan" data-vn="${i}" aria-label="Retirar arquivo">✕</button></div>`).join('');
+    $$('[data-vr]').forEach(b => b.onclick = async () => { if (await confirma('Retirar este arquivo do registro? Ele continua no Drive.', 'Retirar')) { anx.splice(+b.dataset.vr, 1); SUJO = true; mostraAnx(); } });
+    $$('[data-vn]').forEach(b => b.onclick = () => { novos.splice(+b.dataset.vn, 1); mostraAnx(); });
+    abreAnx();
+  };
+  mostraAnx();
+  if ($('#vF')) $('#vF').onchange = e => {
+    const fs = [...e.target.files]; e.target.value = ''; if (!fs.length) return;
+    if (!navigator.onLine) return toast('Para anexar arquivos é preciso estar conectado.', 5000);
+    if (servidorVelho()) return toast('Para anexar aqui, atualize antes o servidor (Código.gs, versão 22).', 6000);
+    if (fs.some(x => !/\.(pdf|docx?|xlsx?|jpe?g|png)$/i.test(x.name))) return toast('Use PDF, Word, Excel, JPG ou PNG.', 5000);
+    if (fs.some(x => x.size > 10e6)) return toast('Cada arquivo precisa ter até 10 MB.', 5000);
+    novos = novos.concat(fs); SUJO = true; mostraAnx();
+  };
+  // envia os escolhidos; se um falhar, os que já subiram ficam na lista e a tela continua aberta
+  const enviaAnx = async () => {
+    while (novos.length) {
+      if (!navigator.onLine) { toast('Sem internet para enviar o arquivo. Tente de novo ou retire o arquivo para salvar.', 6000); return false; }
+      let x; try { x = await call('Enviando arquivo…', 'anexar', S.token, { validade: S.empresaId, nome: novos[0].name, b64: await lerB64(novos[0]) }); } catch (e) { mostraAnx(); return false; }
+      anx.push({ chave: x.chave, nome: x.nome, por: S.user.nome, em: hoje() }); novos.shift(); mostraAnx();
+    }
+    return true;
+  };
+  // só acrescenta os arquivos ao registro que já existe
+  const soAnexa = async reg => { const tinha = (reg.dados.anexos || []).map(a => a.chave); if (!(await enviaAnx())) return; const n = S.registros.find(x => x.id === reg.id) || reg, dd = JSON.parse(JSON.stringify(n.dados));
+    dd.anexos = (dd.anexos || []).concat(anx.filter(a => !tinha.includes(a.chave))); await salvarRegistro('validade', n.id, n.data, dd); SUJO = false; toast('Arquivo anexado'); validades(); };
   ligaVolta(validades); $('#bV').onclick = () => sairTela(validades);
   $$('tr[data-id]').forEach(tr => tr.onclick = () => sairTela(() => validadeForm(nome, tr.dataset.id)));
   f.onsubmit = async e => {
     e.preventDefault();
-    const na = f.naoAplica.checked, em = f.emissao.value;
+    if (!pode) return novos.length || anx.length > (d.anexos || []).length ? soAnexa(ed) : toast('Escolha o arquivo para anexar.');
+    const na = f.naoAplica.checked, temArq = novos.length || anx.length; let em = f.emissao.value, fimP = '';
+    if (!ed && !na && !em && temArq) {   // só o arquivo, sem data: vai para o registro que está valendo
+      if (vp) { em = vp.data; fimP = vp.fim; }
+      else if (hist[0]) { const h0 = hist[0]; if (await confirma(`Você não informou uma nova data de emissão. Anexar ao registro atual (${h0.dados.naoAplica ? 'não se aplica' : 'emissão de ' + fmtD(h0.dados.emissao)})?`, 'Anexar')) return soAnexa(h0); return; }
+    }
     if (!na && !/^\d{4}-\d{2}-\d{2}$/.test(em)) return toast('Informe a data de emissão.');
-    const dados = { doc: doc.nome, meses: doc.meses, emissao: na ? '' : em, vencimento: !na && doc.meses ? addMeses(em, doc.meses) : '', responsavel: f.responsavel.value.trim(), obs: f.obs.value.trim(), naoAplica: na };
+    const dados = { doc: doc.nome, meses: doc.meses, emissao: na ? '' : em, vencimento: fimP || (!na && doc.meses ? addMeses(em, doc.meses) : ''), responsavel: f.responsavel.value.trim(), obs: f.obs.value.trim(), naoAplica: na };
+    if (!(await enviaAnx())) return;
+    if (anx.length) dados.anexos = anx;
     await salvarRegistro('validade', ed && ed.id, em || hoje(), dados);
     SUJO = false; toast('Validade registrada'); validades();
   };
