@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 20;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 21;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 30;              // sem usar por 30 dias, precisa entrar de novo; cada uso renova
 const TENTATIVAS = 5, MIN_BLOQUEIO = 15;   // senha errada: 5 tentativas e o usuário fica 15 minutos bloqueado
@@ -534,6 +534,20 @@ function regPub_(r) {
     atualizado: r.atualizado, atualizadoPor: r.atualizadoPor, excluido: r.excluido === 'Sim' };
 }
 
+/* Quem é o responsável por uma ação (plano, RIO, auditoria ou CIPA) pode mudar só a situação dela, mesmo sem ter criado o registro.
+   Compara o que está gravado com o que chegou: qualquer outra diferença, ou ação de outra pessoa, continua barrada. */
+function soMinhasAcoes_(u, ex, o) {
+  if (ex.excluido === 'Sim' || ehCliente_(u) || !(PERM[u.perfil] || {}).lancar || String(o.data || '').slice(0, 10) !== String(ex.data || '').slice(0, 10)) return false;
+  const nm = t => normUser_(t).replace(/\s+/g, ' '), meu = t => !!nm(t) && nm(t) === nm(u.nome), k = { rio: 'plano', auditoria: 'itens', cipa: 'deliberacoes' }[ex.modulo];
+  let a, b; try { a = JSON.parse(ex.json || '{}'); b = JSON.parse(JSON.stringify(o.dados || {})); } catch (e) { return false; }
+  const livre = (x, campos) => { campos.forEach(c => delete x[c]); }, igual = v => JSON.stringify(v, (c, y) => y && typeof y === 'object' && !Array.isArray(y) ? Object.keys(y).sort().reduce((n, z) => { n[z] = y[z]; return n; }, {}) : y);
+  const st = ['Aberta', 'Pendente', 'Em andamento', 'Concluída'];
+  if (ex.modulo === 'plano') { if (!meu(a.responsavel) || st.indexOf(b.status) < 0) return false; livre(a, ['status', 'conclusao']); livre(b, ['status', 'conclusao']); return igual(a) === igual(b); }
+  if (!k || !Array.isArray(a[k]) || !Array.isArray(b[k]) || a[k].length !== b[k].length) return false;
+  let n = 0;
+  a[k].forEach((x, i) => { const y = b[k][i]; if (x && y && x.acao && meu(x.resp) && st.indexOf(y.status) >= 0) { n++; livre(x, ['status', 'feitaEm']); livre(y, ['status', 'feitaEm']); } });
+  return n > 0 && igual(a) === igual(b);
+}
 function salvarRegistro_(u, o, todos) {
   const perm = PERM[u.perfil];
   if (ehCliente_(u) && o.modulo !== 'indicador') throw Error('Sem permissão.');
@@ -563,7 +577,7 @@ function salvarRegistro_(u, o, todos) {
     if (!String(d.descricao || '').trim()) throw Error('RIO sem descrição.');
   }
   if (ex) {
-    if (!(perm.editar === true || (perm.editar === 'proprios' && (ex.criadoPorId ? ex.criadoPorId === u.id : ex.criadoPor === u.login)))) throw Error('Sem permissão para alterar este registro.');
+    if (!(perm.editar === true || (perm.editar === 'proprios' && (ex.criadoPorId ? ex.criadoPorId === u.id : ex.criadoPor === u.login))) && !soMinhasAcoes_(u, ex, o)) throw Error('Sem permissão para alterar este registro.');
     // conflito: alguém salvou depois da versão que este aparelho editou
     if ((o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
   } else if (!perm.lancar) throw Error('Sem permissão para lançar.');

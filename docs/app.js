@@ -3,8 +3,8 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.54';
-const VERSAO_SERVIDOR = 20;   // versão do Codigo.gs que este app espera
+const VERSAO_APP = '0.20.55';
+const VERSAO_SERVIDOR = 21;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -626,7 +626,7 @@ function home() {
   // no fim da lista, as concluídas nos últimos 30 dias, para mostrar a data realizada (não entram no número do quadro)
   const abX = acoesIntegradas().filter(x => !feitaAc(x)).sort((x, y) => (x.a.prazo || '9').localeCompare(y.a.prazo || '9')).concat(acoesIntegradas().filter(x => feitaAc(x) && x.feita >= addDias(hoje(), -30)).sort((x, y) => y.feita.localeCompare(x.feita)));
   const quadros = [
-    ...(podePend() ? [{ k: 'pend', t: 'Pendências da equipe', tit: 'Pendências da equipe Romseg', n: pendencias(e.id).length, d: 'O que a equipe da Romseg ainda precisa resolver neste cliente: pendências registradas, inspeções e auditorias não finalizadas, RIOs com ação em aberto, CIPA atrasada, etapas do PGR e visitas sem confirmação.', html: listaPend(e.id) }] : []),
+    ...(podePend() ? [{ k: 'pend', t: 'Pendências da equipe', tit: 'Pendências da equipe Romseg', n: pendencias(e.id).length, d: 'O que a equipe da Romseg ainda precisa resolver neste cliente: pendências registradas, ações com responsável da equipe, inspeções e auditorias não finalizadas, RIOs com ação em aberto, CIPA atrasada, etapas do PGR e visitas sem confirmação.', html: listaPend(e.id) }] : []),
     { k: 'ab', t: 'Ações abertas', d: 'Medidas do plano de ação da empresa ainda não concluídas; as atrasadas aparecem primeiro. Vêm dos RIOs, das auditorias, das reuniões da CIPA e do que foi lançado direto no Plano de ação.', n: abertas.length, sub: atr ? `${atr} ${atr === 1 ? 'atrasada' : 'atrasadas'}` : '', lin: [], html: tabAc(abX), vazio: 'Nenhuma ação aberta.' },
     { k: 'rio', t: 'RIOs em aberto', d: 'RIO em aberto é o que foi começado e ainda não foi salvo. Os já salvos aparecem aqui enquanto tiverem ação em aberto.', n: riosAb, sub: riosAc.length ? `${riosAc.length} com ação em aberto` : '', lin: rasc.map(linRasc).concat(riosAc.map(r => `<tr class="cl" data-rio="${esc(r.id)}"><td><b>RIO ${numStr(r.dados)}</b> · ${esc(r.dados.tipoOcorr)}<br><span class="hint">${esc([fmtD(r.dados.data), r.dados.nome, r.dados.local].filter(Boolean).join(' · '))}</span></td><td>${tagRio(r.dados)}</td></tr>`)), vazio: 'Nenhum RIO em aberto nem com ação em aberto.' },
     { k: 'val', t: 'Validades em alerta', d: `Documentos da empresa vencidos ou que vencem em até ${DIAS_AVISO} dias (CIPA: ${DIAS_CIPA} dias).`, n: vv.length + va.length, lin: vv.concat(va).sort((a, b) => a.d.vencimento.localeCompare(b.d.vencimento)).map(x => `<tr class="cl" data-vd="${esc(x.doc.nome)}"><td><b>${esc(x.doc.nome)}</b><br><span class="hint">Vencimento: ${fmtD(x.d.vencimento)}</span></td><td>${tagVal(x)}</td></tr>`), vazio: `Nenhum documento vencido ou perto de vencer.` },
@@ -669,24 +669,33 @@ const ST_PLANO = ['Aberta', 'Em andamento', 'Concluída'];
 let PF = 'abertas', PQ = '';
 /* Plano integrado = ações lançadas direto + ações do plano de cada RIO (e, depois, dos outros módulos) */
 const ST_DE_RIO = s => s === 'Pendente' || !s ? 'Aberta' : s, ST_PARA_RIO = s => s === 'Aberta' ? 'Pendente' : s;
-function acoesIntegradas() {
-  const out = regsEmp('plano').map(r => ({ r, a: r.dados, tipo: 'plano', feita: r.dados.conclusao || '' }));
-  regsEmp('rio').forEach(r => (r.dados.plano || []).forEach((p, i) => {
+function acoesIntegradas(emp = S.empresaId) {
+  const regsDe = mod => S.registros.filter(r => r.empresa === emp && r.modulo === mod && !r.excluido);
+  const out = regsDe('plano').map(r => ({ r, a: r.dados, tipo: 'plano', feita: r.dados.conclusao || '' }));
+  regsDe('rio').forEach(r => (r.dados.plano || []).forEach((p, i) => {
     if (!p.acao) return;
     out.push({ r, i, tipo: 'rio', feita: p.feitaEm || '', a: { acao: p.acao, origem: 'RIO ' + numStr(r.dados), responsavel: p.resp, prazo: p.termino, status: ST_DE_RIO(p.status) } });
   }));
-  regsEmp('auditoria').forEach(r => (r.dados.itens || []).forEach((p, i) => {
+  regsDe('auditoria').forEach(r => (r.dados.itens || []).forEach((p, i) => {
     if (!p.acao) return;
     out.push({ r, i, tipo: 'auditoria', feita: p.feitaEm || '', a: { acao: p.acao, origem: 'Auditoria ' + fmtD(r.dados.data) + ' – ocorrência ' + (i + 1), responsavel: p.resp, prazo: p.prazo, status: p.status || 'Aberta' } });
   }));
-  regsEmp('cipa').filter(r => r.dados.tipo === 'reuniao').forEach(r => (r.dados.deliberacoes || []).forEach((p, i) => {
+  regsDe('cipa').filter(r => r.dados.tipo === 'reuniao').forEach(r => (r.dados.deliberacoes || []).forEach((p, i) => {
     if (!p.acao) return;
     out.push({ r, i, tipo: 'cipa', feita: p.feitaEm || '', a: { acao: p.acao, origem: 'CIPA – reunião ' + fmtD(r.dados.data), responsavel: p.resp, prazo: p.prazo, status: ST_DE_RIO(p.status) } });
   }));
   return out;
 }
+/* usuário da equipe com o nome posto como responsável; nome de fora da equipe não gera pendência */
+const respEquipe = nome => nome ? S.usuarios.find(u => u.ativo === 'Sim' && u.perfil !== 'Cliente' && mesmoNome(u.nome, nome)) : null;
+/* o responsável muda a situação da própria ação mesmo sem ter criado o registro (regra soMinhasAcoes_ no servidor, versão 21) */
+const minhaAcao = nome => !ehCliente() && perm().lancar && mesmoNome(nome, S.user.nome) && !servidorVelho();
 function abreAcao(id, i, volta) {
   const r = S.registros.find(x => x.id === id); if (!r) return;
+  if (!podeEditar(r)) {   // responsável que não criou o registro: abre só a situação da ação dele
+    const mi = acoesIntegradas(r.empresa).filter(x => x.r.id === id && minhaAcao(x.a.responsavel)), semI = i === '' || i === undefined, x = mi.find(y => y.tipo === 'plano' || (!semI && y.i === +i)) || (semI && mi[0]);
+    if (x) return acaoPend(x, volta || plano);
+  }
   if (r.modulo === 'cipa') return carregaProc(r.dados.proc).then(pp => { PROC = pp; reuniaoForm(r.id); });
   r.modulo === 'rio' ? acaoRio(r, +i) : r.modulo === 'auditoria' ? acaoAud(r, +i) : planoForm(r, volta);
 }
@@ -716,6 +725,24 @@ function plano() {
   if ($('#bNova')) $('#bNova').onclick = () => planoForm();
   $$('tr[data-id]').forEach(tr => tr.onclick = () => abreAcao(tr.dataset.id, tr.dataset.i));
   window.scrollTo(0, 0);
+}
+/* Situação de uma ação, seja qual for a origem: aberta pelas pendências ou por quem é o responsável */
+function acaoPend(x, volta) {
+  const { r, a } = x, pode = podeEditar(r) || minhaAcao(a.responsavel);
+  dialogo(`<h3 style="margin-top:0">Ação</h3><p class="hint" style="margin-bottom:4px">${esc(nomeEmp(empresa(r.empresa)))} · ${esc(fonteAc(x))}</p><p style="margin-top:0"><b>${esc(a.acao)}</b></p>
+   <p class="hint">Responsável: ${esc(a.responsavel) || '—'} · Prazo: ${fmtD(a.prazo) || 'sem prazo'} · Pedida por ${esc(nomeUsr(r.criadoPorId))}</p>
+   <div class="f"><label>Situação</label><select id="aSt" ${pode ? '' : 'disabled'}>${ST_PLANO.map(t => `<option ${(a.status || 'Aberta') === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+   <div class="dlgbar"><button id="aF">Fechar</button><button id="aR">Abrir a origem</button>${pode ? '<button id="aS">Salvar</button>' + (a.status === 'Concluída' ? '' : '<button class="pri" id="aC">Concluir</button>') : ''}</div>`, fim => {
+    const grava = async st => {
+      const n = S.registros.find(y => y.id === r.id), d = JSON.parse(JSON.stringify(n.dados));
+      if (r.modulo === 'plano') { d.status = st; d.conclusao = st === 'Concluída' ? d.conclusao || hoje() : ''; }
+      else { const p = (d[LISTA_ACOES[r.modulo]] || [])[x.i]; if (!p || p.acao !== a.acao) { fim(); toast('Este registro mudou. Abra a ação de novo.', 5000); return volta(); } p.status = r.modulo === 'auditoria' ? st : ST_PARA_RIO(st); }
+      fim(); await salvarRegistro(r.modulo, r.id, n.data, d); toast(st === 'Concluída' ? 'Ação concluída' : 'Situação atualizada'); volta();
+    };
+    $('#aF').onclick = () => fim();
+    $('#aR').onclick = () => { fim(); r.modulo === 'cipa' ? carregaProc(r.dados.proc).then(pp => { PROC = pp; reuniaoForm(r.id); }) : r.modulo === 'rio' ? rioForm(r.id) : r.modulo === 'auditoria' ? audForm(r.id) : planoForm(r, volta); };
+    if ($('#aS')) $('#aS').onclick = () => grava($('#aSt').value); if ($('#aC')) $('#aC').onclick = () => grava('Concluída');
+  });
 }
 /* Ação que veio de um RIO: muda a situação aqui mesmo ou abre o RIO */
 function acaoRio(r, i) {
@@ -4302,11 +4329,15 @@ function pendencias(empId) {
   const nome = r => { const n = nomeUsr(r.criadoPorId); return n === '—' ? r.criadoPor || '—' : n; };
   const add = (tipo, r, txt, quemId, quem, x = {}) => { const dias = Math.max(0, difDias(x.desde || diaLocal(r.atualizado || r.criado), h)), atrasada = x.prazo ? x.prazo < h : !!x.atrasada;
     out.push({ tipo, r, txt, quemId, quem, dias, prazo: x.prazo || '', atrasada, dest: atrasada || (!x.prazo && dias >= DIAS_PARADA) }); };
+  // ações do plano, dos RIOs, das auditorias e da CIPA com responsável da equipe: uma linha para cada, até concluir
+  const acs = acoesIntegradas(empId).filter(x => !feitaAc(x)).map(x => ({ x, u: respEquipe(x.a.responsavel) })), semEq = new Set(acs.filter(y => !y.u).map(y => y.x.r.id));
+  acs.filter(y => y.u).forEach(({ x, u }) => { add('acao', x.r, `${x.a.acao} (${fonteAc(x)})`, u.id, u.nome, { prazo: x.a.prazo, desde: diaLocal(x.r.criado) }); out[out.length - 1].ac = x; });
   regs.forEach(r => {
     const d = r.dados;
     if (r.modulo === 'inspecao' && d.status !== 'Finalizada') add('inspecao', r, `Inspeção de ${fmtD(d.data)} não finalizada (${modeloCL(d).nome})`, r.criadoPorId, nome(r));
     if (r.modulo === 'auditoria' && d.status !== 'Finalizada') add('auditoria', r, `Auditoria de ${fmtD(d.data)} não finalizada`, r.criadoPorId, nome(r));
-    if (r.modulo === 'rio' && (rioAb(d).length || !rioPlano(d).length)) { const ab = rioAb(d); add('rio', r, `RIO ${numStr(d)}: ${ab.length ? (ab.length === 1 ? '1 ação' : ab.length + ' ações') + ' em aberto' : 'sem plano de ação'}`, r.criadoPorId, nome(r), { atrasada: ab.some(a => a.termino && a.termino < h) }); }
+    if (r.modulo === 'rio' && (rioAb(d).length ? semEq.has(r.id) : !rioPlano(d).length)) {   // com todas as ações abertas já listadas por responsável, o resumo do RIO não repete
+      const ab = rioAb(d); add('rio', r, `RIO ${numStr(d)}: ${ab.length ? (ab.length === 1 ? '1 ação' : ab.length + ' ações') + ' em aberto' : 'sem plano de ação'}`, r.criadoPorId, nome(r), { atrasada: ab.some(a => a.termino && a.termino < h) }); }
     if (r.modulo === 'cipa' && (d.tipo || 'processo') === 'processo') {
       const pz = prazoEstab(d); if (pz && pz.fim < h) return;
       const reus = reunioesDe(r.id), et = etapasCipa(Object.assign(procBlank(), comMandato(d, r.empresa)), reus), atr = ETAPAS_CIPA.filter((_, i) => et[i] === 'atr');
@@ -4322,17 +4353,17 @@ function pendencias(empId) {
 }
 /* conteúdo do quadro "Pendências da equipe" na tela da empresa */
 /* quem pediu: só existe quando a atividade foi passada por alguém (pendência, tarefa do PGR ou visita) */
-const solicPend = x => ['pendencia', 'tarefa', 'visita'].includes(x.tipo) ? nomeUsr(x.r.criadoPorId) : '—';
+const solicPend = x => ['pendencia', 'tarefa', 'visita', 'acao'].includes(x.tipo) ? nomeUsr(x.r.criadoPorId) : '—';
 const prevPend = x => x.prazo || (x.tipo === 'visita' ? x.r.dados.data : x.tipo === 'rio' ? rioPlano(x.r.dados).filter(a => a.status !== 'Concluída' && a.termino).map(a => a.termino).sort()[0] || '' : '');
 function listaPend(empId) {
   const ok = regsEmp('pendencia').filter(r => r.dados.status === 'Concluída' && r.dados.concluidaEm >= addDias(hoje(), -30)).sort((a, b) => b.dados.concluidaEm.localeCompare(a.dados.concluidaEm));   // concluídas nos últimos 30 dias
   const l = pendencias(empId), nova = perm().pend ? '<button class="sm" id="pNova">+ Registrar pendência</button>' : '', hist = regsEmp('pendencia').length ? '<button class="sm" id="pHist">Concluídas</button>' : '';
-  return `<div class="plista">${nova || hist ? `<div class="cbtns">${nova}${hist}</div>` : ''}${l.length || ok.length ? `<table class="tpend"><thead><tr>${['Atividade', 'Solicitante', 'Executante', 'Data prevista', 'Data realizada', ''].map(t => `<th scope="col">${t}</th>`).join('')}</tr></thead><tbody>${l.map((x, i) => `<tr class="cl" data-pd="${i}"><td><b>${esc(x.txt)}</b>${x.r._pendente ? '<br><span class="hint">aguardando envio</span>' : ''}</td><td data-l="Solicitante">${esc(solicPend(x))}</td><td data-l="Executante">${esc(x.quem)}</td><td data-l="Data prevista" class="${x.atrasada ? 'atras' : ''}"><span>${fmtD(prevPend(x)) || '—'}${x.dest ? `<br><span class="tag s-nc">${x.atrasada ? 'Atrasada' : 'Parada ' + haDias(x.dias)}</span>` : ''}</span></td><td data-l="Data realizada">—</td><td>${x.tipo === 'pendencia' && perm().pend ? `<button class="sm" data-pc="${i}">Concluir</button>` : ''}</td></tr>`).join('')}${ok.map(r => { const d = r.dados; return `<tr class="cl" data-pk="${esc(r.id)}"><td><b>${esc(d.texto)}</b></td><td data-l="Solicitante">${esc(nomeUsr(r.criadoPorId))}</td><td data-l="Executante">${esc(d.concluidaPor || nomeUsr(d.resp))}</td><td data-l="Data prevista">${fmtD(d.prazo) || '—'}</td><td data-l="Data realizada">${fmtD(d.concluidaEm)}</td><td><span class="tag s-ok">Concluída</span></td></tr>`; }).join('')}</tbody></table>` : '<p class="hint" style="margin:0;padding-bottom:12px">Nenhuma pendência neste cliente.</p>'}</div>`;
+  return `<div class="plista">${nova || hist ? `<div class="cbtns">${nova}${hist}</div>` : ''}${l.length || ok.length ? `<table class="tpend"><thead><tr>${['Atividade', 'Solicitante', 'Executante', 'Data prevista', 'Data realizada', ''].map(t => `<th scope="col">${t}</th>`).join('')}</tr></thead><tbody>${l.map((x, i) => `<tr class="cl" data-pd="${i}"><td><b>${esc(x.txt)}</b>${x.r._pendente ? '<br><span class="hint">aguardando envio</span>' : ''}</td><td data-l="Solicitante">${esc(solicPend(x))}</td><td data-l="Executante">${esc(x.quem)}</td><td data-l="Data prevista" class="${x.atrasada ? 'atras' : ''}"><span>${fmtD(prevPend(x)) || '—'}${x.dest ? `<br><span class="tag s-nc">${x.atrasada ? 'Atrasada' : 'Parada ' + haDias(x.dias)}</span>` : ''}</span></td><td data-l="Data realizada">—</td><td>${(x.tipo === 'pendencia' && perm().pend) || (x.ac && (podeEditar(x.r) || minhaAcao(x.ac.a.responsavel))) ? `<button class="sm" data-pc="${i}">Concluir</button>` : ''}</td></tr>`).join('')}${ok.map(r => { const d = r.dados; return `<tr class="cl" data-pk="${esc(r.id)}"><td><b>${esc(d.texto)}</b></td><td data-l="Solicitante">${esc(nomeUsr(r.criadoPorId))}</td><td data-l="Executante">${esc(d.concluidaPor || nomeUsr(d.resp))}</td><td data-l="Data prevista">${fmtD(d.prazo) || '—'}</td><td data-l="Data realizada">${fmtD(d.concluidaEm)}</td><td><span class="tag s-ok">Concluída</span></td></tr>`; }).join('')}</tbody></table>` : '<p class="hint" style="margin:0;padding-bottom:12px">Nenhuma pendência neste cliente.</p>'}</div>`;
 }
 function ligaPend(volta) {
   const l = podePend() ? pendencias(S.empresaId) : [];
-  $$('[data-pd]').forEach(b => b.onclick = () => { const x = l[+b.dataset.pd]; ({ inspecao: () => inspForm(x.r.id), auditoria: () => audForm(x.r.id), rio: () => rioForm(x.r.id), cipa: () => cipaProc(x.r.id), visita: () => abrirVisita(x.r), tarefa: () => tarVer(x.r.id), pendencia: () => pendForm(x.r, volta) })[x.tipo](); });
-  $$('[data-pc]').forEach(b => b.onclick = ev => { ev.stopPropagation(); pendConclui(l[+b.dataset.pc].r, volta); });
+  $$('[data-pd]').forEach(b => b.onclick = () => { const x = l[+b.dataset.pd]; ({ inspecao: () => inspForm(x.r.id), auditoria: () => audForm(x.r.id), rio: () => rioForm(x.r.id), cipa: () => cipaProc(x.r.id), visita: () => abrirVisita(x.r), tarefa: () => tarVer(x.r.id), acao: () => acaoPend(x.ac, volta), pendencia: () => pendForm(x.r, volta) })[x.tipo](); });
+  $$('[data-pc]').forEach(b => b.onclick = ev => { ev.stopPropagation(); const x = l[+b.dataset.pc]; x.ac ? acaoPend(x.ac, volta) : pendConclui(x.r, volta); });
   $$('[data-pk]').forEach(t => t.onclick = () => pendForm(S.registros.find(r => r.id === t.dataset.pk), volta));
   if ($('#pNova')) $('#pNova').onclick = () => pendForm(null, volta);
   if ($('#pHist')) $('#pHist').onclick = pendHist;
@@ -5193,9 +5224,9 @@ function mural() {
   // solicitações: o administrador vê as que faltam alocar; os outros acompanham as próprias (pendentes e respondidas nos últimos 7 dias)
   const solP = isAdm() ? solAbertas() : [], solM = perm().sol && !isAdm() ? solTodas().filter(r => r.criadoPorId === S.user.id && (stSol(r) === 'Pendente' || (r.dados.status !== 'Cancelada' && diaLocal(r.dados.decididoEm) >= addDias(h, -7)))) : [];
   const linhaSol = r => `<tr class="cl" data-sol="${esc(r.id)}"><td><b>${esc(nomeEmp(empresa(r.empresa)))}</b><br><span class="hint">${esc(txtSol(r))}${isAdm() ? ' · ' + esc(nomeUsr(r.criadoPorId)) : ''}</span></td><td>${isAdm() ? `<span class="tag ${r.dados.data < h ? 's-nc' : 's-ab'}">${fmtD(r.dados.data).slice(0, 5)} às ${esc(r.dados.hora)}</span>` : tagSol(r)}</td></tr>`;
-  // pendências: cada técnica vê as suas; o administrador vê todas. Visitas, CIPA e ações atrasadas já têm a linha própria.
-  const pds = podePend() ? [...new Set(S.registros.filter(r => ['inspecao', 'auditoria', 'pendencia'].includes(r.modulo) && !r.excluido && empresa(r.empresa)).map(r => r.empresa))]
-    .flatMap(id => pendencias(id).filter(x => ['inspecao', 'auditoria', 'pendencia'].includes(x.tipo) && (isAdm() || x.quemId === S.user.id)).map(x => Object.assign(x, { emp: id }))).sort(ordPend) : [];
+  // pendências: cada técnica vê as suas; o administrador vê todas. Ações do plano aparecem só para o responsável; visitas, CIPA e ações atrasadas já têm a linha própria.
+  const pds = podePend() ? [...new Set(S.registros.filter(r => ['inspecao', 'auditoria', 'pendencia', 'rio', 'plano', 'cipa'].includes(r.modulo) && !r.excluido && empresa(r.empresa)).map(r => r.empresa))]
+    .flatMap(id => pendencias(id).filter(x => x.tipo === 'acao' ? x.quemId === S.user.id : ['inspecao', 'auditoria', 'pendencia'].includes(x.tipo) && (isAdm() || x.quemId === S.user.id)).map(x => Object.assign(x, { emp: id }))).sort(ordPend) : [];
   const linhaCipa = x => `<tr class="cl" data-emp="${esc(x.emp)}" data-go="cipa"><td><b>${esc(nomeEmp(empresa(x.emp)))}</b><br><span class="hint">${esc(x.txt)}</span></td><td><span class="tag ${x.atr ? 's-nc' : 's-ab'}">${x.atr ? 'Atrasado' : 'Próximo'}</span></td></tr>`;
   const rascM = isAdm() ? rascTodos() : [];
   const atencao = [
