@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.50';
+const VERSAO_APP = '0.20.51';
 const VERSAO_SERVIDOR = 19;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -1909,14 +1909,16 @@ const fmtN = (v, tipo) => v === '' || v == null ? '' : Number(v).toLocaleString(
 const totDesv = d => (d.desvios || []).reduce((a, x) => a + (+x.qtd || 0), 0);
 const faltaInd = d => IND_CAMPOS.filter(([k]) => k !== 'custoEpi' && d[k] === '' || d[k] == null).length + (d.semDesvios ? 0 : !(d.desvios || []).length || d.desvTratados === '' || d.desvTratados == null ? 1 : 0);
 let IANO = '';
+/* último mês que os indicadores mostram: o atual; só na empresa de teste, até dezembro do ano que vem, para simular */
+const mesLimite = () => ehTeste() ? +hoje().slice(0, 4) + 1 + '-12' : hoje().slice(0, 7);
 function indLista() {
   if (ehCliente()) { const m = S.user.empresas || []; if (!m.includes(S.empresaId)) S.empresaId = m.find(empresa) || m[0] || ''; }
   VIEW = indLista; SUJO = false; menu(ehCliente() ? 'graf' : 'empresa');
-  const e = empresa(S.empresaId), h = hoje(); IANO = IANO || h.slice(0, 4); $('#empTopo').textContent = nomeEmp(e);
+  const e = empresa(S.empresaId), h = hoje(); IANO = IANO || h.slice(0, 4); if (IANO > mesLimite().slice(0, 4)) IANO = h.slice(0, 4); $('#empTopo').textContent = nomeEmp(e);
   if (!e) { $('#view').innerHTML = '<div class="empty">Os dados da sua empresa ainda não chegaram a este aparelho. Conecte-se à internet e aguarde a sincronização.</div>'; return; }
   const regs = {}; regsEmp('indicador').forEach(r => { regs[r.dados.mes] = r; });
-  const meses = Array.from({ length: 12 }, (_, i) => `${IANO}-${String(12 - i).padStart(2, '0')}`).filter(m => m <= h.slice(0, 7));
-  const anos = [0, 1, 2].map(i => String(+h.slice(0, 4) - i)), minhas = (S.user.empresas || []).map(empresa).filter(Boolean);
+  const meses = Array.from({ length: 12 }, (_, i) => `${IANO}-${String(12 - i).padStart(2, '0')}`).filter(m => m <= mesLimite());
+  const anos = (ehTeste() ? [-1, 0, 1, 2] : [0, 1, 2]).map(i => String(+h.slice(0, 4) - i)), minhas = (S.user.empresas || []).map(empresa).filter(Boolean);
   $('#view').innerHTML = (ehCliente() ? `<div class="cab"><div><small>Olá, ${esc(String(S.user.nome).split(' ')[0])}</small><h1>${esc(nomeEmp(e))}</h1></div></div>` : topo('Indicadores')) + `
    <p class="hint" style="margin-top:-8px">Um lançamento por mês, com os dados do estabelecimento. Eles compõem o relatório de indicadores da empresa.</p>${!ehCliente() ? '<div class="toolbar"><button class="pri" id="iRel"><em class="i i-doc"></em> Relatório mensal</button></div>' : ''}
    <div class="toolbar">${ehCliente() && minhas.length > 1 ? `<select id="iE" aria-label="Empresa">${minhas.map(x => `<option value="${esc(x.id)}" ${x.id === S.empresaId ? 'selected' : ''}>${esc(nomeEmp(x))}</option>`).join('')}</select>` : ''}<select id="iA" aria-label="Ano" style="flex:0 0 130px;min-width:0">${anos.map(a => `<option ${a === IANO ? 'selected' : ''}>${a}</option>`).join('')}</select></div>
@@ -2103,10 +2105,10 @@ function rpPaginas(emp, mes) {
 let RELM = '';
 function relMensal(mes) {
   if (ehCliente()) return indLista();
-  const h = hoje().slice(0, 7), com = regsEmp('indicador').map(r => r.dados.mes).filter(m => m <= h).sort(), ops = Array.from({ length: 24 }, (_, i) => { const x = new Date(Date.UTC(+h.slice(0, 4), +h.slice(5) - 1 - i, 1)); return x.toISOString().slice(0, 7); });
-  RELM = mes || (ops.includes(com[com.length - 1]) ? com[com.length - 1] : ops[1]);
-  VIEW = () => relMensal(RELM); SUJO = false; menu('empresa'); const { D, html } = rpPaginas(S.empresaId, RELM), tem = D.L.some(Boolean);
-  $('#view').innerHTML = topo('Relatório mensal') + `<div class="toolbar"><select id="rM" aria-label="Mês do relatório" style="flex:0 1 240px">${ops.map(m => `<option value="${m}" ${m === RELM ? 'selected' : ''}>${mesExt(m)}${com.includes(m) ? '' : ' (sem dados)'}</option>`).join('')}</select><div class="sp"></div>${tem ? '<button class="pri" id="rP"><em class="i i-doc"></em> Baixar PDF</button>' : ''}</div>
+  const h = hoje().slice(0, 7), lim = mesLimite(), com = regsEmp('indicador').map(r => r.dados.mes).filter(m => m <= lim).sort(), ops = Array.from({ length: 40 }, (_, i) => new Date(Date.UTC(+lim.slice(0, 4), +lim.slice(5) - 1 - i, 1)).toISOString().slice(0, 7)).filter(m => m > addMeses(h + '-01', -24).slice(0, 7));
+  RELM = mes || (ops.includes(com[com.length - 1]) ? com[com.length - 1] : addMeses(h + '-01', -1).slice(0, 7));
+  VIEW = () => relMensal(RELM); SUJO = false; menu('empresa'); const { D, html } = rpPaginas(S.empresaId, RELM), tem = D.L.some(Boolean) || D.hCipa.some(Boolean);
+  $('#view').innerHTML = topo('Relatório mensal') + `${lim > h ? '<p class="hint" style="margin-top:-8px">Empresa de simulação: aqui dá para lançar dados e ver relatórios de meses futuros.</p>' : ''}<div class="toolbar"><select id="rM" aria-label="Mês do relatório" style="flex:0 1 240px">${ops.map(m => `<option value="${m}" ${m === RELM ? 'selected' : ''}>${mesExt(m)}${com.includes(m) ? '' : ' (sem dados)'}</option>`).join('')}</select><div class="sp"></div>${tem ? '<button class="pri" id="rP"><em class="i i-doc"></em> Baixar PDF</button>' : ''}</div>
    ${tem && D.falta.length ? `<div class="aviso"><b>Dados que faltam:</b> ${D.falta.join(', ')}. O relatório sai com o que foi informado e avisa os meses que faltam.</div>` : ''}
    ${tem ? `<div id="rPg">${CSS_REL}${html}</div>` : `<div class="empty">Nenhum dado mensal lançado em ${RELM.slice(0, 4)} até este mês.<br><br><button class="pri" id="rL">Lançar dados</button></div>`}`;
   ligaVolta(indLista); $('#rM').onchange = ev => relMensal(ev.target.value); if ($('#rL')) $('#rL').onclick = indLista;
