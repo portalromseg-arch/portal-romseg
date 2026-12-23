@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.44';
+const VERSAO_APP = '0.20.45';
 const VERSAO_SERVIDOR = 19;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -3224,9 +3224,10 @@ const CURSO_BASE = { id: 'curso-brigada-nivel1', dados: { k: 'curso', nome: 'Bri
   { t: 'PRÁTICA DE PRIMEIROS SOCORROS', c: '2h', i: 'Avaliação e reconhecimento dos riscos iminentes, mecanismo de lesão, número de vítimas e exame físico\nSinais e sintomas em adultos, crianças e bebês e desobstrução de vias aéreas\nTécnicas de RCP\nTécnicas de Curativos\nTécnicas de Hemostasia\nTécnicas de Tratamento de Queimaduras\nTécnicas de Imobilizações\nTécnicas de Atendimento a Emergências Clínicas\nTécnicas de Prevenção e Tratamento em Estado de Choque\nTécnicas de Movimentação, Remoção e Transporte de Vítimas' },
   { t: 'TEÓRICA DE COMBATE A INCÊNDIO', c: '2h', i: 'Objetivo do Curso de Brigadista\nResponsabilidade do Brigadista\nCombustão, seus elementos e reação em cadeia\nCondução, Convecção e Irradiação\nTécnicas de Prevenção\nConceitos, Organograma e Rotas de Fuga\nAvaliação Inicial' },
   { t: 'PRÁTICA DE COMBATE A INCÊNDIO', c: '2h', i: 'Isolamento, Abafamento, Resfriamento e Extinção Química\nÁgua, Pó, CO2, Espuma e Outros\nClassificação e Características de Incêndio\nEquipamento de Proteção Individual – EPI\nExtintores e Acessórios\nHidrantes, Mangueiras e Acessórios\nEquipamentos de Iluminação de Emergência, Sinalização e Comunicações\nAvaliação Inicial\nSistema de Chuveiros Automáticos' }] } };
-const cursoSimples = (id, nome) => ({ id, dados: { k: 'curso', nome, nomeCert: '', texto: 'concluiu o treinamento de', carga: '', meses: '', blocos: [] } });   // meses: '' = a definir, 0 = não vence
-const CURSOS_BASE = [cursoSimples('curso-nr01-admissional', 'NR 1 – Admissional'), cursoSimples('curso-nr17-ergonomia', 'NR 17 – Ergonomia'), cursoSimples('curso-cipa', 'CIPA'), CURSO_BASE, cursoSimples('curso-empilhadeira', 'Operador de Empilhadeira'), cursoSimples('curso-epi', 'EPI'), cursoSimples('curso-nr12-maquinas', 'NR 12 – Máquinas e Equipamentos'), cursoSimples('curso-nr20-inflamaveis', 'NR 20 – Inflamáveis e Combustíveis')];
-const cursos = () => { const mm = memoTr(); if (mm.c) return mm.c; const ids = new Set(S.registros.filter(r => r.modulo === 'treinamento' && r.dados.k === 'curso').map(r => r.id)); return mm.c = trRegs('curso').concat(CURSOS_BASE.filter(c => !ids.has(c.id))).sort((a, b) => a.dados.nome.localeCompare(b.dados.nome, 'pt-BR')); };
+const MESES_CIPA = 12;   // validade do treinamento da CIPA, renovado a cada gestão
+const cursoSimples = (id, nome, meses = '') => ({ id, dados: { k: 'curso', nome, nomeCert: '', texto: 'concluiu o treinamento de', carga: '', meses, blocos: [] } });   // meses: '' = a definir, 0 = não vence
+const CURSOS_BASE = [cursoSimples('curso-nr01-admissional', 'NR 1 – Admissional'), cursoSimples('curso-nr17-ergonomia', 'NR 17 – Ergonomia'), cursoSimples('curso-cipa', 'CIPA', MESES_CIPA), CURSO_BASE, cursoSimples('curso-empilhadeira', 'Operador de Empilhadeira'), cursoSimples('curso-epi', 'EPI'), cursoSimples('curso-nr12-maquinas', 'NR 12 – Máquinas e Equipamentos'), cursoSimples('curso-nr20-inflamaveis', 'NR 20 – Inflamáveis e Combustíveis')];
+const cursos = () => { const mm = memoTr(); if (mm.c) return mm.c; const ids = new Set(S.registros.filter(r => r.modulo === 'treinamento' && r.dados.k === 'curso').map(r => r.id)); return mm.c = trRegs('curso').map(c => c.id === 'curso-cipa' && (c.dados.meses === '' || c.dados.meses == null) ? Object.assign({}, c, { dados: Object.assign({}, c.dados, { meses: MESES_CIPA }) }) : c).concat(CURSOS_BASE.filter(c => !ids.has(c.id))).sort((a, b) => a.dados.nome.localeCompare(b.dados.nome, 'pt-BR')); };
 const curso = id => cursos().find(c => c.id === id), instrutores = () => trRegs('instrutor').sort((a, b) => a.dados.nome.localeCompare(b.dados.nome, 'pt-BR'));
 const nomeInstr = d => (instrutores().find(x => x.id === d.instrutor) || { dados: { nome: d.instrutorNome || '—' } }).dados.nome;
 const mesesTr = d => { if (d.meses !== '' && d.meses != null) return +d.meses; const c = curso(d.cursoId), m = c ? c.dados.meses : ''; return m === '' || m == null ? '' : +m; };   // turma sem validade própria segue a do curso
