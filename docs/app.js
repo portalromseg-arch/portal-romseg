@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.26';
+const VERSAO_APP = '0.20.27';
 const VERSAO_SERVIDOR = 19;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -2777,9 +2777,13 @@ const CSS_DOC = `<style>
  .cdoc table{width:100%;border-collapse:collapse;margin:8px 0 14px;font-size:9.5pt}.cdoc th,.cdoc td{border:1px solid #9aa8a3;padding:6px 8px;text-align:left;vertical-align:middle}
  .cdoc th{background:#e8f0ed;font-size:8.5pt;text-transform:uppercase}
  .cdoc .ass{display:flex;flex-wrap:wrap;gap:30px 40px;margin-top:46px}.cdoc .ass div{position:relative;flex:1 1 40%;border-top:1px solid #333;padding-top:4px;text-align:center;font-size:9pt}
+ .cdoc.of{padding:4mm 14mm 0;font-size:11.5pt;line-height:1.7}.cdoc.of p{margin:0 0 14px}.cdoc.of h1{font-size:16pt;margin:26px 0 28px}.cdoc.of .ass{margin-top:80px}.cdoc.of .ass div{font-size:10.5pt}
+ .cdoc .ch.so{padding-bottom:12px;margin-bottom:14px}.cdoc .ch.so img{height:44px}.cdoc .cemp{margin-bottom:22px;line-height:1.45}.cdoc .cemp b{display:block;font-size:12pt}.cdoc .cemp span{font-size:10pt;color:#4f5d57}
  .cdoc .pq{page-break-inside:avoid}.cdoc .quebra{page-break-before:always}
 </style>`;
 function cabDoc() { const e = empresa(S.empresaId) || {}; return `<div class="ch"><img src="img/logo-doc.png"><div><b>${esc(e.razao || nomeEmp(e))}</b><span>${e.cnpj ? 'CNPJ ' + esc(e.cnpj) : ''}</span></div></div>`; }
+/* cabeçalho só com a logomarca; o nome e o CNPJ da empresa vêm logo abaixo da linha */
+function cabLogo() { const e = empresa(S.empresaId) || {}; return `<div class="ch so"><img src="img/logo-doc.png"></div><div class="cemp"><b>${esc(e.razao || nomeEmp(e))}</b>${e.cnpj ? `<span>CNPJ ${esc(e.cnpj)}</span>` : ''}</div>`; }
 async function pdfHtml(html, nome, paisagem) {
   busy(true, 'Gerando PDF…'); const w = document.createElement('div');
   try {
@@ -2802,7 +2806,7 @@ function docCipa(tipo, extra) {
     // dia, horário e local na mesma frase; com mais de um local, cada um com o seu horário
     const hv = x => `das <b>${esc(x.ini) || '__:__'}</b> às <b>${esc(x.fim) || '__:__'}</b>`, lv = ed.locais.filter(x => x.local);
     const ondeVota = !lv.length ? 'no horário das __:__ às __:__, no local ____________________' : lv.length === 1 ? `no horário ${hv(lv[0])}, no local <b>${esc(lv[0].local)}</b>` : 'nos seguintes locais e horários: ' + lv.map(x => `<b>${esc(x.local)}</b>, ${hv(x)}`).join('; ');
-    html = `<div class="cdoc">${CSS_DOC}${cabDoc()}<p style="text-align:right">${esc(ed.cidade) || '________'}, ${dataLonga(ed.data)}.</p><h1>EDITAL DE CONVOCAÇÃO</h1>
+    html = `<div class="cdoc of">${CSS_DOC}${cabLogo()}<p style="text-align:right">${esc(ed.cidade) || '________'}, ${dataLonga(ed.data)}.</p><h1>EDITAL DE CONVOCAÇÃO</h1>
      <p>Ficam convocados os empregados da empresa <b>${razao}</b>${e.cnpj ? ', CNPJ <b>' + esc(e.cnpj) + '</b>,' : ''} para a eleição dos membros da Comissão Interna de Prevenção de Acidentes e de Assédio – CIPA, Gestão ${esc(d.gestao)}, de acordo com a Norma Regulamentadora NR-5, a ser realizada por voto secreto no dia <b>${dataLonga(ed.eleicaoData)}</b>, ${ondeVota}.</p>
      <p>As inscrições estarão abertas no dia ${dataLonga(ed.inscIni)} e serão encerradas no dia ${dataLonga(ed.inscFim)}. Todo e qualquer empregado, independentemente de setor ou filiação sindical, poderá se candidatar; os interessados deverão dirigir-se ao ${esc(ed.inscLocal) || '________'}.</p>
      <p>Atenciosamente,</p><div class="ass" style="justify-content:center"><div style="flex:0 1 60%">${assImg(ed.assNome)}${esc(ed.assNome) || '&nbsp;'}<br><b>${esc(ed.assCargo)}</b></div></div></div>`;
