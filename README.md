@@ -114,7 +114,7 @@ Requer o Código.gs versão 4 (aceita anexos em PDF e o módulo `inspecao`).
 
 ## Processo da CIPA (NR-5)
 
-Módulo **Processo da CIPA** dentro de cada empresa, em 8 etapas:
+Módulo **Processo da CIPA** dentro de cada empresa, em 9 etapas:
 1. Dados da gestão – dimensionamento calculado pelo Quadro I (nº de empregados × grau de risco), editável e com confirmação; comissão eleitoral; prazos da NR-5 a partir do fim do mandato.
 2. Edital de convocação (PDF no modelo Romseg), com alertas de prazo.
 3. Inscrição dos candidatos com foto; relação de inscritos e cartaz dos candidatos (PDF).
@@ -122,7 +122,8 @@ Módulo **Processo da CIPA** dentro de cada empresa, em 8 etapas:
 5. Apuração automática: quórum de 50% (prorrogação com mínimo de 1/3), classificação de efetivos e suplentes, desempate pelo maior tempo de serviço; ata de eleição e lista de votação (PDF).
 6. Treinamento (antes da posse): período conferido e sugerido pelo cronograma (depois da eleição e antes da posse), representantes indicados pelo empregador, carga horária pelo grau de risco, conteúdo da NR-5, lista de presença no modelo da Romseg (uma folha por dia, só com os nomes) e certificados (PDF). O botão "Treinamento concluído" lança os participantes marcados no controle de validades e na matriz: o processo da CIPA entra como evento calculado (`eventosCipa`), sem criar outro registro, por isso funciona também para os técnicos.
 7. Posse: presidente, vice, secretário(a), calendário de 12 reuniões; ata de posse (PDF).
-8. Reuniões: ata (pauta, assuntos, deliberações que entram no Plano de ação integrado), presença (com efetivo ou suplente, presidente e vice) e controle de frequência com alerta de faltas; ata + lista de presença (PDF).
+8. Comunicado de estabilidade à empresa (PDF), assinado por Romel Dias (`ASSINA_ESTAB`); a imagem da assinatura só sai quando ele mesmo gera.
+9. Reuniões: ata (pauta, assuntos, deliberações que entram no Plano de ação integrado), presença (com efetivo ou suplente, presidente e vice) e controle de frequência com alerta de faltas; ata + lista de presença (PDF).
 
 O mural mostra prazos do processo eleitoral, reuniões sem ata e mandatos terminando.
 
