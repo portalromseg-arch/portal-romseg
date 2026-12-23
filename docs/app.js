@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.42';
+const VERSAO_APP = '0.20.43';
 const VERSAO_SERVIDOR = 19;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -3008,10 +3008,9 @@ function docCipa(tipo, extra) {
     html = `<div><style>.cert{width:281mm;height:190mm;font-family:Arial,Helvetica,sans-serif;border:3mm solid #245b43;padding:12mm 18mm;display:flex;flex-direction:column;align-items:center;text-align:center;color:#1d2b26;-webkit-print-color-adjust:exact;print-color-adjust:exact}
       .cert img{height:16mm}.cert h1{font-size:30pt;letter-spacing:.12em;color:#245b43;margin:6mm 0 4mm}.cert p{font-size:13pt;line-height:1.6;margin:0 0 3mm;max-width:230mm}.cert .nm{font-size:22pt;font-weight:bold;margin:3mm 0 4mm;border-bottom:1px solid #9aa8a3;padding:0 10mm 2mm}
       .cert .as{display:flex;gap:30mm;margin-top:auto;width:100%;justify-content:center}.cert .as div{position:relative;border-top:1px solid #333;padding-top:2mm;width:80mm;font-size:10pt}</style>
-     ${ps.map((m, i) => `<div class="cert ${i ? 'quebra' : ''}"><img src="img/logo-doc.png"><h1>CERTIFICADO</h1><p>Certificamos que</p><div class="nm">${esc(m.nome)}</div>
-      <p>participou do <b>Treinamento para membros da CIPA</b> – Comissão Interna de Prevenção de Acidentes e de Assédio, conforme a NR-5, realizado ${tr.fim && tr.fim !== tr.ini ? `de ${fmtD(tr.ini)} a ${fmtD(tr.fim)}` : 'em ' + fmtD(tr.ini)}, com carga horária de <b>${esc(tr.carga)} horas</b>, na empresa ${razao}.</p>
-      <p style="font-size:11pt;color:#5d6b66">${esc(m.rep)} · ${esc(m.tipo)} · Gestão ${esc(d.gestao)}</p>
-      <div class="as"><div>${assImg(tr.instrutor)}${esc(tr.instrutor) || '&nbsp;'}<br>Instrutor(a)</div><div>${esc(po.repLegal) || '&nbsp;'}<br>Responsável pela empresa</div></div></div>`).join('')}</div>`;
+     ${ps.map((m, i) => `${i ? '<div class="quebra"></div><div style="height:1mm"></div>' : ''}<div class="cert"><img src="img/logo-doc.png"><h1>CERTIFICADO</h1><p>Certificamos que</p><div class="nm">${esc(m.nome)}</div>
+      <p>participou do <b>Treinamento para membros da CIPA</b> – Comissão Interna de Prevenção de Acidentes e de Assédio, conforme a NR-5, realizado ${tr.fim && tr.fim !== tr.ini ? `de ${fmtD(tr.ini)} a ${fmtD(tr.fim)}` : 'em ' + fmtD(tr.ini)}, com carga horária de <b>${esc(tr.carga)} horas</b>, na empresa ${razao} – Gestão ${esc(d.gestao)}.</p>
+      <div class="as"><div>${assImg(tr.instrutor)}${esc(tr.instrutor) || '&nbsp;'}<br>Instrutor(a)</div></div></div>`).join('')}</div>`;
   }
   if (html) pdfHtml(html, nome, pais, tipo === 'ataPosse' ? ['ap1', 'ap2'] : tipo === 'ataEleicao' ? ['ae1', 'ae2'] : null);
 }
