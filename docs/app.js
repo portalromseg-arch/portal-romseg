@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.35';
+const VERSAO_APP = '0.20.36';
 const VERSAO_SERVIDOR = 19;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -2463,7 +2463,7 @@ const nUrna = u => u.qtd != null ? +u.qtd : (u.votantes || []).length;
 /* mesa da eleição: vem sugerida com a comissão eleitoral (quem tem função de presidente/secretário; senão, o 1º e o 2º nomes).
    Acompanha a comissão enquanto ninguém trocar o nome sugerido. */
 function sugereMesa(d) {
-  const el = d.eleicao; if (d.resultado || !el) return;
+  completaEleitos(d); const el = d.eleicao; if (d.resultado || !el) return;
   const l = (d.comissao || []).filter(c => String(c.nome || '').trim()), f = c => norm(String(c.funcao || ''));
   const pres = l.find(c => /president/.test(f(c)) && !/vice/.test(f(c))) || l.find(c => !/secret/.test(f(c))) || l[0], sec = l.find(c => c !== pres && /secret/.test(f(c))) || l.find(c => c !== pres);
   const sug = el.sug || {}, novo = { mesaPres: pres ? pres.nome.trim() : '', mesaSec: sec ? sec.nome.trim() : '' };
@@ -2526,20 +2526,35 @@ function etapa5() {
    ${inp('eleicao.hIni', 'Hora de início da apuração', 'c4', 'time')}${inp('eleicao.hFim', 'Hora de encerramento', 'c4', 'time')}<div class="f c4"><label>&nbsp;</label><span class="hint">Horários registrados automaticamente na apuração.</span></div>${txa('eleicao.ocorrencias', 'Ocorrências durante a votação (se houver)', 'c12', 2)}
    <div class="c12 cbtns"><button type="button" data-doc="ataEleicao"><em class="i i-doc"></em> Ata de eleição (PDF)</button>${totaisUrnas(urnasDe(d.id)).votantes.length ? '<button type="button" data-doc="votantes"><em class="i i-doc"></em> Lista de votação (PDF)</button>' : ''}<button type="button" data-doc="estabilidade"><em class="i i-escudo"></em> Comunicado de estabilidade (PDF)</button>${isAdm() ? '<button type="button" class="dan" id="cReap">Desfazer apuração</button>' : ''}</div>`;
 }
+/* presidente e vice da CIPA: as opções acompanham, na hora, os indicados pelo empregador e os titulares eleitos */
+function atualizaPosse() {
+  const d = PROC, po = d.posse, r = d.resultado, box = $('#cEmpr'); if (!box || !r) return;
+  const ef = +d.efetivos || 0, su = +d.suplentes || 0, emp = (po.empregador || []).filter(x => String(x.nome || '').trim()), qEf = emp.filter(x => x.tipo === 'Efetivo').length, qSu = emp.filter(x => x.tipo === 'Suplente').length;
+  $('#cEmprH').innerHTML = qEf !== ef || qSu !== su ? `<em class="i i-alerta"></em> O empregador deve indicar ${ef} efetivo(s) e ${su} suplente(s); hoje há ${qEf} e ${qSu}.` : '';
+  const poe = (k, l, vazio) => { const sel = $(`#cpF [data-p="posse.${k}"]`); if (l.length === 1 && !po[k] && k === 'vice') po[k] = l[0]; if (po[k] && !l.includes(po[k])) po[k] = '';
+    sel.innerHTML = `<option value="">${l.length ? 'Escolha…' : '—'}</option>` + l.map(n => `<option ${po[k] === n ? 'selected' : ''}>${esc(n)}</option>`).join(''); $('#h-' + k).textContent = l.length ? '' : vazio; };
+  poe('presidente', emp.filter(x => x.tipo === 'Efetivo').map(x => x.nome), 'Digite acima, nos representantes do empregador, o nome de quem ele indicou como Efetivo. Ele aparece aqui.');
+  poe('vice', r.efetivos.map(id => nomeCand(d, id)).filter(Boolean), ef ? 'Nenhum titular eleito nesta apuração.' : 'Falta o número de efetivos e suplentes. Preencha na etapa 1, em Dados da gestão, e os eleitos aparecem aqui.');
+}
+/* apuração feita sem o dimensionamento: quando ele é preenchido, define os eleitos pelos votos já contados */
+function completaEleitos(d) {
+  const r = d.resultado, ef = +d.efetivos || 0, su = +d.suplentes || 0;
+  if (!r || !ef || r.efetivos.length || r.suplentes.length) return;
+  const l = (r.votos || []).filter(x => x.votos > 0).map(x => x.id); if (!l.length) return;
+  r.efetivos = l.slice(0, ef); r.suplentes = l.slice(ef, ef + su); SUJO = true;
+}
 function etapa6() {
   const d = PROC, po = d.posse, r = d.resultado, ef = +d.efetivos || 0, su = +d.suplentes || 0, pzE = prazoEstab(d), pz = prazosCipa(d);
   if (!r) return '<div class="c12 hint">Disponível depois da apuração.</div>';
-  const efEmp = r.efetivos.map(id => nomeCand(d, id)), efEmpr = (po.empregador || []).filter(x => x.nome && x.tipo === 'Efetivo').map(x => x.nome);
-  const qEf = (po.empregador || []).filter(x => x.nome && x.tipo === 'Efetivo').length, qSu = (po.empregador || []).filter(x => x.nome && x.tipo === 'Suplente').length;
   return `${inp('posse.data', 'Data da posse', 'c4', 'date')}${inp('posse.hora', 'Hora', 'c4', 'time')}${inp('posse.local', 'Local', 'c4')}
    ${pz ? `<div class="c12 hint" style="margin-top:-6px">Pela NR-5 (5.4.7), a posse é no primeiro dia útil após o término do mandato: <b>${fmtD(pz.posse)}</b>. Feriado municipal não entra nesta conta.</div>` : ''}
    ${inp('posse.repLegal', 'Representante legal da empresa (presidente da sessão)', 'c6')}${inp('posse.presentes', 'Presentes', 'c6')}
    <div class="c12"><label class="lbl">Representantes dos empregados (eleitos)</label><div class="hint">${r.efetivos.map((id, i) => `${i + 1}º Efetivo: <b>${esc(nomeCand(d, id))}</b>`).join(' · ')}${r.suplentes.length ? ' · ' + r.suplentes.map((id, i) => `${i + 1}º Suplente: <b>${esc(nomeCand(d, id))}</b>`).join(' · ') : ''}</div>
     <div class="cdim" style="margin-top:10px">${pzE ? `Mandato até <b>${fmtD(pzE.fim)}</b>. Os eleitos, efetivos e suplentes, têm <b>estabilidade até ${fmtD(pzE.ate)}</b>.` : 'Informe a data da posse para calcular até quando vai a estabilidade dos eleitos.'}</div></div>
    <div class="c12"><label class="lbl">Representantes do empregador (indicados) – ${ef} efetivo(s) e ${su} suplente(s)</label><div id="cEmpr"></div>
-    ${qEf !== ef || qSu !== su ? `<div class="hint" style="color:#8a5a00"><em class="i i-alerta"></em> O empregador deve indicar ${ef} efetivo(s) e ${su} suplente(s); hoje há ${qEf} e ${qSu}.</div>` : ''}</div>
-   <div class="f c4"><label>Presidente (indicado pelo empregador)</label><select data-p="posse.presidente"><option value=""></option>${efEmpr.map(n => `<option ${po.presidente === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
-   <div class="f c4"><label>Vice-presidente (eleito entre os titulares dos empregados)</label><select data-p="posse.vice"><option value=""></option>${efEmp.map(n => `<option ${po.vice === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
+    <div class="hint" id="cEmprH" style="color:#8a5a00"></div></div>
+   <div class="f c4"><label>Presidente (indicado pelo empregador)</label><select data-p="posse.presidente"></select><span class="hint" id="h-presidente"></span></div>
+   <div class="f c4"><label>Vice-presidente (eleito entre os titulares dos empregados)</label><select data-p="posse.vice"></select><span class="hint" id="h-vice"></span></div>
    ${inp('posse.secretario', 'Secretária(o)', 'c4')}
    <div class="c12"><label class="lbl">Calendário anual de reuniões ordinárias</label>
     <div class="toolbar" style="margin:4px 0"><button type="button" class="sm" id="cCal">Gerar 12 reuniões mensais a partir da posse</button></div><div id="cCalL"></div></div>
@@ -2578,12 +2593,12 @@ function etapa8() {
 }
 
 /* ---------- eventos da tela do processo ---------- */
-function linhasEdit(box, arr, cols, vazio, rot) {
+function linhasEdit(box, arr, cols, vazio, rot, muda) {
   const draw = () => {
     box.innerHTML = arr.map((row, i) => `<div class="crow">${cols.map(([k, l, t, opts]) => t === 'sel' ? `<select data-i="${i}" data-k="${k}" title="${l}">${opts.map(o => `<option ${row[k] === o ? 'selected' : ''}>${o}</option>`).join('')}</select>`
       : `<input type="${t || 'text'}" data-i="${i}" data-k="${k}" placeholder="${l}" value="${esc(row[k])}">`).join('')}<button type="button" class="sm dan" data-del="${i}">✕</button></div>`).join('') + `<button type="button" class="sm add">${rot || '+ Adicionar'}</button>`;
-    box.querySelectorAll('[data-k]').forEach(el => el.oninput = el.onchange = () => { arr[+el.dataset.i][el.dataset.k] = el.value; SUJO = true; });
-    box.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { arr.splice(+b.dataset.del, 1); SUJO = true; draw(); });
+    box.querySelectorAll('[data-k]').forEach(el => el.oninput = el.onchange = () => { const l = arr[+el.dataset.i], ant = l[el.dataset.k]; l[el.dataset.k] = el.value; SUJO = true; if (muda) muda(el.dataset.k, ant, el.value); });
+    box.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { arr.splice(+b.dataset.del, 1); SUJO = true; draw(); if (muda) muda(); });
     box.querySelector('.add').onclick = () => { arr.push(Object.assign({}, vazio)); draw(); };
   }; draw();
 }
@@ -2600,7 +2615,8 @@ function ligaProc(pode, urnas, reus) {
   $$('#cpF .cstep [data-go]').forEach(b => b.onclick = () => { CIPA_ETAPA = +b.dataset.go; renderProc(); const s = $(`details[data-et="${CIPA_ETAPA}"]`); if (s) s.scrollIntoView({ behavior: 'smooth' }); });
   linhasEdit($('#cCom'), d.comissao, [['nome', 'Nome'], ['funcao', 'Função']], { nome: '', funcao: '' }, '+ Membro da comissão');
   linhasEdit($('#cLoc'), d.edital.locais, [['local', 'Local (ex.: Escritório)'], ['ini', 'Início', 'time'], ['fim', 'Término', 'time']], { local: '', ini: '', fim: '' }, '+ Local/horário');
-  if ($('#cEmpr')) linhasEdit($('#cEmpr'), d.posse.empregador, [['nome', 'Nome'], ['tipo', 'Tipo', 'sel', ['Efetivo', 'Suplente']]], { nome: '', tipo: 'Efetivo' }, '+ Representante do empregador');
+  if ($('#cEmpr')) linhasEdit($('#cEmpr'), d.posse.empregador, [['nome', 'Nome'], ['tipo', 'Tipo', 'sel', ['Efetivo', 'Suplente']]], { nome: '', tipo: 'Efetivo' }, '+ Representante do empregador', (k, ant, novo) => { if (k === 'nome' && ant && d.posse.presidente === ant) d.posse.presidente = novo; atualizaPosse(); });
+  if ($('#cEmpr')) atualizaPosse();
   if ($('#cCalL')) linhasEdit($('#cCalL'), d.posse.calendario, [['data', 'Data', 'date'], ['hora', 'Hora', 'time'], ['local', 'Local']], { data: '', hora: '', local: '' }, '+ Data');
   if ($('#cUsaVal')) { $('#cUsaVal').disabled = !pode; $('#cUsaVal').onclick = () => { d.mandatoManual = false; d.mandatoFim = vencCipa(S.empresaId); SUJO = true; rerender(0); }; }
   if ($('#cUsaDim')) $('#cUsaDim').onclick = () => { const x = dimCipa(d.empregados, d.grau); d.efetivos = String(x.ef); d.suplentes = String(x.su); SUJO = true; rerender(0); };
@@ -2734,6 +2750,7 @@ async function apurar() {
   if (dataOk(d.edital.eleicaoData) && hoje() < d.edital.eleicaoData && await barra(`A eleição é em ${fmtD(d.edital.eleicaoData)}. A apuração só pode ser feita a partir desse dia.`)) return;
   const abertas = urnas.filter(u => u.dados.status !== 'encerrada');
   if (!urnas.length) return toast('Nenhuma urna foi aberta.');
+  if (!(+d.efetivos > 0)) { CIPA_ETAPA = 0; renderProc(); return toast('Antes de apurar, preencha na etapa 1 o número de efetivos e suplentes. É ele que define quem foi eleito.', 7000); }
   if (abertas.length) return toast(`Ainda há ${abertas.length} urna(s) recebendo votos: ${abertas.map(u => u.dados.nome).join(', ')}. Encerre-as no aparelho em que foram abertas.`, 6000);
   const tv = totaisUrnas(urnas), emp = +d.empregados || 0, n = tv.n, pct = emp ? n / emp * 100 : 100;
   if (emp && pct < 50 && !(d.eleicao.prorrogada && pct >= 100 / 3)) {
