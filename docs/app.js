@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.48';
+const VERSAO_APP = '0.20.49';
 const VERSAO_SERVIDOR = 19;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -2887,6 +2887,8 @@ const CSS_DOC = `<style>
  .cdoc .ch.so{padding-bottom:12px;margin-bottom:14px}.cdoc .ch.so img{height:44px}.cdoc .cemp{margin-bottom:22px;line-height:1.45}.cdoc .cemp b{display:block;font-size:12pt}.cdoc .cemp span{font-size:10pt;color:#4f5d57}
  .cdoc.ae1{line-height:1.45}.cdoc.ae1 th,.cdoc.ae1 td{padding:4px 8px}.cdoc.ae1 .cemp{margin-bottom:12px}.cdoc.ae1 h1{margin-bottom:12px}
  .cdoc.ae2{font-size:10pt;line-height:1.36}.cdoc.ae2 th,.cdoc.ae2 td{padding:2px 7px}.cdoc.ae2 p{margin-bottom:6px}.cdoc.ae2 table{margin:4px 0 8px}.cdoc.ae2 .cemp{margin-bottom:8px}.cdoc.ae2 h1{margin:4px 0 8px}
+ .cdoc.co1{line-height:1.34!important}.cdoc.co1 .cemp{margin-bottom:6px}.cdoc.co1 h1{margin:2px 0 10px}.cdoc.co1 p{margin-bottom:6px}.cdoc.co1 td,.cdoc.co1 th{padding-top:4px;padding-bottom:4px}
+ .cdoc.co2{font-size:9.5pt!important;line-height:1.27!important}.cdoc.co2 .cemp{margin-bottom:2px}.cdoc.co2 h1{margin:0 0 8px;font-size:13pt}.cdoc.co2 p{margin-bottom:5px}.cdoc.co2 table{font-size:9pt}.cdoc.co2 td,.cdoc.co2 th{padding-top:3px;padding-bottom:3px}
  .cdoc .pq{page-break-inside:avoid}.cdoc .quebra{page-break-before:always}
 </style>`;
 function cabDoc() { const e = empresa(S.empresaId) || {}; return `<div class="ch"><img src="img/logo-doc.png"><div><b>${esc(e.razao || nomeEmp(e))}</b><span>${e.cnpj ? 'CNPJ ' + esc(e.cnpj) : ''}</span></div></div>`; }
@@ -2942,7 +2944,7 @@ function docCipa(tipo, extra) {
      <div class="ass" style="justify-content:center;margin-top:50px"><div style="flex:0 1 60%">Recebido por (nome e assinatura)</div></div></div>`;
   } else if (tipo === 'inscritos') {
     nome = nomeArq('Inscritos_CIPA', d);
-    html = `<div class="cdoc">${CSS_DOC}${cabDoc()}<h1>RELAÇÃO DOS CANDIDATOS INSCRITOS<br><span style="font-size:11pt;font-weight:normal">CIPA – Gestão ${esc(d.gestao)}</span></h1>
+    html = `<div class="cdoc">${CSS_DOC}${cabLogo()}<h1>RELAÇÃO DOS CANDIDATOS INSCRITOS<br><span style="font-size:11pt;font-weight:normal">CIPA – Gestão ${esc(d.gestao)}</span></h1>
      <p>Conforme o edital de convocação, encerrado o período de inscrição em ${fmtD(ed.inscFim) || '__/__/____'}, ficam relacionados os empregados inscritos para a eleição de ${fmtD(ed.eleicaoData) || '__/__/____'}:</p>
      <table><thead><tr><th>Nº</th><th>Nome</th><th>Função</th><th>Setor</th><th>Inscrição</th></tr></thead><tbody>${d.candidatos.slice().sort((a, b) => a.nome.localeCompare(b.nome)).map((c, i) => `<tr><td>${i + 1}</td><td>${esc(c.nome)}</td><td>${esc(c.funcao)}</td><td>${esc(c.setor)}</td><td>${fmtD(c.inscricao)}</td></tr>`).join('')}</tbody></table>
      <p style="text-align:right">${esc(ed.cidade) || ''}${ed.cidade ? ', ' : ''}${dataLonga(ed.inscFim || hoje())}.</p><div class="ass"><div>Comissão eleitoral</div></div></div>`;
@@ -2977,7 +2979,7 @@ function docCipa(tipo, extra) {
   } else if (tipo === 'votantes') {
     nome = nomeArq('Lista_de_votacao_CIPA', d);
     const vs = totaisUrnas(urnasDe(d.id)).votantes.slice().sort((a, b) => a.nome.localeCompare(b.nome));
-    html = `<div class="cdoc">${CSS_DOC}${cabDoc()}<h1>LISTA DE VOTAÇÃO<br><span style="font-size:11pt;font-weight:normal">Eleição da CIPA – Gestão ${esc(d.gestao)} · ${fmtD(ed.eleicaoData)} · votação eletrônica</span></h1>
+    html = `<div class="cdoc">${CSS_DOC}${cabLogo()}<h1>LISTA DE VOTAÇÃO<br><span style="font-size:11pt;font-weight:normal">Eleição da CIPA – Gestão ${esc(d.gestao)} · ${fmtD(ed.eleicaoData)} · votação eletrônica</span></h1>
      <table><thead><tr><th style="width:8%">Nº</th><th>Nome do eleitor</th><th style="width:40%">Assinatura</th></tr></thead><tbody>${vs.map((v, i) => `<tr><td>${i + 1}</td><td>${esc(v.nome)}</td><td style="height:26px"></td></tr>`).join('')}</tbody></table>
      <p>Total de votantes: <b>${vs.length}</b>${d.empregados ? ` de ${d.empregados} empregados` : ''}.</p></div>`;
   } else if (tipo === 'ataEleicao') {
@@ -3050,7 +3052,7 @@ function comunicadoEstab(d) {
       const asB = $('#eAs').value.trim(), v = k => esc($('#' + k).value.trim()), ac = v('eAc'), ci = v('eCi'), dt = $('#eDt').value, as = v('eAs'), cg = v('eCg'); fim();
       const sub = t => `<p style="margin:14px 0 6px"><b>${t}</b></p>`, li = a => `<table style="border:0;margin:0">${a.map(t => `<tr><td style="border:0;padding:0 6px 6px 0;width:14px;vertical-align:top">•</td><td style="border:0;padding:0 0 6px;text-align:justify">${t}</td></tr>`).join('')}</table>`;
       let n = 0; const num = t => sub(`${++n}. ${t}`);
-      const ok = await pdfHtml(`<div class="cdoc" style="font-size:10pt;line-height:1.42">${CSS_DOC}${cabDoc()}<p style="text-align:right">${ci ? ci + ', ' : ''}${dataLonga(dt)}.</p>
+      const ok = await pdfHtml(`<div class="cdoc" style="font-size:10pt;line-height:1.42">${CSS_DOC}${cabLogo()}<p style="text-align:right">${ci ? ci + ', ' : ''}${dataLonga(dt)}.</p>
        <h1>COMUNICADO<br><span style="font-size:11pt;font-weight:normal">Garantia provisória de emprego (estabilidade) – CIPA</span></h1>
        <p>À <b>${razao}</b>${ac ? '<br>A/C: ' + ac : ''}</p>
        <p>Relacionamos abaixo os empregados dessa empresa que têm garantia provisória de emprego por participarem da Comissão Interna de Prevenção de Acidentes e de Assédio – CIPA, para que essa condição seja observada antes de qualquer decisão de desligamento ou transferência.</p>
@@ -3069,7 +3071,7 @@ function comunicadoEstab(d) {
         'O término normal de contrato por prazo determinado não caracteriza dispensa arbitrária (NR-5, item 5.4.12.1). Também não há despedida arbitrária na extinção do estabelecimento (Súmula 339, item II, do TST).'])}</div>
        <p style="font-size:9pt;color:#5d6b66">Este comunicado tem caráter informativo e não substitui a análise do jurídico da empresa em cada caso.</p>
        <div class="pq"><p>Atenciosamente,</p><div class="ass" style="margin-top:36px"><div>${assImg(ehAssinaEstab(asB) && ehAssinaEstab(S.user.nome) ? S.user.nome : asB)}${as || '&nbsp;'}<br><b>${cg || 'Romseg – Segurança e Saúde do Trabalho'}</b>${cg ? '<br>Romseg – Segurança e Saúde do Trabalho' : ''}</div><div>Recebido pela empresa<br>Nome: ____________________ Data: ___/___/_____</div></div></div></div>`,
-       nomeArq('Comunicado_estabilidade_CIPA', { gestao: (d && d.gestao) || (eleitos[0] || inscritos[0]).gestao }));
+       nomeArq('Comunicado_estabilidade_CIPA', { gestao: (d && d.gestao) || (eleitos[0] || inscritos[0]).gestao }), false, ['co1', 'co2']);
       if (ok && d && d === PROC && d.id && d.resultado && podeProc()) { d.estab = { em: hoje(), por: S.user.nome }; SUJO = true; if (await salvaProc(true) && $('#cpF')) renderProc(); }
     };
   });
