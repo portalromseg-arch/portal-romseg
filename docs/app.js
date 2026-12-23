@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.27';
+const VERSAO_APP = '0.20.28';
 const VERSAO_SERVIDOR = 19;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -2437,7 +2437,8 @@ function etapa2() {
 }
 function etapa3() {
   const cs = PROC.candidatos;
-  return `<div class="c12 hint">Cada candidato aparece na urna com a foto. A data de admissão é usada para desempate (fica quem tem mais tempo de casa).</div>
+  return `<div class="c12 cbtns" style="align-items:center"><button type="button" data-doc="ficha"><em class="i i-print"></em> Ficha de inscrição para imprimir (PDF)</button><span class="hint">A empresa imprime, o candidato preenche e fica com o comprovante.</span></div>
+   <div class="c12 hint">Cada candidato aparece na urna com a foto. A data de admissão é usada para desempate (fica quem tem mais tempo de casa).</div>
    <div class="c12" id="cCand">${cs.map((c, i) => `<div class="ccand">
      <label class="cfoto">${c.foto && c.foto.src ? `<img src="${c.foto.src}" alt="">` : '<span><em class="i i-camera"></em><br>Foto</span>'}<input type="file" accept="image/*" data-foto="${i}" hidden></label>
      <div class="in" style="flex:1;padding:0">
@@ -2810,6 +2811,26 @@ function docCipa(tipo, extra) {
      <p>Ficam convocados os empregados da empresa <b>${razao}</b>${e.cnpj ? ', CNPJ <b>' + esc(e.cnpj) + '</b>,' : ''} para a eleição dos membros da Comissão Interna de Prevenção de Acidentes e de Assédio – CIPA, Gestão ${esc(d.gestao)}, de acordo com a Norma Regulamentadora NR-5, a ser realizada por voto secreto no dia <b>${dataLonga(ed.eleicaoData)}</b>, ${ondeVota}.</p>
      <p>As inscrições estarão abertas no dia ${dataLonga(ed.inscIni)} e serão encerradas no dia ${dataLonga(ed.inscFim)}. Todo e qualquer empregado, independentemente de setor ou filiação sindical, poderá se candidatar; os interessados deverão dirigir-se ao ${esc(ed.inscLocal) || '________'}.</p>
      <p>Atenciosamente,</p><div class="ass" style="justify-content:center"><div style="flex:0 1 60%">${assImg(ed.assNome)}${esc(ed.assNome) || '&nbsp;'}<br><b>${esc(ed.assCargo)}</b></div></div></div>`;
+  } else if (tipo === 'ficha') {   // em branco, para a empresa imprimir; a parte de baixo é o comprovante do candidato (NR-5, 5.5.3, "c")
+    nome = nomeArq('Ficha_inscricao_CIPA', d);
+    const per = ed.inscIni && ed.inscFim ? `de ${fmtD(ed.inscIni)} a ${fmtD(ed.inscFim)}` : 'de ____/____/______ a ____/____/______', el0 = ed.eleicaoData ? fmtD(ed.eleicaoData) : '____/____/______';
+    const cp = (t, w) => `<div style="flex:0 1 ${w}%"><span>${t}</span></div>`;
+    html = `<div class="cdoc of fi">${CSS_DOC}<style>
+      .cdoc.fi{font-size:10.5pt;line-height:1.45;padding-top:0}.cdoc.fi p{margin:0 0 8px}.cdoc.fi h1{font-size:14pt;margin:4px 0 12px;line-height:1.35}.cdoc.fi .cemp{margin-bottom:8px}.cdoc.fi .ch.so{padding-bottom:8px;margin-bottom:10px}.cdoc.fi .ch.so img{height:36px}
+      .fi .ln{display:flex;gap:14px;margin-bottom:12px}.fi .ln>div{flex-grow:1!important;border-bottom:1px solid #333;height:46px}.fi .ln span{font-size:8.5pt;color:#4f5d57}
+      .cdoc.fi .ass{margin-top:54px;gap:30px}.cdoc.fi .ass div{font-size:9pt}.fi .corte{border-top:1.5px dashed #7c8a85;margin:38px 0 26px;text-align:center;height:0}.fi .corte span{position:relative;top:-9px;background:#fff;padding:0 10px;font-size:8.5pt;color:#5d6b66}</style>
+     ${cabLogo()}<h1>FICHA DE INSCRIÇÃO DE CANDIDATO À CIPA<br><span style="font-size:11pt;font-weight:normal">Representante dos empregados – Gestão ${esc(d.gestao)}</span></h1>
+     <p>Inscrições ${per}${ed.inscLocal ? ', no ' + esc(ed.inscLocal) : ''}. Eleição em ${el0}.</p>
+     <div><div><div class="ln">${cp('Nome completo', 100)}</div><div class="ln">${cp('Como quer aparecer na urna (nome ou apelido)', 100)}</div><div class="ln">${cp('Função', 50)}${cp('Setor', 50)}</div></div></div>
+     <div class="ln">${cp('Matrícula', 34)}${cp('Data de admissão', 33)}${cp('Data da inscrição', 33)}</div>
+     <p style="margin-top:12px">Declaro que quero me candidatar a representante dos empregados na Comissão Interna de Prevenção de Acidentes e de Assédio – CIPA desta empresa, que as informações acima são verdadeiras e que autorizo o uso do meu nome e da minha foto, tirada na inscrição, no material desta eleição.</p>
+     <div class="ass"><div>Assinatura do candidato</div><div>Recebido por (nome e assinatura)</div></div>
+     <div class="corte"><span>recorte aqui</span></div>
+     <p style="text-align:center;font-size:11.5pt"><b>COMPROVANTE DE INSCRIÇÃO – CIPA, GESTÃO ${esc(d.gestao)}</b></p>
+     <p style="text-align:center">${razao}${e.cnpj ? ' · CNPJ ' + esc(e.cnpj) : ''}</p>
+     <div class="ln">${cp('Candidato', 66)}${cp('Data da inscrição', 34)}</div>
+     <p>Inscrição recebida para a eleição de ${el0}. Todos os empregados inscritos têm garantia de emprego até a eleição (NR-5, item 5.5.3, alínea “d”).</p>
+     <div class="ass" style="justify-content:center;margin-top:50px"><div style="flex:0 1 60%">Recebido por (nome e assinatura)</div></div></div>`;
   } else if (tipo === 'inscritos') {
     nome = nomeArq('Inscritos_CIPA', d);
     html = `<div class="cdoc">${CSS_DOC}${cabDoc()}<h1>RELAÇÃO DOS CANDIDATOS INSCRITOS<br><span style="font-size:11pt;font-weight:normal">CIPA – Gestão ${esc(d.gestao)}</span></h1>
