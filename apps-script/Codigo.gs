@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 23;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 24;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 30;              // sem usar por 30 dias, precisa entrar de novo; cada uso renova
 const TENTATIVAS = 5, MIN_BLOQUEIO = 15;   // senha errada: 5 tentativas e o usuário fica 15 minutos bloqueado
@@ -56,7 +56,7 @@ const PERM = {
   'Secretária': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: 'ver', interno: true, sol: true, tar: 'psico', trei: true },
   'Cliente': { lancar: false, editar: false, excluir: false, admin: false, agenda: false, cliente: true }
 };
-const MODULOS = ['rio', 'riorasc', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao', 'indicador', 'interno', 'pendencia', 'solicitacao', 'tarefa', 'pgrcampo', 'pgrcliente', 'servico', 'comportamental'];
+const MODULOS = ['rio', 'riorasc', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao', 'indicador', 'interno', 'pendencia', 'solicitacao', 'tarefa', 'pgrcampo', 'pgrcliente', 'servico', 'comportamental', 'extintor'];
 /* módulos que só vão para quem tem a permissão indicada */
 const RESTRITOS = { treinamento: 'trei', interno: 'interno', pendencia: 'pend', solicitacao: 'sol', tarefa: 'tar', pgrcampo: 'tar', pgrcliente: 'tar' };
 /* RIO começado e ainda não salvo (riorasc): só quem começou e o administrador recebem */
@@ -558,7 +558,7 @@ function soMaisArquivos_(u, ex, o) {
 }
 function salvarRegistro_(u, o, todos) {
   const perm = PERM[u.perfil];
-  if (ehCliente_(u) && ['indicador', 'comportamental'].indexOf(o.modulo) < 0) throw Error('Sem permissão.');
+  if (ehCliente_(u) && ['indicador', 'comportamental', 'extintor'].indexOf(o.modulo) < 0) throw Error('Sem permissão.');
   if (!podeVer_(u, o.modulo, o.dados)) throw Error('Sem permissão.');
   if ((o.modulo === 'pgrcampo' || o.modulo === 'pgrcliente') && perm.tar !== true) throw Error('Sem permissão.');
   if (!/^[\w-]{8,80}$/.test(String(o.id || ''))) throw Error('Identificador inválido.');
@@ -573,6 +573,7 @@ function salvarRegistro_(u, o, todos) {
   if (o.modulo === 'servico') return salvarServico_(u, o, ex, todos);
   if (o.modulo === 'indicador') return salvarIndicador_(u, o, ex, todos);
   if (o.modulo === 'comportamental') return salvarComportamental_(u, o, ex, todos);
+  if (o.modulo === 'extintor') return salvarExtintor_(u, o, ex, todos);
   if (o.modulo === 'interno') return salvarInterno_(u, o, ex, todos);
   if (o.modulo === 'pendencia') return salvarPendencia_(u, o, ex, todos);
   if (o.modulo === 'solicitacao') return salvarSolicitacao_(u, o, ex, todos);
@@ -656,13 +657,43 @@ function salvarComportamental_(u, o, ex, todos) {
   try { organizarMidiasInsp_(r, d); } catch (e) { }
   return { obj: regPub_(r) };
 }
+/* Extintores e hidrantes. k equip: cadastro (id ext-…), que a equipe e o cliente da empresa mantêm.
+   k insp: inspeções de uma pessoa em um mês (id exi-…); só ela, ou o administrador, muda o conteúdo; a situação das ações, todos. */
+function salvarExtintor_(u, o, ex, todos) {
+  const d = o.dados || {}, emp = String(o.empresa), dia = x => /^\d{4}-\d{2}-\d{2}$/.test(x || ''), tem = x => !!String(x || '').trim(), hid = x => x.te === 'Hidrante';
+  if (ehCliente_(u) ? empresasDe_(u).indexOf(emp) < 0 : !PERM[u.perfil].lancar) throw Error('Sem permissão para esta empresa.');
+  if (['equip', 'insp'].indexOf(d.k) < 0 || String(o.id).indexOf((d.k === 'equip' ? 'ext-' : 'exi-') + emp + '-') !== 0) throw Error('Identificador inválido.');
+  if (ex && ex.excluido === 'Sim') throw Error('Este registro foi excluído.');
+  if (d.k === 'insp' && ex && PERM[u.perfil].editar !== true && ex.criadoPorId !== u.id && !soSituacao_(ex, o)) throw Error('Só quem fez a inspeção pode alterar o conteúdo dela.');
+  if (ex && (o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
+  if (d.k === 'equip') {
+    if (['Extintor', 'Hidrante'].indexOf(d.te) < 0 || !tem(d.numero) || !tem(d.local)) throw Error('Informe o número e o local do equipamento.');
+    if (!hid(d) && ['AP', 'ABC', 'BC', 'CO2', 'EM'].indexOf(d.tipo) < 0) throw Error('Escolha o tipo do extintor.');
+    if ([d.vRec, d.vTeste, d.vMang].some(x => x && !dia(x))) throw Error('Data de validade inválida.');
+  } else {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(d.mes || '') || !Array.isArray(d.itens)) throw Error('Mês inválido.');
+    d.itens.forEach(x => {
+      if (!x || !tem(x.eq) || !dia(x.data) || x.data.slice(0, 7) !== d.mes || !tem(x.por) || !Array.isArray(x.nc) || ['Sim', 'Retirado para recarga', 'Não localizado'].indexOf(x.nl) < 0) throw Error('Inspeção incompleta.');
+      const nc = x.nl === 'Não localizado' || x.nc.length || (x.falta || []).length;
+      if (nc && (!tem(x.obs) || ['Sim', 'Não'].indexOf(x.resolvido) < 0)) throw Error('Descreva a não conformidade e informe se foi resolvida.');
+      if (x.resolvido === 'Não' && (!tem(x.acao) || !tem(x.resp) || !dia(x.prazo) || ['Aberta', 'Em andamento', 'Concluída'].indexOf(x.status) < 0)) throw Error('Informe ação, responsável, prazo e situação.');
+    });
+  }
+  const json = JSON.stringify(d);
+  if (json.length > 45000) throw Error('Registro grande demais. Reduza os textos.');
+  const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, criadoPorId: u.id, excluido: '' };
+  r.empresa = emp; r.modulo = 'extintor'; r.data = d.k === 'insp' ? d.mes + '-01' : String(o.data || '').slice(0, 10); r.json = json; r.atualizado = agora_(); r.atualizadoPor = u.login;
+  if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
+  if (d.k === 'insp') { try { organizarMidiasInsp_(r, d); } catch (e) { } }
+  return { obj: regPub_(r) };
+}
 /* verdadeiro quando a única diferença é a situação das ações */
 function soSituacao_(ex, o) {
   const limpa = v => { const c = JSON.parse(typeof v === 'string' ? v : JSON.stringify(v || {})); (c.itens || []).forEach(x => { if (x && x.resolvido === 'Não') { delete x.status; delete x.feitaEm; } }); return JSON.stringify(c, (k, y) => y && typeof y === 'object' && !Array.isArray(y) ? Object.keys(y).sort().reduce((n, z) => { n[z] = y[z]; return n; }, {}) : y); };
   try { return limpa(ex.json || '{}') === limpa(o.dados); } catch (e) { return false; }
 }
-/* fotos que o cliente pode enviar e ver: só as das auditorias comportamentais da empresa dele */
-const midiaDoCliente_ = (u, registro) => empresasDe_(u).some(e => String(registro || '').indexOf('cmp-' + e + '-') === 0);
+/* fotos que o cliente pode enviar e ver: só as das auditorias comportamentais e das inspeções de extintores da empresa dele */
+const midiaDoCliente_ = (u, registro) => empresasDe_(u).some(e => ['cmp-', 'exi-'].some(p => String(registro || '').indexOf(p + e + '-') === 0));
 
 /* ===================== TREINAMENTOS =====================
    matriz e pessoas = quadro de treinamentos obrigatórios por funcionário.
@@ -1036,13 +1067,14 @@ function organizarMidiasRio_(r, d, empresas, mapa) {
 function organizarMidiasInsp_(r, d, empresas, mapa) {
   const itens = [];
   Object.keys((d && d.resp) || {}).forEach(n => { const a = d.resp[n].anexo; if (a && a.chave) itens.push([a.chave, 'Item ' + String(a.item || n).padStart(2, '0')]); });
+  if (r.modulo === 'extintor') ((d && d.itens) || []).forEach(x => { if (x.foto) itens.push([x.foto, limpaNome_((x.te || '') + ' ' + (x.numero || '') + ' ' + x.data)]); });
   if (r.modulo === 'comportamental') ((d && d.itens) || []).forEach((x, i) => { if (x.foto) itens.push([x.foto, 'Desvio ' + String(i + 1).padStart(2, '0')]); });
   if (r.modulo === 'auditoria') ((d && d.itens) || []).forEach((x, i) => { if (x.foto) itens.push([x.foto, 'Ocorrência ' + String(i + 1).padStart(2, '0')]); });
   if (!itens.length) return;
   empresas = empresas || rows_('Empresas');
   if (!mapa) { mapa = {}; rows_('Midias').forEach(x => mapa[x.chave] = x); }
   const e = empresas.find(x => x.id === r.empresa) || {};
-  const ident = (r.modulo === 'comportamental' ? 'Auditoria comportamental ' : r.modulo === 'auditoria' ? 'Auditoria ' : 'Inspeção ') + String(d.data || '').slice(0, 10);
+  const ident = (r.modulo === 'extintor' ? 'Extintores ' : r.modulo === 'comportamental' ? 'Auditoria comportamental ' : r.modulo === 'auditoria' ? 'Auditoria ' : 'Inspeção ') + String(d.data || d.mes || '').slice(0, 10);
   const pasta = subPasta_(subPasta_(pastaMidias_(), limpaNome_((e.fantasia || e.razao || 'Sem empresa') + (e.codigo ? ' (cód. ' + e.codigo + ')' : ''))), ident + ' (' + String(r.id).slice(-4) + ')');
   itens.forEach(([k, rot]) => {
     const m = mapa[k]; if (!m) return;
@@ -1065,7 +1097,7 @@ function organizarDrive() {
   let n = 0;
   rows_('Registros').forEach(r => {
     if (r.excluido === 'Sim') return;
-    if (r.modulo === 'inspecao' || r.modulo === 'auditoria' || r.modulo === 'comportamental') { try { organizarMidiasInsp_(r, JSON.parse(r.json || '{}'), empresas, mapa); n++; } catch (e) { } return; }
+    if (r.modulo === 'inspecao' || r.modulo === 'auditoria' || r.modulo === 'comportamental' || r.modulo === 'extintor') { try { organizarMidiasInsp_(r, JSON.parse(r.json || '{}'), empresas, mapa); n++; } catch (e) { } return; }
     if (r.modulo !== 'rio') return;
     try { organizarMidiasRio_(r, JSON.parse(r.json || '{}'), empresas, mapa); n++; } catch (e) { }
   });
@@ -1227,8 +1259,8 @@ function sincronizar(token, req) {
     });
     const agora = agora_(), desde = String(req.desde || '');
     const novos = x => !desde || x.atualizado > desde;
-    if (ehCliente_(u)) {   // o cliente recebe só a empresa dele: dados mensais e auditorias comportamentais
-      const minhas = empresasDe_(u), dele = x => minhas.indexOf(x.empresa) >= 0 && (x.modulo === 'indicador' || x.modulo === 'comportamental');
+    if (ehCliente_(u)) {   // o cliente recebe só a empresa dele: dados mensais, auditorias comportamentais e extintores
+      const minhas = empresasDe_(u), dele = x => minhas.indexOf(x.empresa) >= 0 && ['indicador', 'comportamental', 'extintor'].indexOf(x.modulo) >= 0;
       return { agora: agora, versao: VERSAO_API, usuario: meuUser_(u), cfg: {}, resultados: resultados, usuarios: [], registros: todos.filter(dele).map(regPub_),
         empresas: rows_('Empresas').filter(e => minhas.indexOf(e.id) >= 0).map(e => ({ id: e.id, razao: e.razao, fantasia: e.fantasia, cnpj: e.cnpj, cidade: e.cidade, uf: e.uf, ativo: e.ativo, atualizado: e.atualizado })) };
     }
