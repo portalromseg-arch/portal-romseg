@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.76';
+const VERSAO_APP = '0.20.77';
 const VERSAO_SERVIDOR = 28;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -618,7 +618,7 @@ function home() {
   const conflitos = S.fila.filter(f => f.erro).length;
   // pedidos desta empresa: os que aguardam e os respondidos nos últimos 30 dias
   const solEmp = perm().sol ? solTodas().filter(r => r.empresa === e.id && (stSol(r) === 'Pendente' || (r.dados.status !== 'Cancelada' && r.dados.data >= addDias(hoje(), -30)))) : [], solP = solEmp.filter(r => stSol(r) === 'Pendente');
-  const exV = extLinhas(S.empresaId).filter(x => x.venc).length;
+  const exL = extLinhas(S.empresaId), exVe = exL.filter(x => x.venc), exA = exL.filter(x => x.av && !x.venc), exV = exVe.length;
   const val = validadesDe(S.empresaId), vv = val.filter(x => x.st === 'vencido'), va = val.filter(x => x.st === 'avencer');
   // quadros do topo: tocar abre a lista ali mesmo, e cada linha abre o item
   if (HQE !== e.id) { HQ = ''; HQE = e.id; }
@@ -635,6 +635,8 @@ function home() {
     { k: 'ab', t: 'Ações abertas', d: 'Medidas do plano de ação da empresa ainda não concluídas; as atrasadas aparecem primeiro. Vêm dos RIOs, das patrulhas, das auditorias comportamentais, dos extintores, das reuniões da CIPA e do que foi lançado direto no Plano de ação.', n: abertas.length, sub: atr ? `${atr} ${atr === 1 ? 'atrasada' : 'atrasadas'}` : '', lin: [], html: tabAc(abX), vazio: 'Nenhuma ação aberta.' },
     { k: 'rio', t: 'RIOs em aberto', d: 'RIO em aberto é o que foi começado e ainda não foi salvo. Os já salvos aparecem aqui enquanto tiverem ação em aberto.', n: riosAb, sub: riosAc.length ? `${riosAc.length} com ação em aberto` : '', lin: rasc.map(linRasc).concat(riosAc.map(r => `<tr class="cl" data-rio="${esc(r.id)}"><td><b>RIO ${numStr(r.dados)}</b> · ${esc(r.dados.tipoOcorr)}<br><span class="hint">${esc([fmtD(r.dados.data), r.dados.nome, r.dados.local].filter(Boolean).join(' · '))}</span></td><td>${tagRio(r.dados)}</td></tr>`)), vazio: 'Nenhum RIO em aberto nem com ação em aberto.' },
     { k: 'val', t: 'Validades em alerta', d: `Documentos da empresa vencidos ou que vencem em até ${DIAS_AVISO} dias (CIPA: ${DIAS_CIPA} dias).`, n: vv.length + va.length, lin: vv.concat(va).sort((a, b) => a.d.vencimento.localeCompare(b.d.vencimento)).map(x => `<tr class="cl" data-vd="${esc(x.doc.nome)}"><td><b>${esc(x.doc.nome)}</b><br><span class="hint">Vencimento: ${fmtD(x.d.vencimento)}</span></td><td>${tagVal(x)}</td></tr>`), vazio: `Nenhum documento vencido ou perto de vencer.` },
+    // só aparece se houver extintor ou hidrante vencido
+    ...(exV ? [{ k: 'ext', t: exVe.every(x => ehHid(x.d)) ? 'Hidrantes vencidos' : exVe.some(x => ehHid(x.d)) ? 'Extintores e hidrantes vencidos' : 'Extintores vencidos', d: `Recarga, teste hidrostático ou teste das mangueiras vencidos${exA.length ? `, e os que vencem em até ${EXT_AVISO} dias` : ''}. Toque no equipamento para abrir.`, n: exV, sub: exA.length ? `${exA.length} a vencer` : '', lin: [], html: tabCol(['Equipamento', 'Local', 'Validade'], exVe.concat(exA).map(x => `<tr class="cl" data-exq="${esc(x.r.id)}"><td><b>${esc(extNome(x.d))}</b>${ehHid(x.d) ? '' : `<br><span class="hint">${esc([x.d.tipo, x.d.cap].filter(Boolean).join(' · '))}</span>`}</td><td data-l="Local">${esc(x.d.local)}</td><td data-l="Validade">${extTagV(x.v.filter(y => y.st)).replace(/white-space:nowrap/g, 'white-space:normal')}</td></tr>`)) }] : []),
     ...(perm().sol ? [{ k: 'sol', t: 'Solicitações', d: 'Pedidos de visitas ou serviços.', tit: 'Solicitações desta empresa', n: solP.length, lin: [], html: tabSol(solP.concat(solEmp.filter(r => !solP.includes(r)))), vazio: 'Nenhuma solicitação aguardando nem respondida nos últimos 30 dias.' }] : [])], qAb = quadros.find(q => q.k === HQ);
   $('#view').innerHTML = `
    <div class="cab"><div><small>Empresa em atendimento</small><h1>${esc(nomeEmp(e))}</h1></div><div class="cbtns">${perm().sol ? '<button id="bSol">Solicitar visita ou serviço</button>' : ''}${isAdm() ? '<button id="bEdE">Editar cadastro</button>' : ''}<button id="bTroca">Trocar empresa</button></div></div>
@@ -651,6 +653,7 @@ function home() {
   if ($('#qFe')) $('#qFe').onclick = () => abreQ('');
   $$('#view [data-ac]').forEach(t => t.onclick = () => abreAcao(t.dataset.ac, t.dataset.i, home));
   $$('#view [data-rio]').forEach(t => t.onclick = () => rioForm(t.dataset.rio)); $$('#view [data-rasc]').forEach(t => t.onclick = () => rioForm('', t.dataset.rasc));
+  $$('#view [data-exq]').forEach(t => t.onclick = () => extFicha(t.dataset.exq));
   $$('#view [data-vd]').forEach(t => t.onclick = () => validadeForm(t.dataset.vd));
   if ($('#bEdE')) $('#bEdE').onclick = () => empresaForm(empresa(S.empresaId));
   $('#bTroca').onclick = telaEmpresas; ligaPend(home); if ($('#bSol')) $('#bSol').onclick = () => solForm(null, S.empresaId);

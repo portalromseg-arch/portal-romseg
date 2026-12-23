@@ -92,7 +92,7 @@ As regras ficam em `PERM`, no início do `Codigo.gs`.
 - [x] Investigação de acidentes (RIO) – offline, com fotos, corpo humano, assinaturas, relatório e PDF
 - [x] Processo da CIPA
 - [x] Auditoria comportamental (`comportamental`) – lançada pela equipe e pelo cliente; desvios por categoria (A a F) alimentam os indicadores (`desvMes`); relatório de cada auditoria em PDF, com a assinatura do auditor (com o dedo ou a cadastrada; o cliente cadastra a dele a partir do servidor 26)
-- [x] Extintores e hidrantes (`extintor`) – opcional por empresa: cadastro (`ext-…`), inspeção mensal pela equipe e pelo cliente (`exi-…`, um registro por pessoa e mês), avisos de recarga e teste e relatório do mês em PDF
+- [x] Extintores e hidrantes (`extintor`) – opcional por empresa: cadastro (`ext-…`), inspeção mensal pela equipe e pelo cliente (`exi-…`, um registro por pessoa e mês), avisos de recarga e teste, quadro na página da empresa quando há equipamento vencido e relatório do mês em PDF
 - [x] Patrulha (módulo `auditoria`) – ocorrências com até 1 foto (opcional), relatório em PDF e ações no plano integrado
 - [x] Dados mensais para indicadores, lançados pelo cliente
 - [x] Indicadores (relatório mensal em PDF)
