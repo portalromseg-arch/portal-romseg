@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.30';
+const VERSAO_APP = '0.20.31';
 const VERSAO_SERVIDOR = 19;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -2451,8 +2451,7 @@ function etapa3() {
      </div><button type="button" class="sm dan" data-rmc="${i}" title="Remover candidato">✕</button></div>`).join('') || '<p class="hint">Nenhum candidato inscrito.</p>'}</div>
    <div class="c12 cbtns"><button type="button" id="cAddC">+ Inscrever candidato</button>
     <button type="button" data-doc="inscritos" ${cs.length ? '' : 'disabled'}><em class="i i-doc"></em> Relação de inscritos (PDF)</button>
-    <button type="button" data-doc="cartaz" ${cs.length ? '' : 'disabled'}><em class="i i-imagem"></em> Cartaz dos candidatos (PDF)</button></div>
-   ${cs.length ? '<div class="c12 hint">Todos os inscritos têm garantia de emprego até a eleição (NR-5, item 5.5.3, “d”). Quem for eleito fica estável até um ano após o fim do mandato.</div>' : ''}`;
+    <button type="button" data-doc="cartaz" ${cs.length ? '' : 'disabled'}><em class="i i-imagem"></em> Cartaz dos candidatos (PDF)</button></div>`;
 }
 function totaisUrnas(urnas) {
   const v = { branco: 0 }, votantes = [];
