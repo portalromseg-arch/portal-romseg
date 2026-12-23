@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.63';
+const VERSAO_APP = '0.20.64';
 const VERSAO_SERVIDOR = 24;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -1955,19 +1955,19 @@ function montaAud(d) {
   const e = empresa(S.empresaId) || {}, its = d.itens, br = t => esc(t).replace(/\n/g, '<br>'), q = n => its.filter(p => tagAc(p)[1] === n).length;
   const chip = p => { const t = tagAc(p); return `<span class="ich ${{ 's-ok': 'C', 's-nc': 'NC', 's-ab': 'AV' }[t[0]] || ''}">${t[1]}</span>`; };
   return `<div class="insp">${CSS_INSP}
-  <div class="ih"><img src="img/logo-doc.png"><div style="flex:1"><div class="ik">Romseg · Segurança e Saúde do Trabalho</div><h1>Relatório de auditoria e plano de ação</h1></div></div>
+  <div class="ih"><img src="img/logo-doc.png"><div style="flex:1"><div class="ik">Romseg · Segurança e Saúde do Trabalho</div><h1>Relatório de patrulha e plano de ação</h1></div></div>
   <div class="igrid"><div style="flex:2"><small>Empresa</small><b>${esc(e.razao || nomeEmp(e))}</b>${e.cnpj ? `<div style="font-size:8pt;color:#5d6b66">CNPJ ${esc(e.cnpj)}</div>` : ''}</div>
-   <div><small>${d.hora ? 'Data e horário' : 'Data da auditoria'}</small><b>${fmtD(d.data)}${d.hora ? ' · ' + esc(d.hora) : ''}</b></div><div><small>Responsável</small><b>${esc(d.responsavel) || '—'}</b></div><div><small>Acompanhado por</small><b>${esc(d.acompanhante) || '—'}</b></div></div>
+   <div><small>${d.hora ? 'Data e horário' : 'Data da patrulha'}</small><b>${fmtD(d.data)}${d.hora ? ' · ' + esc(d.hora) : ''}</b></div><div><small>Responsável</small><b>${esc(d.responsavel) || '—'}</b></div><div><small>Acompanhado por</small><b>${esc(d.acompanhante) || '—'}</b></div></div>
   <div class="igrid"><div><small>Ocorrências</small><b>${its.length}</b></div><div><small>Abertas</small><b>${q('Aberta')}</b></div><div><small>Em andamento</small><b>${q('Em andamento')}</b></div><div><small>Atrasadas</small><b>${q('Atrasada')}</b></div><div><small>Concluídas</small><b>${q('Concluída')}</b></div></div>
   <h2 style="margin-bottom:6px">Ocorrências e plano de ação</h2>
   ${its.map((x, i) => `<div class="ag pq">${x.foto && x.foto.src ? `<img src="${x.foto.src}">` : ''}<div><div class="agt"><b>${String(i + 1).padStart(2, '0')}${x.local ? ' · ' + esc(x.local) : ''}</b>${chip(x)}</div>
     <small>Não conformidade</small>${br(x.desc) || '—'}<small>Plano de ação</small>${br(x.acao) || '—'}
-    <div class="agl"><div><small>Responsável</small>${esc(x.resp) || '—'}</div><div><small>Prazo</small>${fmtD(x.prazo) || '—'}</div></div></div></div>`).join('') || '<p>Nenhuma não conformidade foi encontrada nesta auditoria.</p>'}
+    <div class="agl"><div><small>Responsável</small>${esc(x.resp) || '—'}</div><div><small>Prazo</small>${fmtD(x.prazo) || '—'}</div></div></div></div>`).join('') || '<p>Nenhuma não conformidade foi encontrada nesta patrulha.</p>'}
   ${d.comentarios ? `<div class="icom pq"><div class="ilbl">Comentários finais</div>${br(d.comentarios)}</div>` : ''}
-  <div class="iass pq"><div style="flex:0 0 48%">${d.assin && d.assin.src ? sigImg(d.assin.src, true) : assImg(d.responsavel, true)}<b style="color:#20352e">${esc(d.responsavel) || '&nbsp;'}</b><br>Responsável pela auditoria</div></div>
+  <div class="iass pq"><div style="flex:0 0 48%">${d.assin && d.assin.src ? sigImg(d.assin.src, true) : assImg(d.responsavel, true)}<b style="color:#20352e">${esc(d.responsavel) || '&nbsp;'}</b><br>Responsável pela patrulha</div></div>
   <div class="irod">Portal ROMSEG · Gestão Integrada de SST</div></div>`;
 }
-const pdfAud = d => pdfHtml(montaAud(d), 'Auditoria_' + (d.data || hoje()) + '_' + String(nomeEmp(empresa(S.empresaId))).replace(/[^\wÀ-ú]+/g, '_').slice(0, 30) + '.pdf');
+const pdfAud = d => pdfHtml(montaAud(d), 'Patrulha_' + (d.data || hoje()) + '_' + String(nomeEmp(empresa(S.empresaId))).replace(/[^\wÀ-ú]+/g, '_').slice(0, 30) + '.pdf');
 
 /* ===================== AUDITORIA COMPORTAMENTAL =====================
    Mesmo modelo do Portal SMS. Lançada pela equipe da Romseg e pelo cliente (só na empresa dele). É daqui que saem os desvios dos
