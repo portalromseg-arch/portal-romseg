@@ -183,7 +183,7 @@ Validades da própria Romseg (módulo `interno`): ASOs da equipe, equipamentos d
 
 ## Pendências do cliente
 
-Aviso no topo da tela da empresa com o que ficou começado e não terminado. O portal detecta inspeções e auditorias não finalizadas, RIOs com ações em aberto, CIPA atrasada ou parada e visitas sem confirmação; a técnica registra o resto ao confirmar a visita ("Ficou algo pendente?") ou na tela da empresa. Sem prazo, a pendência fica em destaque após 15 dias parada (`DIAS_PARADA`). Qualquer técnico conclui a de outro (o servidor grava quem e quando); a secretária não recebe esses dados (`PERM.pend`).
+Aviso no topo da tela da empresa com o que ficou começado e não terminado. O portal detecta inspeções e auditorias não finalizadas, RIOs com ações em aberto, CIPA atrasada ou parada e visitas sem confirmação; a técnica registra o resto ao confirmar a visita ("Ficou algo pendente?") ou na tela da empresa. Sem prazo, a pendência fica em destaque após 15 dias parada (`DIAS_PARADA`). Qualquer técnico conclui a de outro (o servidor grava quem e quando); a secretária não recebe esses dados (`PERM.pend`): no mural dela aparecem só as ações em que ela é a responsável ("Suas ações nos clientes").
 
 ## Solicitações para o cronograma
 

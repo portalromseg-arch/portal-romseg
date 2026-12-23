@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.56';
+const VERSAO_APP = '0.20.57';
 const VERSAO_SERVIDOR = 21;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -740,7 +740,7 @@ function acaoPend(x, volta) {
       fim(); await salvarRegistro(r.modulo, r.id, n.data, d); toast(st === 'Concluída' ? 'Ação concluída' : 'Situação atualizada'); volta();
     };
     $('#aF').onclick = () => fim();
-    $('#aR').onclick = () => { fim(); r.modulo === 'cipa' ? carregaProc(r.dados.proc).then(pp => { PROC = pp; reuniaoForm(r.id); }) : r.modulo === 'rio' ? rioForm(r.id) : r.modulo === 'auditoria' ? audForm(r.id) : planoForm(r, volta); };
+    $('#aR').onclick = async () => { fim(); if (S.empresaId !== r.empresa) await escolher(r.empresa, true); r.modulo === 'cipa' ? carregaProc(r.dados.proc).then(pp => { PROC = pp; reuniaoForm(r.id); }) : r.modulo === 'rio' ? rioForm(r.id) : r.modulo === 'auditoria' ? audForm(r.id) : planoForm(r, volta); };
     if ($('#aS')) $('#aS').onclick = () => grava($('#aSt').value); if ($('#aC')) $('#aC').onclick = () => grava('Concluída');
   });
 }
@@ -5254,6 +5254,9 @@ function mural() {
   // pendências: cada técnica vê as suas; o administrador vê todas. Ações do plano aparecem só para o responsável; visitas, CIPA e ações atrasadas já têm a linha própria.
   const pds = podePend() ? [...new Set(S.registros.filter(r => ['inspecao', 'auditoria', 'pendencia', 'rio', 'plano', 'cipa'].includes(r.modulo) && !r.excluido && empresa(r.empresa)).map(r => r.empresa))]
     .flatMap(id => pendencias(id).filter(x => x.tipo === 'acao' ? x.quemId === S.user.id : ['inspecao', 'auditoria', 'pendencia'].includes(x.tipo) && (isAdm() || x.quemId === S.user.id)).map(x => Object.assign(x, { emp: id }))).sort(ordPend) : [];
+  // a secretária não vê as pendências dos clientes: só as ações em que ela é a responsável, que abrem ali mesmo no mural
+  const minhasAc = !podePend() && !ehCliente() ? [...new Set(S.registros.filter(r => ['rio', 'auditoria', 'plano', 'cipa'].includes(r.modulo) && !r.excluido && empresa(r.empresa)).map(r => r.empresa))]
+    .flatMap(id => pendencias(id).filter(x => x.tipo === 'acao' && x.quemId === S.user.id).map(x => Object.assign(x, { emp: id }))).sort(ordPend) : [];
   const linhaCipa = x => `<tr class="cl" data-emp="${esc(x.emp)}" data-go="cipa"><td><b>${esc(nomeEmp(empresa(x.emp)))}</b><br><span class="hint">${esc(x.txt)}</span></td><td><span class="tag ${x.atr ? 's-nc' : 's-ab'}">${x.atr ? 'Atrasado' : 'Próximo'}</span></td></tr>`;
   const rascM = isAdm() ? rascTodos() : [];
   const atencao = [
@@ -5267,6 +5270,7 @@ function mural() {
     trR.length ? at(trR.some(x => x.venc) ? 's-nc' : 's-ab', pl(trR.reduce((n, x) => n + x.venc + x.prox, 0), 'treinamento', 'treinamentos'), trR.every(x => !x.prox) ? 'Treinamentos vencidos' : trR.every(x => !x.venc) ? `Treinamentos que vencem em até ${URG} dias` : `Treinamentos vencidos ou que vencem em até ${URG} dias`, nomes(trR.map(x => x.id)), tab(trR.map(x => `<tr class="cl" data-tre="${esc(x.id)}"><td><b>${esc(nomeEmp(empresa(x.id)))}</b></td><td>${x.venc ? `<span class="tag s-nc">${pl(x.venc, 'vencido', 'vencidos')}</span> ` : ''}${x.prox ? `<span class="tag s-ab">${x.prox} a vencer</span>` : ''}</td></tr>`).join(''))) : '',
     tarM.length ? at(tarM.some(x => x.cor === 's-nc') ? 's-nc' : 's-ab', pl(tarM.length, 'aviso', 'avisos'), 'Tarefas: prazos e avisos', nomes(tarM.map(x => x.r.empresa)), tab(tarM.map(x => `<tr class="cl" data-tar="${esc(x.r.id)}" data-tk="${esc(x.k)}"><td><b>${esc(nomeEmp(empresa(x.r.empresa)))}</b><br><span class="hint">${esc(MODELOS_TAR[x.r.dados.tipo].nome)} · ${esc(x.nome)}${isAdm() ? ' · ' + esc(nomeUsr(x.r.dados.tecnico)) : ''}</span></td><td><span class="tag ${x.cor}">${esc(x.txt)}</span></td></tr>`).join(''))) : '',
     pds.length ? at(pds.some(x => x.dest) ? 's-nc' : 's-ab', pl(pds.length, 'pendência', 'pendências'), isAdm() ? 'Pendências nos clientes' : 'Suas pendências nos clientes', pds.some(x => x.dest) ? pl(pds.filter(x => x.dest).length, 'em destaque', 'em destaque') : nomes(pds.map(x => x.emp)), tab(pds.map(x => `<tr class="cl" data-abre="${esc(x.emp)}"><td><b>${esc(nomeEmp(empresa(x.emp)))}</b><br><span class="hint">${esc(x.txt)}${isAdm() ? ' · ' + esc(x.quem) : ''}</span></td><td>${tagPend(x)}</td></tr>`).join(''))) : '',
+    minhasAc.length ? at(minhasAc.some(x => x.dest) ? 's-nc' : 's-ab', pl(minhasAc.length, 'ação', 'ações'), 'Suas ações nos clientes', nomes(minhasAc.map(x => x.emp)), tab(minhasAc.map((x, i) => `<tr class="cl" data-mac="${i}"><td><b>${esc(nomeEmp(empresa(x.emp)))}</b><br><span class="hint">${esc(x.txt)}</span></td><td>${tagPend(x)}</td></tr>`).join(''))) : '',
     cAtr.length ? at('s-nc', pl(cAtr.length, 'aviso', 'avisos'), 'CIPA com pendência em atraso', nomes(cAtr.map(x => x.emp)), tab(cAtr.map(linhaCipa).join(''))) : '',
     nAtr ? at('s-nc', pl(nAtr, 'ação', 'ações'), 'Plano de ação atrasado', nomes(Object.keys(atrEmp)), tab(Object.keys(atrEmp).sort((a, b) => atrEmp[b] - atrEmp[a]).map(id => `<tr class="cl" data-emp="${esc(id)}" data-go="plano"><td>${esc(nomeEmp(empresa(id)))}</td><td><span class="tag s-nc">${atrEmp[id]} atrasada(s)</span></td></tr>`).join(''))) : ''
   ].join('');
@@ -5317,6 +5321,7 @@ function mural() {
   if ($('#lUsr')) $('#lUsr').onclick = e => { e.preventDefault(); abrirUsuarios(); };
   if ($('#lPend')) $('#lPend').onclick = e => { e.preventDefault(); telaSync(); };
   $$('[data-abre]').forEach(b => b.onclick = () => escolher(b.dataset.abre));
+  $$('[data-mac]').forEach(b => b.onclick = () => acaoPend(minhasAc[+b.dataset.mac].ac, mural));
   $$('#view [data-v]').forEach(b => b.onclick = () => abrirVisita(S.registros.find(r => r.id === b.dataset.v)));
   $$('#view [data-cf]').forEach(b => b.onclick = () => confirmarVisita(S.registros.find(r => r.id === b.dataset.cf)));
   $$('#view [data-emp]').forEach(tr => tr.onclick = async e => { e.preventDefault(); await escolher(tr.dataset.emp, true); tr.dataset.go === 'val' ? validades() : tr.dataset.go === 'cipa' ? cipaLista() : plano(); });
