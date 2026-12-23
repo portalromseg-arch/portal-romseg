@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.37';
+const VERSAO_APP = '0.20.38';
 const VERSAO_SERVIDOR = 19;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -2270,13 +2270,13 @@ function etapasCipa(d, reus) {
   st.push(res ? 'ok' : (d.urnasAbertas ? 'and' : ed.eleicaoData && ed.eleicaoData < h ? 'atr' : ''));
   st.push(res ? 'ok' : '');
   st.push(po.data && po.presidente && po.vice ? 'ok' : res ? (p.posse && p.posse < h ? 'atr' : 'and') : '');
-  const cal = po.calendario || [], feitas = (reus || []).filter(r => r.dados.ata).length;
-  st.push(!cal.length ? '' : feitas >= cal.length ? 'ok' : cal.some(c => c.data < h && !(reus || []).some(r => r.dados.data === c.data && r.dados.ata)) ? 'atr' : 'and');
   const tr = d.treino || {};
   st.push(tr.ini && Object.values(tr.presentes || {}).some(Boolean) ? 'ok' : po.data && addDias(po.data, 30) < h ? 'atr' : res ? 'and' : '');
+  const cal = po.calendario || [], feitas = (reus || []).filter(r => r.dados.ata).length;
+  st.push(!cal.length ? '' : feitas >= cal.length ? 'ok' : cal.some(c => c.data < h && !(reus || []).some(r => r.dados.data === c.data && r.dados.ata)) ? 'atr' : 'and');
   return st;
 }
-const ETAPAS_CIPA = ['Dados da gestão', 'Edital de convocação', 'Inscrição dos candidatos', 'Eleição (votação eletrônica)', 'Apuração', 'Posse', 'Reuniões e frequência', 'Treinamento'];
+const ETAPAS_CIPA = ['Dados da gestão', 'Edital de convocação', 'Inscrição dos candidatos', 'Eleição (votação eletrônica)', 'Apuração', 'Posse', 'Treinamento', 'Reuniões e frequência'];
 const TAG_ET = { ok: ['s-ok', 'Concluída'], and: ['s-pe', 'Em andamento'], atr: ['s-nc', 'Atrasada'], '': ['s-na', 'Não iniciada'] };
 
 /* ---------- lista de gestões ---------- */
@@ -2339,12 +2339,12 @@ function renderProc() {
   const d = PROC, pode = podeProc(), reus = d.id ? reunioesDe(d.id) : [], urnas = d.id ? urnasDe(d.id) : [];
   d.urnasAbertas = urnas.some(u => u.dados.status !== 'encerrada'); sugereMesa(d);
   const et = etapasCipa(d, reus);
-  if (CIPA_ETAPA == null) { const i = et.findIndex(x => x !== 'ok'); CIPA_ETAPA = i < 0 ? 6 : i; }
+  if (CIPA_ETAPA == null) { const i = et.findIndex(x => x !== 'ok'); CIPA_ETAPA = i < 0 ? 7 : i; }
   const sec = (i, corpo) => `<details class="sec cet" data-et="${i}" ${CIPA_ETAPA === i ? 'open' : ''}><summary><span class="cnum ${et[i]}">${et[i] === 'ok' ? '✓' : i + 1}</span><b>${ETAPAS_CIPA[i]}</b><span class="tag ${TAG_ET[et[i]][0]}">${TAG_ET[et[i]][1]}</span></summary><div class="in">${corpo}</div></details>`;
   $('#view').innerHTML = `<div id="cpF"><div class="ttl"><button id="cBack0"><em class="i i-volta"></em> Voltar</button><h2>CIPA – Gestão ${esc(d.gestao)}</h2>${d.id ? '' : '<span class="hint">novo processo</span>'}</div>
    <p class="hint" style="margin-top:-6px">${esc(nomeEmp(empresa(S.empresaId)))}</p>
    <div class="cstep">${et.map((x, i) => `<button type="button" data-go="${i}" class="${x} ${CIPA_ETAPA === i ? 'cur' : ''}" title="${ETAPAS_CIPA[i]}"><i>${x === 'ok' ? '✓' : i + 1}</i><span>${ETAPAS_CIPA[i].split(' (')[0]}</span></button>`).join('')}</div>
-   ${sec(0, etapa1())}${sec(1, etapa2())}${sec(2, etapa3())}${sec(3, etapa4(urnas))}${sec(4, etapa5())}${sec(5, etapa6())}${sec(6, etapa7(reus))}${sec(7, etapa8())}
+   ${sec(0, etapa1())}${sec(1, etapa2())}${sec(2, etapa3())}${sec(3, etapa4(urnas))}${sec(4, etapa5())}${sec(5, etapa6())}${sec(6, etapa7())}${sec(7, etapa8(reus))}
    <div class="formbar">${d.id && perm().excluir ? '<button class="dan" id="cDel">Excluir</button>' : ''}<div style="flex:1"></div><button id="cBack">Voltar</button>${pode ? '<button class="pri" id="cSave">Salvar</button>' : ''}</div></div>`;
   ligaProc(pode, urnas, reus);
   window.scrollTo(0, 0);
@@ -2405,7 +2405,7 @@ function sinaisCipa(d) {
   }
   return o;
 }
-const ETAPA_SINAL = k => k === 'mandatoFim' ? 0 : k.startsWith('edital') ? 1 : k.startsWith('cand') ? 2 : k.startsWith('posse') ? 5 : 7;
+const ETAPA_SINAL = k => k === 'mandatoFim' ? 0 : k.startsWith('edital') ? 1 : k.startsWith('cand') ? 2 : k.startsWith('posse') ? 5 : 6;
 const aceito = (d, k, x) => { const a = (d.aceites || {})[k]; return a && a.v === x.v && a.t === x.t ? a : null; };
 const sinaisAbertos = d => { const s = sinaisCipa(d); return Object.keys(s).filter(k => !aceito(d, k, s[k])); };
 /* mostra os avisos embaixo de cada data, sem redesenhar a tela (roda a cada data digitada) */
@@ -2564,7 +2564,7 @@ function freqCipa(d, reus) {
   const ms = membrosCipa(d), ord = reus.filter(r => r.dados.reuTipo !== 'Extraordinária' && r.dados.ata);
   return ms.map(m => { const f = ord.filter(r => (r.dados.presenca || {})[m.nome] === 'F').length; return Object.assign({}, m, { faltas: f, pres: ord.filter(r => (r.dados.presenca || {})[m.nome] === 'P').length }); });
 }
-function etapa7(reus) {
+function etapa8(reus) {
   const d = PROC, cal = d.posse.calendario || [], h = hoje();
   if (!d.posse.data) return '<div class="c12 hint">Disponível depois da posse.</div>';
   const linhas = cal.map(c => ({ data: c.data, prev: true, r: reus.find(r => r.dados.data === c.data && r.dados.reuTipo !== 'Extraordinária') }))
@@ -2580,7 +2580,7 @@ function etapa7(reus) {
     ${fr.map(m => `<tr><td>${esc(m.nome)}</td><td>${esc(m.rep)} · ${esc(m.tipo)}</td><td>${m.pres}</td><td>${m.faltas >= 4 && m.tipo === 'Efetivo' ? `<span class="tag s-nc">${m.faltas} – ${m.faltas > 4 ? 'perdeu o mandato' : 'no limite'}</span>` : m.faltas}</td></tr>`).join('')}</tbody></table>
     <p class="hint">O titular que faltar a mais de quatro reuniões ordinárias sem justificativa perde o mandato e é substituído pelo suplente.</p></div>`;
 }
-function etapa8() {
+function etapa7() {
   const d = PROC, tr = d.treino, ms = membrosCipa(d);
   if (!d.resultado) return '<div class="c12 hint">Disponível depois da apuração.</div>';
   if (!tr.carga && CARGA_CIPA[d.grau]) tr.carga = String(CARGA_CIPA[d.grau]);
@@ -2800,7 +2800,7 @@ function reuniaoForm(id, data, tipo) {
   $$('[data-pr]').forEach(el => el.onchange = () => { REU.presenca[el.dataset.pr] = el.value; SUJO = true; });
   CUR = REU; rowsTable('rDel', 'deliberacoes', [['acao', 'Ação / deliberação', 'text'], ['resp', 'Responsável', 'text'], ['prazo', 'Prazo', 'date'], ['status', 'Status', 'sel']], { acao: '', resp: '', prazo: '', status: 'Pendente' });
   if (!pode) $$('#view input,#view textarea,#view select').forEach(x => x.disabled = true);
-  const volta = () => sairTela(() => cipaProc(d.id, 6));
+  const volta = () => sairTela(() => cipaProc(d.id, 7));
   $('#rBack').onclick = volta; $('#rBack0').onclick = volta;
   const salva = async () => {
     const dados = Object.assign({}, REU); delete dados.id; dados.ata = !!(String(REU.pauta).trim() || String(REU.discussao).trim()); dados.deliberacoes = (REU.deliberacoes || []).filter(x => x.acao);
@@ -2808,7 +2808,7 @@ function reuniaoForm(id, data, tipo) {
   };
   if ($('#rSave')) $('#rSave').onclick = async () => { await salva(); toast('Ata salva'); reuniaoForm(REU.id); };
   if ($('#rPdf')) $('#rPdf').onclick = async () => { if (SUJO && pode) await salva(); docCipa('ataReuniao', REU); };
-  if ($('#rDel0')) $('#rDel0').onclick = async () => { if (!(await confirma('Excluir esta reunião?', 'Excluir'))) return; await excluirRegistro(S.registros.find(x => x.id === id)); SUJO = false; cipaProc(d.id, 6); };
+  if ($('#rDel0')) $('#rDel0').onclick = async () => { if (!(await confirma('Excluir esta reunião?', 'Excluir'))) return; await excluirRegistro(S.registros.find(x => x.id === id)); SUJO = false; cipaProc(d.id, 7); };
   window.scrollTo(0, 0);
 }
 
