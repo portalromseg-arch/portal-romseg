@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.36';
+const VERSAO_APP = '0.20.37';
 const VERSAO_SERVIDOR = 19;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -2830,12 +2830,13 @@ const CSS_DOC = `<style>
 function cabDoc() { const e = empresa(S.empresaId) || {}; return `<div class="ch"><img src="img/logo-doc.png"><div><b>${esc(e.razao || nomeEmp(e))}</b><span>${e.cnpj ? 'CNPJ ' + esc(e.cnpj) : ''}</span></div></div>`; }
 /* cabeçalho só com a logomarca; o nome e o CNPJ da empresa vêm logo abaixo da linha */
 function cabLogo() { const e = empresa(S.empresaId) || {}; return `<div class="ch so"><img src="img/logo-doc.png"></div><div class="cemp"><b>${esc(e.razao || nomeEmp(e))}</b>${e.cnpj ? `<span>CNPJ ${esc(e.cnpj)}</span>` : ''}</div>`; }
-async function pdfHtml(html, nome, paisagem) {
+async function pdfHtml(html, nome, paisagem, aperta) {   // aperta: classes que vão compactando o documento até caber em uma página
   busy(true, 'Gerando PDF…'); const w = document.createElement('div');
   try {
     await libPdf();
     w.style.cssText = `position:fixed;left:-12000px;top:0;width:${paisagem ? 281 : 194}mm;background:#fff`; w.innerHTML = html; document.body.appendChild(w);
     await Promise.all([...w.querySelectorAll('img')].map(i => i.complete ? 1 : new Promise(z => { i.onload = i.onerror = z; })));
+    const doc = w.firstElementChild, um = (paisagem ? 194 : 281) * 96 / 25.4 - 6; for (const c of aperta || []) { if (doc.scrollHeight <= um) break; doc.classList.remove(...aperta); doc.classList.add(c); }
     await html2pdf().set({ margin: [8, 8, 8, 8], filename: nome, image: { type: 'jpeg', quality: 0.92 }, html2canvas: { scale: 2, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0, windowWidth: document.documentElement.clientWidth },
       jsPDF: { unit: 'mm', format: 'a4', orientation: paisagem ? 'landscape' : 'portrait' }, pagebreak: { mode: ['css'], before: '.quebra', avoid: ['.pq', 'tr'] } }).from(w.firstElementChild).save();
     toast('PDF baixado: ' + nome); return true;
@@ -2934,14 +2935,19 @@ function docCipa(tipo, extra) {
      <div class="ass pq">${linhaAss(el.mesaSec, 'Secretária(o)')}${linhaAss(el.mesaPres, 'Presidente da comissão eleitoral')}</div></div>`;
   } else if (tipo === 'ataPosse') {
     nome = nomeArq('Ata_de_posse_CIPA', d);
-    const emp = po.empregador.filter(x => x.nome), linhas = (arr, t) => arr.map(n => `<tr><td>${esc(n).toUpperCase()}</td><td>(${t})</td><td style="height:30px"></td></tr>`).join('');
-    const cal = (po.calendario || []).filter(c => c.data);
-    html = `<div class="cdoc">${CSS_DOC}${cabDoc()}<h1>ATA DE POSSE DA COMISSÃO INTERNA DE PREVENÇÃO DE ACIDENTES E DE ASSÉDIO – CIPA<br><span style="font-size:11pt;font-weight:normal">Gestão ${esc(d.gestao)}</span></h1>
+    const emp = po.empregador.filter(x => x.nome), linhas = (arr, t) => arr.map(n => `<tr><td>${esc(n).toUpperCase()}</td><td>(${t})</td><td></td></tr>`).join('');
+    const cal = (po.calendario || []).filter(c => c.data), igual = k => cal.length && cal.every(c => (c[k] || '') === (cal[0][k] || '')), hI = igual('hora'), lI = igual('local');
+    const comum = [hI && cal[0].hora ? 'às ' + esc(cal[0].hora) : '', lI && cal[0].local ? 'no local ' + esc(cal[0].local) : ''].filter(Boolean).join(', '), cel = (c, i) => `<td style="width:25%"><b>${i + 1}ª</b> · ${fmtD(c.data)}${[hI ? '' : c.hora, lI ? '' : c.local].filter(Boolean).length ? `<br><span style="font-size:8.5pt">${esc([hI ? '' : c.hora, lI ? '' : c.local].filter(Boolean).join(' · '))}</span>` : ''}</td>`;
+    const grade = []; for (let i = 0; i < cal.length; i += 4) grade.push(`<tr>${[0, 1, 2, 3].map(j => cal[i + j] ? cel(cal[i + j], i + j) : '<td style="width:25%"></td>').join('')}</tr>`);
+    html = `<div class="cdoc posse">${CSS_DOC}<style>
+      .posse.ap1,.posse.ap2{font-size:9.5pt;line-height:1.36}.posse.ap1 p,.posse.ap2 p{margin-bottom:6px}.posse.ap1 h1,.posse.ap2 h1{font-size:12.5pt;margin:2px 0 10px}.posse.ap1 .ch,.posse.ap2 .ch{margin-bottom:10px}.posse.ap1 table,.posse.ap2 table{margin:4px 0 8px;font-size:9pt}.posse.ap1 th,.posse.ap1 td,.posse.ap2 th,.posse.ap2 td{padding:3px 7px}
+      .posse .ls td{height:30px}.posse.ap1 .ls td{height:27px}.posse.ap2 .ls td{height:26px}.posse.ap2 .reps{display:flex;gap:12px}.posse.ap2 .reps>div{flex:1}
+      .posse .ass{flex-wrap:nowrap;gap:22px}.posse .ass div{flex:1 1 0}.posse.ap1 .ass,.posse.ap2 .ass{margin-top:40px}</style>${cabDoc()}<h1>ATA DE POSSE DA COMISSÃO INTERNA DE PREVENÇÃO DE ACIDENTES E DE ASSÉDIO – CIPA<br><span style="font-size:11pt;font-weight:normal">Gestão ${esc(d.gestao)}</span></h1>
      <p>Às ${horaH(po.hora)} do dia ${dataExtenso(po.data)}, ${po.local ? 'na ' + esc(po.local) + ' ' : ''}da empresa ${razao}${po.presentes ? ', com a presença de ' + esc(po.presentes) : ''}, para empossar a nova comissão da CIPA desta empresa, conforme o estabelecido pela Norma Regulamentadora NR-5, ${po.repLegal ? 'o(a) Sr.(a) ' + esc(po.repLegal) + ', representante legal da empresa e presidente da sessão,' : 'o representante legal da empresa e presidente da sessão'} declarou abertos os trabalhos, lembrando a todos dos objetivos, quais sejam: posse dos componentes da CIPA. Continuando, declarou instalada a comissão e empossados os</p>
-     <p><b>Representantes dos empregados:</b></p><table class="pq"><thead><tr><th>Nome</th><th style="width:18%"></th><th style="width:34%">Assinatura</th></tr></thead><tbody>${linhas(r.efetivos.map(id => nomeCand(d, id)), 'Efetivo')}${linhas(r.suplentes.map(id => nomeCand(d, id)), 'Suplente')}</tbody></table>
-     <p>Da mesma forma, declarou empossados os <b>Representantes do empregador:</b></p><table class="pq"><thead><tr><th>Nome</th><th style="width:18%"></th><th style="width:34%">Assinatura</th></tr></thead><tbody>${linhas(emp.filter(x => x.tipo === 'Efetivo').map(x => x.nome), 'Efetivo')}${linhas(emp.filter(x => x.tipo === 'Suplente').map(x => x.nome), 'Suplente')}</tbody></table>
-     <p>A seguir, foi designado para Presidente da CIPA o(a) Sr.(a) ${esc(po.presidente) || '________'}. Os representantes dos empregados escolheram, entre os titulares, o(a) Sr.(a) ${esc(po.vice) || '________'} para Vice-Presidente. Os representantes do empregador e dos empregados, em comum acordo, escolheram ${esc(po.secretario) || '________'} para Secretário(a) da CIPA. Em seguida, foi proposto e aprovado o calendário de reuniões ordinárias, conforme a tabela a seguir:</p>
-     <table class="pq"><thead><tr><th>Reunião</th><th>Data</th><th>Horário</th><th>Local</th></tr></thead><tbody>${cal.map((c, i) => `<tr><td>${i + 1}ª</td><td>${fmtD(c.data)}</td><td>${esc(c.hora)}</td><td>${esc(c.local)}</td></tr>`).join('') || '<tr><td colspan="4">&nbsp;</td></tr>'}</tbody></table>
+     <div class="reps"><div><p><b>Representantes dos empregados:</b></p><table class="pq ls"><thead><tr><th>Nome</th><th style="width:18%"></th><th style="width:34%">Assinatura</th></tr></thead><tbody>${linhas(r.efetivos.map(id => nomeCand(d, id)), 'Efetivo')}${linhas(r.suplentes.map(id => nomeCand(d, id)), 'Suplente')}</tbody></table>
+</div><div><p>Da mesma forma, declarou empossados os <b>Representantes do empregador:</b></p><table class="pq ls"><thead><tr><th>Nome</th><th style="width:18%"></th><th style="width:34%">Assinatura</th></tr></thead><tbody>${linhas(emp.filter(x => x.tipo === 'Efetivo').map(x => x.nome), 'Efetivo')}${linhas(emp.filter(x => x.tipo === 'Suplente').map(x => x.nome), 'Suplente')}</tbody></table></div></div>
+     <p>A seguir, foi designado para Presidente da CIPA o(a) Sr.(a) ${esc(po.presidente) || '________'}. Os representantes dos empregados escolheram, entre os titulares, o(a) Sr.(a) ${esc(po.vice) || '________'} para Vice-Presidente. Os representantes do empregador e dos empregados, em comum acordo, escolheram ${esc(po.secretario) || '________'} para Secretário(a) da CIPA. Em seguida, foi proposto e aprovado o calendário de reuniões ordinárias${comum ? ', ' + comum : ''}, nas seguintes datas:</p>
+     <table class="pq"><tbody>${grade.join('') || '<tr><td>&nbsp;</td></tr>'}</tbody></table>
      <p>Nada mais havendo a tratar, o(a) Presidente da sessão deu por encerrada a reunião, lembrando a todos que o período de gestão da CIPA ora instalada será de 01 (um) ano a contar da presente data. Para constar, lavrou-se a presente ata que, lida e aprovada, vai assinada por mim, Secretário(a), e por todos os representantes eleitos e designados, inclusive os suplentes.</p>
      <div class="ass pq">${linhaAss(po.vice, 'Vice-Presidente da CIPA')}${linhaAss(po.presidente, 'Presidente da CIPA')}${linhaAss(po.secretario, 'Secretário(a)')}</div></div>`;
   } else if (tipo === 'ataReuniao') {
@@ -2972,7 +2978,7 @@ function docCipa(tipo, extra) {
       <p style="font-size:11pt;color:#5d6b66">${esc(m.rep)} · ${esc(m.tipo)} · Gestão ${esc(d.gestao)}</p>
       <div class="as"><div>${assImg(tr.instrutor)}${esc(tr.instrutor) || '&nbsp;'}<br>Instrutor(a)</div><div>${esc(po.repLegal) || '&nbsp;'}<br>Responsável pela empresa</div></div></div>`).join('')}</div>`;
   }
-  if (html) pdfHtml(html, nome, pais);
+  if (html) pdfHtml(html, nome, pais, tipo === 'ataPosse' ? ['ap1', 'ap2'] : null);
 }
 /* Comunicado à empresa cliente: quem tem estabilidade, até quando e a base legal */
 function comunicadoEstab(d) {
