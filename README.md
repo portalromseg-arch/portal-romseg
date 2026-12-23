@@ -117,7 +117,7 @@ Requer o Código.gs versão 4 (aceita anexos em PDF e o módulo `inspecao`).
 ## Processo da CIPA (NR-5)
 
 Módulo **Processo da CIPA** dentro de cada empresa, em 9 etapas:
-1. Dados da gestão – dimensionamento calculado pelo Quadro I (nº de empregados × grau de risco), editável e com confirmação; comissão eleitoral; prazos da NR-5 a partir do fim do mandato.
+1. Dados da gestão – dimensionamento calculado pelo Quadro I (nº de empregados × grau de risco), editável e com confirmação; comissão eleitoral; prazos da NR-5 a partir do fim do mandato. No fim da etapa, a **Constituição da comissão eleitoral (PDF)**: modelo único (`comEl`); assinam o presidente e o vice da CIPA em exercício ou, na primeira CIPA, o representante da empresa.
 2. Edital de convocação (PDF no modelo Romseg), com alertas de prazo.
 3. Inscrição dos candidatos com foto; relação de inscritos e cartaz dos candidatos (PDF).
 4. Eleição por **urna eletrônica no próprio portal**: a mesa (técnico) libera um voto por vez, o eleitor toca na foto do candidato e confirma. Funciona sem internet e em mais de um aparelho. A urna só abre depois do fim das inscrições e no dia da eleição (`travaVoto`); a empresa cujo nome começa com "Empresa Teste" mostra a mesma mensagem, mas deixa continuar, para simulações (`ehTeste`). O portal não registra o nome de quem votou: cada empregado assina a lista em papel da empresa antes do voto. A quantidade de votos sobe na hora (quórum); em quem votaram fica só no aparelho e sobe ao encerrar a urna (sigilo).

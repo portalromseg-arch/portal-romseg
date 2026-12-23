@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.65';
+const VERSAO_APP = '0.20.66';
 const VERSAO_SERVIDOR = 24;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -2559,7 +2559,7 @@ let PROC = null, CIPA_ETAPA = null;
 function procBlank() {
   const e = empresa(S.empresaId) || {}, a = +hoje().slice(0, 4);
   return { tipo: 'processo', gestao: a + '/' + (a + 1), primeira: false, mandatoFim: '', empregados: '', grau: String(e.grau || ''), efetivos: '', suplentes: '', dimOk: false,
-    comissao: [{ nome: '', funcao: '' }],
+    comissao: [{ nome: '', funcao: '' }], comEl: { data: hoje(), pres: '', vice: '', rep: '' },   // comEl: documento que constitui a comissão eleitoral
     edital: { cidade: e.cidade || '', data: hoje(), eleicaoData: '', locais: [{ local: '', ini: '', fim: '' }], inscIni: '', inscFim: '', sindicato: '', inscLocal: 'setor de Recursos Humanos – RH', assNome: '', assCargo: '' },
     candidatos: [],
     eleicao: { local: '', mesaPres: '', mesaSec: '', presentes: '', prorrogada: false },
@@ -2667,7 +2667,7 @@ function cipaLista() {
 }
 async function carregaProc(id) {
   const r = S.registros.find(x => x.id === id);
-  const d = Object.assign(procBlank(), JSON.parse(JSON.stringify(r.dados)));
+  const d = Object.assign(procBlank(), { comEl: { data: '', pres: '', vice: '', rep: '' } }, JSON.parse(JSON.stringify(r.dados)));
   ['edital', 'eleicao', 'posse', 'treino'].forEach(k => d[k] = Object.assign(procBlank()[k], d[k] || {}));
   d.id = r.id; d._reg = { criadoPor: r.criadoPor, criadoPorId: r.criadoPorId, pendente: r._pendente };
   const ch = d.candidatos.map(c => c.foto && c.foto.chave || c.foto).filter(x => typeof x === 'string' && x);
@@ -2678,6 +2678,8 @@ async function carregaProc(id) {
 async function cipaProc(id, etapa) {
   VIEW = null;
   PROC = id ? await carregaProc(id) : procBlank(); PROC.mandatoFim = comMandato(PROC, S.empresaId).mandatoFim;
+  // quem constitui a comissão eleitoral é o presidente e o vice da CIPA em exercício: sugere os da gestão anterior lançada no portal
+  if (!PROC.primeira && !PROC.resultado && !PROC.comEl.pres && !PROC.comEl.vice) { const g = cipaRegs('processo').filter(x => x.id !== PROC.id && x.dados.resultado && (x.dados.posse || {}).data).sort((a, b) => b.dados.posse.data.localeCompare(a.dados.posse.data))[0]; if (g) { PROC.comEl.pres = g.dados.posse.presidente || ''; PROC.comEl.vice = g.dados.posse.vice || ''; } }
   CIPA_ETAPA = etapa != null ? etapa : null;
   SUJO = false; renderProc();
 }
@@ -2740,7 +2742,10 @@ function etapa1() {
      <tr><td>Comunicação do início do processo ao sindicato</td><td>com antecedência</td></tr>
      <tr><td>Período de inscrição</td><td>mínimo de <b>15 dias corridos</b></td></tr>
      <tr><td>Eleição</td><td>até <b>${fmtD(p.eleicao)}</b></td></tr>
-     <tr><td>Posse da nova gestão</td><td><b>${fmtD(p.posse)}</b> <span class="hint">(primeiro dia útil após o término)</span></td></tr></tbody></table></div>` : d.primeira ? '<div class="c12 hint">Primeira CIPA: os prazos são contados pela organização; o treinamento deve ocorrer em até 30 dias após a posse.</div>' : ''}`;
+     <tr><td>Posse da nova gestão</td><td><b>${fmtD(p.posse)}</b> <span class="hint">(primeiro dia útil após o término)</span></td></tr></tbody></table></div>` : d.primeira ? '<div class="c12 hint">Primeira CIPA: os prazos são contados pela organização; o treinamento deve ocorrer em até 30 dias após a posse.</div>' : ''}
+   <div class="c12"><label class="lbl">Constituição da comissão eleitoral</label><div class="hint">Assina ${d.primeira ? 'o representante da empresa, que ainda não tem CIPA' : 'o presidente e o vice da CIPA em exercício'} (NR-5, 5.5.2). O documento sai com os nomes da comissão eleitoral preenchidos acima.</div></div>
+   ${inp('comEl.data', 'Data do documento', 'c4', 'date')}${d.primeira ? inp('comEl.rep', 'Representante da empresa', 'c8') : inp('comEl.pres', 'Presidente da CIPA em exercício', 'c4') + inp('comEl.vice', 'Vice-presidente da CIPA em exercício', 'c4')}
+   <div class="c12 cbtns"><button type="button" data-doc="comissao"><em class="i i-doc"></em> Constituição da comissão eleitoral (PDF)</button></div>`;
 }
 /* Confere cada data do processo com a NR-5. Devolve { campo: { t: aviso, sug: data sugerida } }.
    O aviso não impede salvar: a pessoa usa a data sugerida ou mantém a dela (fica registrado em d.aceites). */
@@ -3280,13 +3285,23 @@ function docCipa(tipo, extra) {
   const d = PROC, ed = d.edital, e = empresa(S.empresaId) || {}, razao = esc(e.razao || nomeEmp(e)), r = d.resultado, po = d.posse, el = d.eleicao;
   const linhaAss = (nome, cargo) => `<div>${assImg(nome)}${esc(nome) || '&nbsp;'}<br><b>${esc(cargo)}</b></div>`;
   let html = '', nome = '', pais = false;
-  if (tipo === 'edital') {
+  if (tipo === 'comissao') {
+    const cs = d.comissao.filter(c => String(c.nome || '').trim()), c = d.comEl, ci = ed.cidade || e.cidade; if (!cs.length) return toast('Preencha os nomes da comissão eleitoral, nesta etapa, antes de gerar o documento.', 5000);
+    nome = nomeArq('Comissao_eleitoral_CIPA', d);
+    const quem = `empresa <b>${razao}</b>${e.cnpj ? ', CNPJ <b style="white-space:nowrap">' + esc(e.cnpj) + '</b>' : ''}`, fim = `a Comissão Eleitoral, responsável por organizar e acompanhar o processo eleitoral da Comissão Interna de Prevenção de Acidentes e de Assédio – CIPA, Gestão ${esc(d.gestao)}`;
+    html = `<div class="cdoc of ce">${CSS_DOC}<style>.cdoc.ce{font-size:11pt;line-height:1.55}.cdoc.ce h1{margin:18px 0 20px;font-size:15pt;line-height:1.35}.cdoc.ce p{margin-bottom:10px}.cdoc.ce td{height:34px}.cdoc.ce .at p{margin:0 0 5px;padding-left:18px;text-indent:-18px}.cdoc.ce .ass{margin-top:64px}.cdoc.ce .ass div{font-size:10pt}</style>${cabLogo()}
+     <p style="text-align:right">${esc(ci) || '________'}, ${dataLonga(c.data)}.</p><h1>CONSTITUIÇÃO DA COMISSÃO ELEITORAL<br><span style="font-size:11pt;font-weight:normal">Processo eleitoral da CIPA – Gestão ${esc(d.gestao)}</span></h1>
+     <p>Fica constituída nesta data, na ${quem}, ${fim}, conforme a Norma Regulamentadora NR-5, item 5.5.2.</p>
+     <p style="margin-top:16px"><b>Membros da comissão eleitoral</b></p><table><thead><tr><th style="width:42%">Nome</th><th style="width:24%">Função</th><th>Assinatura</th></tr></thead><tbody>${cs.map(x => `<tr><td>${esc(x.nome)}</td><td>${esc(x.funcao)}</td><td></td></tr>`).join('')}</tbody></table>
+     <div class="at pq"><p style="padding:0;text-indent:0;margin-top:14px"><b>Cabe à comissão eleitoral</b></p>${['divulgar o edital de convocação e os prazos da eleição a todos os empregados;', 'receber as inscrições dos candidatos, com entrega de comprovante;', 'organizar a votação, por voto secreto, e garantir a participação dos empregados;', 'apurar os votos, com acompanhamento de representante da empresa e dos empregados;', 'registrar o resultado em ata e guardar os documentos da eleição.'].map((t, i) => `<p>${'abcde'[i]}) ${t}</p>`).join('')}</div>
+     <div class="ass pq">${d.primeira ? `<div style="flex:0 1 60%;margin:0 auto">${esc(c.rep) || '&nbsp;'}<br><b>Representante da empresa</b></div>` : `<div>${esc(c.pres) || '&nbsp;'}<br><b>Presidente da CIPA</b></div><div>${esc(c.vice) || '&nbsp;'}<br><b>Vice-Presidente da CIPA</b></div>`}</div></div>`;
+  } else if (tipo === 'edital') {
     nome = nomeArq('Edital_CIPA', d);
     // dia, horário e local na mesma frase; com mais de um local, cada um com o seu horário
     const hv = x => `das <b>${esc(x.ini) || '__:__'}</b> às <b>${esc(x.fim) || '__:__'}</b>`, lv = ed.locais.filter(x => x.local);
     const ondeVota = !lv.length ? 'no horário das __:__ às __:__, no local ____________________' : lv.length === 1 ? `no horário ${hv(lv[0])}, no local <b>${esc(lv[0].local)}</b>` : 'nos seguintes locais e horários: ' + lv.map(x => `<b>${esc(x.local)}</b>, ${hv(x)}`).join('; ');
     html = `<div class="cdoc of">${CSS_DOC}${cabLogo()}<p style="text-align:right">${esc(ed.cidade) || '________'}, ${dataLonga(ed.data)}.</p><h1>EDITAL DE CONVOCAÇÃO</h1>
-     <p>Ficam convocados os empregados da empresa <b>${razao}</b>${e.cnpj ? ', CNPJ <b>' + esc(e.cnpj) + '</b>,' : ''} para a eleição dos membros da Comissão Interna de Prevenção de Acidentes e de Assédio – CIPA, Gestão ${esc(d.gestao)}, de acordo com a Norma Regulamentadora NR-5, a ser realizada por voto secreto no dia <b>${dataLonga(ed.eleicaoData)}</b>, ${ondeVota}.</p>
+     <p>Ficam convocados os empregados da empresa <b>${razao}</b>${e.cnpj ? ', CNPJ <b style="white-space:nowrap">' + esc(e.cnpj) + '</b>,' : ''} para a eleição dos membros da Comissão Interna de Prevenção de Acidentes e de Assédio – CIPA, Gestão ${esc(d.gestao)}, de acordo com a Norma Regulamentadora NR-5, a ser realizada por voto secreto no dia <b>${dataLonga(ed.eleicaoData)}</b>, ${ondeVota}.</p>
      <p>As inscrições estarão abertas no dia ${dataLonga(ed.inscIni)} e serão encerradas no dia ${dataLonga(ed.inscFim)}. Todo e qualquer empregado, independentemente de setor ou filiação sindical, poderá se candidatar; os interessados deverão dirigir-se ao ${esc(ed.inscLocal) || '________'}.</p>
      <p>Atenciosamente,</p><div class="ass" style="justify-content:center"><div style="flex:0 1 60%">${assImg(ed.assNome)}${esc(ed.assNome) || '&nbsp;'}<br><b>${esc(ed.assCargo)}</b></div></div></div>`;
   } else if (tipo === 'ficha') {   // em branco, para a empresa imprimir; a parte de baixo é o comprovante do candidato (NR-5, 5.5.3, "c")
