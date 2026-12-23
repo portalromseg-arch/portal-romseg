@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.21';
+const VERSAO_APP = '0.20.22';
 const VERSAO_SERVIDOR = 19;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -629,7 +629,7 @@ function home() {
     ...(podePend() ? [{ k: 'pend', t: 'Pendências da equipe', tit: 'Pendências da equipe Romseg', n: pendencias(e.id).length, d: 'O que a equipe da Romseg ainda precisa resolver neste cliente: pendências registradas, inspeções e auditorias não finalizadas, RIOs com ação em aberto, CIPA atrasada, etapas do PGR e visitas sem confirmação.', html: listaPend(e.id) }] : []),
     { k: 'ab', t: 'Ações abertas', d: 'Medidas do plano de ação da empresa ainda não concluídas; as atrasadas aparecem primeiro. Vêm dos RIOs, das auditorias, das reuniões da CIPA e do que foi lançado direto no Plano de ação.', n: abertas.length, sub: atr ? `${atr} ${atr === 1 ? 'atrasada' : 'atrasadas'}` : '', lin: [], html: tabAc(abX), vazio: 'Nenhuma ação aberta.' },
     { k: 'rio', t: 'RIOs em aberto', d: 'RIO em aberto é o que foi começado e ainda não foi salvo. Os já salvos aparecem aqui enquanto tiverem ação em aberto.', n: riosAb, sub: riosAc.length ? `${riosAc.length} com ação em aberto` : '', lin: rasc.map(linRasc).concat(riosAc.map(r => `<tr class="cl" data-rio="${esc(r.id)}"><td><b>RIO ${numStr(r.dados)}</b> · ${esc(r.dados.tipoOcorr)}<br><span class="hint">${esc([fmtD(r.dados.data), r.dados.nome, r.dados.local].filter(Boolean).join(' · '))}</span></td><td>${tagRio(r.dados)}</td></tr>`)), vazio: 'Nenhum RIO em aberto nem com ação em aberto.' },
-    { k: 'val', t: 'Validades em alerta', d: `Documentos da empresa vencidos ou que vencem em até ${DIAS_AVISO} dias.`, n: vv.length + va.length, lin: vv.concat(va).sort((a, b) => a.d.vencimento.localeCompare(b.d.vencimento)).map(x => `<tr class="cl" data-vd="${esc(x.doc.nome)}"><td><b>${esc(x.doc.nome)}</b><br><span class="hint">Vencimento: ${fmtD(x.d.vencimento)}</span></td><td>${tagVal(x)}</td></tr>`), vazio: `Nenhum documento vencido ou a vencer em ${DIAS_AVISO} dias.` },
+    { k: 'val', t: 'Validades em alerta', d: `Documentos da empresa vencidos ou que vencem em até ${DIAS_AVISO} dias (CIPA: ${DIAS_CIPA} dias).`, n: vv.length + va.length, lin: vv.concat(va).sort((a, b) => a.d.vencimento.localeCompare(b.d.vencimento)).map(x => `<tr class="cl" data-vd="${esc(x.doc.nome)}"><td><b>${esc(x.doc.nome)}</b><br><span class="hint">Vencimento: ${fmtD(x.d.vencimento)}</span></td><td>${tagVal(x)}</td></tr>`), vazio: `Nenhum documento vencido ou perto de vencer.` },
     ...(perm().sol ? [{ k: 'sol', t: 'Solicitações', d: 'Pedidos de visitas ou serviços.', tit: 'Solicitações desta empresa', n: solP.length, lin: [], html: tabSol(solP.concat(solEmp.filter(r => !solP.includes(r)))), vazio: 'Nenhuma solicitação aguardando nem respondida nos últimos 30 dias.' }] : [])], qAb = quadros.find(q => q.k === HQ);
   $('#view').innerHTML = `
    <div class="cab"><div><small>Empresa em atendimento</small><h1>${esc(nomeEmp(e))}</h1></div><div class="cbtns">${perm().sol ? '<button id="bSol">Solicitar visita ou serviço</button>' : ''}${isAdm() ? '<button id="bEdE">Editar cadastro</button>' : ''}<button id="bTroca">Trocar empresa</button></div></div>
@@ -1546,7 +1546,7 @@ function blocoValidades() {
   return `<div class="ibox"><div class="ilbl" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>Validade dos documentos</span><button type="button" class="sm" id="iVal">Abrir controle de validades</button></div>
    ${nada ? '<div class="al v" style="cursor:default"><em class="i i-alerta"></em> <span><b>Controle de validades não preenchido.</b> Preencha antes de concluir a inspeção.</span></div>' : ''}
    ${venc.length ? `<div class="al v" style="cursor:default"><em class="i i-alerta"></em> <span><b>Vencido(s):</b> ${venc.map(x => esc(nomeCurtoDoc(x.doc.nome)) + ' (' + fmtD(x.d.vencimento) + ')').join(' · ')}</span></div>` : ''}
-   ${av.length ? `<div class="al a" style="cursor:default"><em class="i i-relogio"></em> <span><b>A vencer em ${DIAS_AVISO} dias:</b> ${av.map(x => esc(nomeCurtoDoc(x.doc.nome)) + ' (' + fmtD(x.d.vencimento) + ')').join(' · ')}</span></div>` : ''}
+   ${av.length ? `<div class="al a" style="cursor:default"><em class="i i-relogio"></em> <span><b>A vencer:</b> ${av.map(x => esc(nomeCurtoDoc(x.doc.nome)) + ' (' + fmtD(x.d.vencimento) + ')').join(' · ')}</span></div>` : ''}
    ${!nada && sem.length ? `<div class="al a" style="cursor:default"><em class="i i-alerta"></em> <span><b>Sem registro:</b> ${sem.map(x => esc(nomeCurtoDoc(x.doc.nome))).join(' · ')}. Registre a emissão ou marque "não se aplica".</span></div>` : ''}
    ${docs.length ? `<div class="vdocs">${docs.map(x => `<div><b>${esc(x.nome)}</b><span>${x.venc ? 'Vence ' + fmtD(x.venc) : 'Emitido ' + fmtD(x.emissao)}</span><i class="tag ${stDoc(x)}">${txtDoc(x)}</i></div>`).join('')}</div>` : ''}
   </div>`;
@@ -2875,7 +2875,7 @@ function alertasCipa() {
     } else if (po.calendario) {
       const reus = reunioesDe(r.id), sem = po.calendario.filter(c => c.data && c.data < h && !reus.some(x => x.dados.data === c.data && x.dados.ata));
       if (sem.length) out.push({ emp: r.empresa, txt: `${sem.length} reunião(ões) sem ata (última: ${fmtD(sem[sem.length - 1].data)})`, atr: true });
-      if (po.data) { const fim = addDias(addMeses(po.data, 12), -1); if (addDias(fim, -75) <= h && !ps.some(x => x.empresa === r.empresa && x.id !== r.id && (x.dados.gestao || '') > (d.gestao || ''))) out.push({ emp: r.empresa, txt: `Mandato termina em ${fmtD(fim)} – iniciar novo processo eleitoral`, atr: addDias(fim, -60) < h }); }
+      if (po.data) { const fim = addDias(addMeses(po.data, 12), -1); if (addDias(fim, -DIAS_CIPA) <= h && !ps.some(x => x.empresa === r.empresa && x.id !== r.id && (x.dados.gestao || '') > (d.gestao || ''))) out.push({ emp: r.empresa, txt: `Mandato termina em ${fmtD(fim)} – iniciar novo processo eleitoral`, atr: addDias(fim, -60) < h }); }
     }
   });
   return out;
@@ -2889,6 +2889,8 @@ const DOCS_PADRAO = [
   ['CIPA - Comissão Interna de Prevenção de Acidentes e Assédio', 12], ['Brigada de Incêndio', 12]
 ].map(d => ({ nome: d[0], meses: d[1] }));
 const DIAS_AVISO = 60;   // com quantos dias de antecedência avisar que um documento vai vencer
+const DIAS_CIPA = 90;    // a CIPA avisa antes: a eleição precisa ser convocada 60 dias antes do fim do mandato
+const avisoDoc = nome => /^CIPA\b/i.test(String(nome || '').trim()) ? DIAS_CIPA : DIAS_AVISO;
 const INDET = 'Indeterminada – condicionada à manutenção das condições avaliadas';
 const DOCS = () => { try { const d = JSON.parse((S.cfg || {}).validade_docs || ''); if (Array.isArray(d) && d.length) return d; } catch (e) { } return DOCS_PADRAO; };
 function addMeses(iso, n) {
@@ -2913,14 +2915,14 @@ function validadesDe(empId) {
     if (!o || (r.dados.emissao || '') > (o.dados.emissao || '') || ((r.dados.emissao || '') === (o.dados.emissao || '') && r.criado > o.criado)) ult[k] = r;
   });
   const nomes = DOCS().map(d => d.nome); Object.keys(ult).forEach(k => { if (!nomes.includes(k)) nomes.push(k); });
-  const h = hoje(), lim = addDias(h, DIAS_AVISO);
+  const h = hoje();
   return nomes.map(nome => {
     const doc = DOCS().find(d => d.nome === nome) || { nome, meses: 0 }, r = ult[nome], d = r ? r.dados : null;
     let st = 'sem', dias = null;
     if (d) {
       if (d.naoAplica) st = 'na';
       else if (!d.vencimento) st = 'indet';
-      else { dias = difDias(h, d.vencimento); st = d.vencimento < h ? 'vencido' : d.vencimento <= lim ? 'avencer' : 'ok'; }
+      else { dias = difDias(h, d.vencimento); st = d.vencimento < h ? 'vencido' : d.vencimento <= addDias(h, avisoDoc(nome)) ? 'avencer' : 'ok'; }
     }
     return { doc, r, d, st, dias, empresa: empId };
   });
@@ -2937,8 +2939,8 @@ function validades() {
   VIEW = validades; SUJO = false;
   const v = validadesDe(S.empresaId);
   $('#view').innerHTML = topo('Controle de validades') + `
-   <p class="hint" style="margin-top:-6px">${esc(nomeEmp(empresa(S.empresaId)))} · alerta a partir de ${DIAS_AVISO} dias antes do vencimento. Toque no documento para registrar uma emissão.</p>
-   <div class="cards">${[['vencido', 'Vencidos', 'alert'], ['avencer', `A vencer (${DIAS_AVISO} dias)`, 'alert'], ['ok', 'Em dia', ''], ['sem', 'Sem registro', '']].map(([k, l, c]) => { const n = v.filter(x => x.st === k).length; return `<div class="card ${n && c ? c : ''}"><b>${n}</b><span>${l}</span></div>`; }).join('')}</div>
+   <p class="hint" style="margin-top:-6px">${esc(nomeEmp(empresa(S.empresaId)))} · alerta a partir de ${DIAS_AVISO} dias antes do vencimento (CIPA: ${DIAS_CIPA} dias). Toque no documento para registrar uma emissão.</p>
+   <div class="cards">${[['vencido', 'Vencidos', 'alert'], ['avencer', 'A vencer', 'alert'], ['ok', 'Em dia', ''], ['sem', 'Sem registro', '']].map(([k, l, c]) => { const n = v.filter(x => x.st === k).length; return `<div class="card ${n && c ? c : ''}"><b>${n}</b><span>${l}</span></div>`; }).join('')}</div>
    <div style="overflow:auto"><table class="list"><thead><tr><th>Documento</th><th>Emissão</th><th>Vencimento</th><th>Situação</th></tr></thead><tbody>
    ${v.map((x, i) => `<tr class="cl" data-i="${i}"><td><b>${esc(x.doc.nome)}</b><br><span class="hint">${x.doc.meses ? 'Validade: ' + x.doc.meses + ' meses' : 'Validade indeterminada'}</span>${x.r && x.r._pendente ? ' <span class="tag s-na"><em class="i i-relogio"></em></span>' : ''}</td>
      <td style="white-space:nowrap">${x.d && !x.d.naoAplica ? fmtD(x.d.emissao) : '—'}</td>
@@ -4920,7 +4922,7 @@ function mural() {
    ${ehTec() ? `<section class="bloco so-cel"><div class="btit"><h2>Seu cronograma de visitas · ${titSem}</h2>${navSem}</div><div class="sec" style="margin:0"><div style="padding:4px 20px 8px">${diasSem.map(d => { const l = semV.filter(r => r.dados.tecnico === S.user.id && r.dados.data === d.iso); return `<div class="dia ${d.iso === h ? 'hj' : ''}"><b>${d.n} ${d.iso.slice(8)}${d.iso === h ? ' · hoje' : ''}</b>${l.map(r => { const x = r.dados; return ehFolga(x) ? `<div class="hint">${esc([rotSV(x), ...(x.tipo === 'folga' ? [] : [x.turno, x.hora, x.obs])].filter(Boolean).join(' · '))}</div>` : `<div class="vcel" data-v="${esc(r.id)}"><div>${esc(ondeVisita(x))}<small>${esc([x.turno, x.hora, ...ativPrev(x)].filter(Boolean).join(' · '))}</small></div>${x.status && x.status !== 'Prevista' ? sitV(x) : x.data <= h ? '<span class="tag s-ab">Confirmar</span>' : ''}</div>`; }).join('') || '<div class="hint">Sem visita</div>'}</div>`; }).join('')}</div></div></section>` : ''}
    ${servM.length ? `<div class="sec"><h2>${gServ ? 'Serviços · próximos 7 dias' : 'Seus serviços programados'}</h2>${tab(servM.map(r => `<tr class="cl" data-sv="${esc(r.id)}"><td><b>${esc(nomeEmp(empresa(r.dados.empresa)))}</b><br><span class="hint">${esc(nomeServ(r.dados))} · ${esc(quandoServ(r.dados))}${r.dados.local ? ' · ' + esc(r.dados.local) : ''} · ${esc(equipeServ(r.dados))}</span></td><td>${tagServ(r.dados)}</td></tr>`).join(''))}</div>` : ''}
    ${minhasTar.length ? `<div class="sec"><h2>Suas tarefas em andamento</h2>${tab(minhasTar.map(({ r, a }) => `<tr class="cl" data-tar="${esc(r.id)}" data-tk="${esc(a.k)}"><td><b>${esc(nomeEmp(empresa(r.empresa)))}</b><br><span class="hint">${esc(MODELOS_TAR[r.dados.tipo].nome)} · ${esc(a.nome)}</span></td><td><span class="tag s-na">${txtPrazo(a.falta)}</span></td></tr>`).join(''))}</div>` : ''}
-   <div class="sec"><h2>Próximos vencimentos</h2>${proxT.length ? tab(proxT.join('')) : `<p class="hint" style="padding:4px 20px 16px;margin:0">Nada vence entre ${URG + 1} e ${DIAS_AVISO} dias.</p>`}</div>
+   <div class="sec"><h2>Próximos vencimentos</h2>${proxT.length ? tab(proxT.join('')) : `<p class="hint" style="padding:4px 20px 16px;margin:0">Nada vence nos próximos ${DIAS_AVISO} dias (CIPA: ${DIAS_CIPA} dias).</p>`}</div>
    ${solM.length ? `<div class="sec"><h2>Suas solicitações</h2>${tab(solM.map(linhaSol).join(''))}</div>` : ''}
    ${cProx.length ? `<div class="sec"><h2>CIPA · próximos prazos</h2>${tab(cProx.map(linhaCipa).join(''))}</div>` : ''}`;
   $$('#view [data-trm]').forEach(t => t.onclick = () => { TRV.emp = ''; TRV.aba = 'turma'; TRV.id = ''; TRV.ir = t.dataset.tk; trVer(t.dataset.trm); });
