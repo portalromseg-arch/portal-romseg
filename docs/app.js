@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.46';
+const VERSAO_APP = '0.20.47';
 const VERSAO_SERVIDOR = 19;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -2906,6 +2906,7 @@ async function pdfHtml(html, nome, paisagem, aperta) {   // aperta: classes que 
   finally { w.remove(); busy(false); }
 }
 const nomeArq = (t, d) => t + '_' + String(nomeEmp(empresa(S.empresaId))).replace(/[^\wÀ-ú]+/g, '_').slice(0, 30) + '_' + String(d.gestao || '').replace('/', '-') + '.pdf';
+const instrPorNome = nome => (instrutores().find(x => nome && mesmoNome(x.dados.nome, nome)) || { dados: {} }).dados;
 function docCipa(tipo, extra) {
   const d = PROC, ed = d.edital, e = empresa(S.empresaId) || {}, razao = esc(e.razao || nomeEmp(e)), r = d.resultado, po = d.posse, el = d.eleicao;
   const linhaAss = (nome, cargo) => `<div>${assImg(nome)}${esc(nome) || '&nbsp;'}<br><b>${esc(cargo)}</b></div>`;
@@ -3026,19 +3027,10 @@ function docCipa(tipo, extra) {
      <table><thead><tr><th>Nome</th><th>Representação</th><th>Situação</th><th style="width:32%">Assinatura</th></tr></thead><tbody>${ms.map(m => `<tr><td>${esc(m.nome)}</td><td>${repMembro(m)}</td><td>${PR[(x.presenca || {})[m.nome]] || ''}</td><td style="height:30px"></td></tr>`).join('')}</tbody></table></div>`;
   } else if (tipo === 'presTreino') {
     const tr = d.treino; nome = nomeArq('Presenca_treinamento_CIPA', d);
-    const semAc = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase(), ins = (instrutores().find(x => tr.instrutor && semAc(x.dados.nome) === semAc(tr.instrutor)) || { dados: {} }).dados;
+    const ins = instrPorNome(tr.instrutor);
     html = htmlLista({ tema: `Treinamento para membros da CIPA – Gestão ${d.gestao}`, emp: S.empresaId, local: tr.local, instrutor: [tr.instrutor, ins.qualif].filter(Boolean).join(' – '), data: tr.ini, dataFim: tr.fim && tr.fim !== tr.ini ? tr.fim : '', carga: tr.carga,
       ps: membrosCipa(d), conteudo: `<div style="text-align:justify">${esc(tr.conteudo).replace(/\n/g, '<br>')}</div>` });
-  } else if (tipo === 'certificados') {
-    const tr = d.treino; nome = nomeArq('Certificados_CIPA', d); pais = true;
-    const ps = membrosCipa(d).filter(m => tr.presentes[m.nome]);
-    html = `<div><style>.cert{width:281mm;height:190mm;font-family:Arial,Helvetica,sans-serif;border:3mm solid #245b43;padding:12mm 18mm;display:flex;flex-direction:column;align-items:center;text-align:center;color:#1d2b26;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-      .cert img{height:16mm}.cert h1{font-size:30pt;letter-spacing:.12em;color:#245b43;margin:6mm 0 4mm}.cert p{font-size:13pt;line-height:1.6;margin:0 0 3mm;max-width:230mm}.cert .nm{font-size:22pt;font-weight:bold;margin:3mm 0 4mm;border-bottom:1px solid #9aa8a3;padding:0 10mm 2mm}
-      .cert .as{display:flex;gap:30mm;margin-top:auto;width:100%;justify-content:center}.cert .as div{position:relative;border-top:1px solid #333;padding-top:2mm;width:80mm;font-size:10pt}</style>
-     ${ps.map((m, i) => `${i ? '<div class="quebra"></div><div style="height:1mm"></div>' : ''}<div class="cert"><img src="img/logo-doc.png"><h1>CERTIFICADO</h1><p>Certificamos que</p><div class="nm">${esc(m.nome)}</div>
-      <p>participou do <b>Treinamento para membros da CIPA</b> – Comissão Interna de Prevenção de Acidentes e de Assédio, conforme a NR-5, realizado ${tr.fim && tr.fim !== tr.ini ? `de ${fmtD(tr.ini)} a ${fmtD(tr.fim)}` : 'em ' + fmtD(tr.ini)}, com carga horária de <b>${esc(tr.carga)} horas</b>, na empresa ${razao} – Gestão ${esc(d.gestao)}.</p>
-      <div class="as"><div>${assImg(tr.instrutor)}${esc(tr.instrutor) || '&nbsp;'}<br>Instrutor(a)</div></div></div>`).join('')}</div>`;
-  }
+  } else if (tipo === 'certificados') return certCipa(d);
   if (html) pdfHtml(html, nome, pais, tipo === 'ataPosse' ? ['ap1', 'ap2'] : tipo === 'ataEleicao' ? ['ae1', 'ae2'] : null);
 }
 /* quem assina o comunicado. A imagem da assinatura só sai quando é ele mesmo quem gera: o servidor não entrega a assinatura de uma pessoa a outra */
@@ -3681,36 +3673,84 @@ async function assCert(r) {
   else if (ri && ri.dados.usuario === S.user.id && S.assSrc) return S.assSrc;
   return (await confirma(navigator.onLine ? `${nome} não tem assinatura cadastrada. Emitir com o espaço em branco para assinar?` : 'Sem internet não dá para buscar a assinatura. Emitir com o espaço em branco para assinar?', 'Emitir')) ? '' : null;
 }
+/* Modelo único de certificado da Romseg (treinamentos e CIPA), frente e verso por pessoa.
+   x: arquivo, trechos (texto da frente, [texto, negrito]), titulo, periodo, carga, local, validade, blocos [{ t, c, i }], cidadeData,
+      instrutor { nome, linhas }, assinatura (imagem ou ''), pessoas [{ nome, rg, cpf }] */
+const CERT = { verde: [22, 74, 53], claro: [0, 127, 104], meio: [27, 92, 68], texto: [38, 50, 45], suave: [104, 120, 113], fio: [205, 216, 211] };
+const ROMSEG = ['Romseg Consultoria em Segurança e Saúde do Trabalho', 'CNPJ 23.828.649/0001-09 · contato@romseg.com.br · +55 71 98160-0850 | 75 99980-1478'];
+async function geraCert(x) {
+  await libPdf(); const [kanit, normal, forte, logo] = await Promise.all(['fontes/kanit-500.ttf', 'fontes/public-400.ttf', 'fontes/public-600.ttf', 'img/logo-doc.png'].map(urlDados));
+  const w = document.createElement('div'); w.textContent = '.'; const pdf = await html2pdf().set({ margin: 0, html2canvas: { scale: 1 }, jsPDF: { unit: 'pt', format: 'a4', orientation: 'landscape' } }).from(w).toPdf().get('pdf');
+  [['Kanit', kanit], ['Sans', normal], ['SansB', forte]].forEach(([n, d]) => { pdf.addFileToVFS(n + '.ttf', d.split(',')[1]); pdf.addFont(n + '.ttf', n, 'normal'); });
+  const W = pdf.internal.pageSize.getWidth(), H = pdf.internal.pageSize.getHeight(), M = 62, FX = 164, lp = t => String(t == null ? '' : t).replace(/[\u00a0\t]/g, ' ');
+  const f = (n, s, c) => { pdf.setFont(n, 'normal'); pdf.setFontSize(s); if (c) pdf.setTextColor(...c); }, larg = t => pdf.getTextWidth(t), linha = (x1, y1, x2, y2, c, e) => { pdf.setDrawColor(...(c || CERT.fio)); pdf.setLineWidth(e || .6); pdf.line(x1, y1, x2, y2); };
+  const rotulo = (t, px, py) => { f('SansB', 6.8, CERT.claro); pdf.text(lp(t).toUpperCase(), px, py, { charSpace: 1.1 }); };
+  // texto corrido com trechos em negrito; devolve o y depois da última linha
+  const corrido = (tr, px, py, lg, s, des) => { const ps = tr.flatMap(([t, b]) => lp(t).split(/\s+/).filter(Boolean).map(t => { f(b ? 'SansB' : 'Sans', s); return { t, b, w: larg(t) }; })); f('Sans', s); const esp = larg(' '), lin = [[]]; let n = 0;
+    ps.forEach(p => { const u = lin[lin.length - 1]; if (u.length && n + esp + p.w > lg) { lin.push([p]); n = p.w; } else { n += (u.length ? esp : 0) + p.w; u.push(p); } });
+    if (des) lin.forEach((l, i) => { let cx = px; l.forEach(p => { f(p.b ? 'SansB' : 'Sans', s, CERT.texto); pdf.text(p.t, cx, py + i * s * 1.62); cx += p.w + esp; }); }); return py + lin.length * s * 1.62; };
+  const rodape = () => { pdf.setFillColor(...CERT.verde); pdf.rect(0, H - 9, W, 9, 'F'); pdf.setFillColor(...CERT.claro); pdf.rect(0, H - 9, FX, 9, 'F'); };
+  const itens = b => String(b.i || '').split('\n').map(t => lp(t).trim()).filter(Boolean), bl = (x.blocos || []).filter(b => b.t || itens(b).length);
+  x.pessoas.forEach(p => {
+    /* frente */
+    pdf.addPage('a4', 'landscape'); const nm = lp(p.nome).trim(), px = FX + 50, lg = W - 50 - px;
+    // faixa lateral com arcos largos, no desenho circular da logomarca
+    pdf.setFillColor(...CERT.verde); pdf.rect(0, 0, FX, H, 'F'); pdf.saveGraphicsState(); pdf.rect(0, 0, FX, H, null); pdf.clip(); pdf.discardPath();
+    [[262, CERT.meio], [204, CERT.claro], [146, CERT.meio], [88, CERT.verde]].forEach(([z, c]) => { pdf.setFillColor(...c); pdf.circle(0, H, z, 'F'); }); pdf.restoreGraphicsState();
+    pdf.addImage(logo, 'PNG', W - 50 - 146, 44, 146, 34.7, 'logo', 'FAST');
+    f('Kanit', 50, CERT.verde); pdf.text('Certificado', px - 3, 144); f('Sans', 11.5, CERT.suave); pdf.text(x.abertura || 'Certificamos que', px, 192);
+    let s = 32; for (; s > 14; s -= .5) { f('Kanit', s, CERT.claro); if (larg(nm) <= lg) break; } pdf.text(nm, px - 1, 228);
+    s = 12.5; while (s > 9 && corrido(x.trechos, px, 260, lg, s) > 370) s -= .25; const y = corrido(x.trechos, px, 260, lg, s, true);
+    f('Sans', 10.5, CERT.suave); if (x.cidadeData) pdf.text(lp(x.cidadeData), px, y + 14);
+    // assinaturas: participante e instrutor
+    const la = 246, ay = 484, a1 = px, a2 = W - 50 - la, bloco = (ax, nome, linhas) => { linha(ax, ay, ax + la, ay, CERT.texto, .7); let z = 10.5; for (; z > 5.5; z -= .25) { f('SansB', z, CERT.texto); if (larg(lp(nome)) <= la) break; } pdf.text(lp(nome), ax + la / 2, ay + 14, { align: 'center' }); f('Sans', 8.5, CERT.suave);
+      linhas.filter(Boolean).flatMap(t => pdf.splitTextToSize(lp(t), la)).slice(0, 5).forEach((t, i) => pdf.text(t, ax + la / 2, ay + 26 + i * 11, { align: 'center' })); };
+    if (x.assinatura) { const im = pdf.getImageProperties(x.assinatura), k = Math.min(170 / im.width, 58 / im.height); pdf.addImage(x.assinatura, 'PNG', a2 + la / 2 - im.width * k / 2, ay + 3 - im.height * k, im.width * k, im.height * k, 'assinatura', 'FAST'); }
+    bloco(a1, nm, ['Participante', [p.rg && 'RG ' + p.rg, p.cpf && 'CPF ' + p.cpf].filter(Boolean).join(' · ')]); bloco(a2, x.instrutor.nome || '', x.instrutor.linhas);
+    /* verso */
+    pdf.addPage('a4', 'landscape'); rodape(); f('Kanit', 26, CERT.verde); pdf.text(bl.length ? 'Conteúdo programático' : 'Dados do treinamento', M - 1, 64); pdf.addImage(logo, 'PNG', W - M - 101, 42, 101, 24, 'logo', 'FAST');
+    let tt = lp(x.titulo); f('Sans', 10.5, CERT.suave); pdf.text(pdf.splitTextToSize(tt, 640)[0], M, 87); linha(M, 101, W - M, 101);
+    const dados = [['Período', x.periodo], ['Carga horária', x.carga], ['Local', x.local], ['Validade', x.validade]].filter(d => d[1]), lgD = (W - 2 * M) / 4;
+    dados.forEach(([a, b], i) => { rotulo(a, M + i * lgD, 116); f('SansB', 10, CERT.texto); pdf.text(pdf.splitTextToSize(lp(b), lgD - 12).slice(0, 2), M + i * lgD, 130); }); linha(M, 148, W - M, 148);
+    // conteúdo em duas colunas equilibradas: cada bloco fica inteiro; bloco único longo é dividido entre as colunas
+    const topo = 170, fim = 496, gap = 40, lc = (W - 2 * M - gap) / 2;
+    const alt = (b, z) => { f('SansB', z); let h = b.t ? pdf.splitTextToSize(lp(b.t + (b.c ? ' · ' + b.c : '')), lc).length * z * 1.35 + z * .45 : 0; f('Sans', z); itens(b).forEach(t => { h += pdf.splitTextToSize(t, lc - 11).length * z * 1.36 + z * .28; }); return h + z * .9; };
+    let partes = bl; if (bl.length === 1 && itens(bl[0]).length > 5) { const it = itens(bl[0]), m = Math.ceil(it.length / 2); partes = [{ t: bl[0].t, c: bl[0].c, i: it.slice(0, m).join('\n') }, { t: '', i: it.slice(m).join('\n') }]; }
+    const divide = z => { const hs = partes.map(b => alt(b, z)), tot = hs.reduce((a, b) => a + b, 0); let best = [Infinity, partes.length], a = 0; for (let k = 1; k <= partes.length; k++) { a += hs[k - 1]; const m = Math.max(a, tot - a); if (m < best[0]) best = [m, k]; } return best; };
+    let z = 10.5; while (z > 5.5 && divide(z)[0] > fim - topo) z -= .25; const corte = divide(z)[1];
+    [partes.slice(0, corte), partes.slice(corte)].forEach((col, c) => { const px = M + c * (lc + gap); let y = topo + z * .4; if (c && bl.length === 1 && partes.length === 2 && partes[0].t) y += z * 1.8;
+      col.forEach(b => { if (b.t) { f('SansB', z, CERT.verde); pdf.splitTextToSize(lp(b.t + (b.c ? ' · ' + b.c : '')), lc).forEach(t => { pdf.text(t, px, y); y += z * 1.35; }); y += z * .45; }
+        itens(b).forEach(t => { f('Sans', z, CERT.texto); pdf.setFillColor(...CERT.claro); pdf.circle(px + 2, y - z * .32, 1.3, 'F'); pdf.splitTextToSize(t, lc - 11).forEach(l => { pdf.text(l, px + 11, y); y += z * 1.36; }); y += z * .28; }); y += z * .9; }); });
+    linha(M, 508, W - M, 508); f('SansB', 9, CERT.texto); pdf.text(pdf.splitTextToSize(nm, 300)[0], M, 524);
+    f('SansB', 8, CERT.verde); pdf.text(ROMSEG[0], W - M, 524, { align: 'right' }); f('Sans', 7.5, CERT.suave); pdf.text(ROMSEG[1], W - M, 535, { align: 'right' });
+  });
+  pdf.deletePage(1); pdf.save(x.arquivo);
+}
+const dataCert = (cidade, iso) => { if (!dataOk(iso)) return ''; const [an, me, di] = iso.split('-').map(Number), mes = MESES_EXT[me - 1].toLowerCase(); return `${cidade ? cidade + ', ' : ''}${di === 1 ? '1º' : di} de ${mes} de ${an}.`; };
 async function pdfCert(r, quem, minha, igual) {
   busy(true, 'Gerando certificados…');
   try {
-    await libPdf(); const d = r.dados, sn = (igual && d.snap) || fotoCert(r), c = sn.c, ins = sn.ins, e = empresa(r.empresa) || {}, [f1, f2] = await Promise.all([urlDados('img/cert-frente.jpg'), urlDados('img/cert-verso.jpg')]);
-    const w = document.createElement('div'); w.textContent = '.'; const pdf = await html2pdf().set({ margin: 0, html2canvas: { scale: 1 }, jsPDF: { unit: 'pt', format: 'a4', orientation: 'landscape' } }).from(w).toPdf().get('pdf');
-    const W = pdf.internal.pageSize.getWidth(), H = pdf.internal.pageSize.getHeight(), kx = W / 780, ky = H / 540, X = x => x * kx, Y = y => y * ky, lp = t => String(t || '').replace(/[\u00a0\t]/g, ' ').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"');
-    const f = (b, s) => { pdf.setFont('helvetica', b ? 'bold' : 'normal'); pdf.setFontSize(s); };
-    // parágrafo justificado com trechos em negrito; devolve o y da linha seguinte
-    const par = (tr, x, y, larg, s, des) => { const ps = tr.flatMap(([t, b]) => lp(t).split(/\s+/).filter(Boolean).map(t => { f(b, s); return { t, b, w: pdf.getTextWidth(t) }; })); f(false, s); const esp = pdf.getTextWidth(' '), lin = [[]]; let n = 0;
-      ps.forEach(p => { const u = lin[lin.length - 1]; if (u.length && n + esp + p.w > larg) { lin.push([p]); n = p.w; } else { n += (u.length ? esp : 0) + p.w; u.push(p); } });
-      if (des) lin.forEach((l, i) => { const g = i < lin.length - 1 && l.length > 1 ? (larg - l.reduce((a, p) => a + p.w, 0)) / (l.length - 1) : esp; let cx = x; l.forEach(p => { f(p.b, s); pdf.text(p.t, cx, y + i * s * 1.28); cx += p.w + g; }); }); return y + lin.length * s * 1.28; };
-    const dt = fimTr(d), [an, me, di] = dt.split('-').map(Number), mes = MESES_EXT[me - 1], ch = +d.carga, cht = Number.isInteger(ch) ? `${String(ch).padStart(2, '0')} (${extenso(ch)})` : String(d.carga).replace('.', ','), venc = sn.venc;
-    const texto = [['Colaborador(a) da empresa', 0], [e.razao || nomeEmp(e), 1]].concat(e.cnpj ? [['inscrita no CNPJ:', 0], [e.cnpj + ',', 1]] : []).concat([[c.texto || 'concluiu o treinamento de', 0], [(c.nomeCert || c.nome || d.curso).toUpperCase() + ',', 1], [`com carga horária de ${cht} horas/aula${d.dataFim ? `, realizado de ${fmtD(d.data)} a ${fmtD(d.dataFim)}` : ''}.`, 0]]);
-    const verso = c.blocos.length || venc;
-    quem.forEach(p => {
-      pdf.addPage('a4', 'landscape'); pdf.addImage(f1, 'JPEG', 0, 0, W, H, 'frente', 'FAST'); pdf.setTextColor(20, 20, 20); pdf.setDrawColor(20, 20, 20); pdf.setLineWidth(.8);
-      f(false, 17); const a = 'A ', b = 'Romseg', g = ' certifica que:', es = 3, lw = (t, n) => { f(n, 17); return pdf.getTextWidth(t) + es * t.length; }; let cx = X(297) - (lw(a, 0) + lw(b, 1) + lw(g, 0)) / 2; [[a, 0], [b, 1], [g, 0]].forEach(([t, n]) => { const z = lw(t, n); pdf.text(t, cx, Y(196), { charSpace: es }); cx += z; });
-      let s = 32; const nm = lp(p.nome).toUpperCase(); do { f(true, s); if (pdf.getTextWidth(nm) <= X(490)) break; s -= 1; } while (s > 12); pdf.text(nm, X(297), Y(232), { align: 'center' });
-      s = 14; while (s > 9 && par(texto, X(50), Y(258), X(494), s) > Y(326)) s -= .5; let y = par(texto, X(50), Y(258), X(494), s, true); f(false, s); pdf.text(lp(`${d.cidade}, ${di === 1 ? '1º' : String(di).padStart(2, '0')} de ${mes[0].toUpperCase() + mes.slice(1)} de ${an}.`), X(50), y + s * 1.1);
-      if (minha) { const im = pdf.getImageProperties(minha), k = Math.min(X(130) / im.width, Y(62) / im.height); pdf.addImage(minha, 'PNG', X(176) - im.width * k / 2, Y(428) - im.height * k, im.width * k, im.height * k, 'assinatura', 'FAST'); }
-      pdf.line(X(96), Y(422), X(256), Y(422)); pdf.line(X(465), Y(422), X(625), Y(422));
-      const rod = (l, x) => l.filter(Boolean).slice(0, 7).forEach((t, i) => { f(!i, 9.5); pdf.text(lp(t), x, Y(433) + i * 11.6); });
-      rod([ins.nome].concat(String(ins.papel || '').split('\n'), ins.rg && 'RG: ' + ins.rg, ins.cpf && 'CPF: ' + ins.cpf), X(96)); rod(['Concluinte', p.rg && 'RG: ' + p.rg, p.cpf && 'CPF: ' + p.cpf], X(465));
-      if (!verso) return;
-      pdf.addPage('a4', 'landscape'); pdf.addImage(f2, 'JPEG', 0, 0, W, H, 'verso', 'FAST'); const m = Math.ceil(c.blocos.length / 2), cols = [[c.blocos.slice(0, m), 97, 100, 296, 492], [c.blocos.slice(m), 411, 110, 300, 440]];
-      const col = (bl, x, y0, lg0, z, des) => { let y = Y(y0) + z, lg = lg0; const larg = () => { lg = x > 400 && y < Y(245) ? 212 : lg0; }; bl.forEach(b => { larg(); f(true, z); pdf.splitTextToSize(lp(b.t), X(lg)).forEach(t => { if (des) pdf.text(t, X(x), y); y += z * 1.25; }); if (b.c) { if (des) pdf.text(lp('Carga horária: ' + b.c), X(x), y); y += z * 1.25; } y += z * .5; f(false, z);
-        b.i.split('\n').forEach(it => { larg(); pdf.splitTextToSize(lp(it), X(lg) - 13).forEach((t, i) => { if (des) { if (!i) { pdf.line(X(x), y - z * .3, X(x) + 2.2, y - z * .05); pdf.line(X(x) + 2.2, y - z * .05, X(x) + 6, y - z * .65); } pdf.text(t, X(x) + 12, y); } y += z * 1.22; }); }); y += z * 1.1; }); return y; };
-      let z = 10.5; while (z > 6 && cols.some(([b, x, y0, lg, lim]) => col(b, x, y0, lg, z) > Y(lim))) z -= .25; cols.forEach(([b, x, y0, lg]) => col(b, x, y0, lg, z, true)); if (venc) { f(true, 14); pdf.text('VALIDADE: ' + fmtD(venc), X(425), Y(518), { align: 'center' }); }
-    });
-    pdf.deletePage(1); pdf.save(arqTr(quem.length === 1 ? 'Certificado_' + quem[0].nome : 'Certificados', r)); toast(`${quem.length} certificado(s) gerado(s)${minha ? '' : '. A assinatura do instrutor fica em branco para assinar'}`, 6000); return true;
+    const d = r.dados, sn = (igual && d.snap) || fotoCert(r), c = sn.c, ins = sn.ins, e = empresa(r.empresa) || {}, ch = +d.carga, cht = Number.isInteger(ch) ? `${String(ch).padStart(2, '0')} (${extenso(ch)})` : String(d.carga).replace('.', ',');
+    const tit = c.nomeCert || c.nome || d.curso;
+    await geraCert({ arquivo: arqTr(quem.length === 1 ? 'Certificado_' + quem[0].nome : 'Certificados', r), abertura: 'A Romseg certifica que', titulo: tit, pessoas: quem, assinatura: minha,
+      trechos: [['colaborador(a) da empresa', 0], [(e.razao || nomeEmp(e)) + ',', 1]].concat(e.cnpj ? [['inscrita no CNPJ', 0], [e.cnpj + ',', 1]] : []).concat([[c.texto || 'concluiu o treinamento de', 0], [tit + ',', 1], [`com carga horária de ${cht} horas/aula${d.dataFim ? `, realizado de ${fmtD(d.data)} a ${fmtD(d.dataFim)}` : ''}.`, 0]]),
+      periodo: d.dataFim && d.dataFim !== d.data ? `${fmtD(d.data)} a ${fmtD(d.dataFim)}` : fmtD(d.data), carga: `${String(d.carga).replace('.', ',')} horas`, local: d.local, validade: sn.venc ? fmtD(sn.venc) : '', blocos: c.blocos, cidadeData: dataCert(d.cidade, fimTr(d)),
+      instrutor: { nome: ins.nome, linhas: String(ins.papel || '').split('\n').concat([[ins.rg && 'RG ' + ins.rg, ins.cpf && 'CPF ' + ins.cpf].filter(Boolean).join(' · ')]) } });
+    toast(`${quem.length} certificado(s) gerado(s)${minha ? '' : '. A assinatura do instrutor fica em branco para assinar'}`, 6000); return true;
+  } catch (x) { toast(x.message || 'Erro ao gerar os certificados', 6000); return false; } finally { busy(false); }
+}
+/* certificados do treinamento da CIPA, no mesmo modelo */
+async function certCipa(d) {
+  busy(true, 'Gerando certificados…');
+  try {
+    const tr = d.treino, e = empresa(S.empresaId) || {}, ps = membrosCipa(d).filter(m => tr.presentes[m.nome]), ins = instrPorNome(tr.instrutor), varios = tr.fim && tr.fim !== tr.ini;
+    await geraCert({ arquivo: nomeArq('Certificados_CIPA', d), titulo: 'Treinamento para membros da CIPA – Comissão Interna de Prevenção de Acidentes e de Assédio (NR-5)', pessoas: ps.map(m => ({ nome: m.nome })),
+      assinatura: S.assSrc && tr.instrutor && mesmoNome(tr.instrutor, S.user.nome) ? S.assSrc : '',
+      trechos: [['participou do', 0], ['Treinamento para membros da CIPA', 1], ['– Comissão Interna de Prevenção de Acidentes e de Assédio, conforme a NR-5, realizado ' + (varios ? `de ${fmtD(tr.ini)} a ${fmtD(tr.fim)}` : 'em ' + fmtD(tr.ini)) + ', com carga horária de', 0], [`${tr.carga} horas,`, 1], ['na empresa', 0], [`${e.razao || nomeEmp(e)} – Gestão ${d.gestao}.`, 1]],
+      periodo: varios ? `${fmtD(tr.ini)} a ${fmtD(tr.fim)}` : fmtD(tr.ini), carga: tr.carga ? tr.carga + ' horas' : '', local: tr.local, cidadeData: dataCert((d.edital || {}).cidade, varios ? tr.fim : tr.ini),
+      blocos: [{ t: '', i: String(tr.conteudo || '').split('\n').map(t => { t = t.trim().replace(/^[a-z]\)\s*/i, '').replace(/[;.]$/, ''); return t.charAt(0).toUpperCase() + t.slice(1); }).join('\n') }],
+      instrutor: { nome: tr.instrutor || '', linhas: ['Instrutor(a)'].concat(String(ins.papel || '').split('\n').filter(t => !/^\s*instrutor(a|\(a\))?\s*$/i.test(t))) } });
+    toast(`${ps.length} certificado(s) gerado(s)`, 5000); return true;
   } catch (x) { toast(x.message || 'Erro ao gerar os certificados', 6000); return false; } finally { busy(false); }
 }
 
