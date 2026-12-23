@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.22';
+const VERSAO_APP = '0.20.23';
 const VERSAO_SERVIDOR = 19;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -2202,6 +2202,10 @@ function procBlank() {
     posse: { data: '', hora: '', local: '', repLegal: '', presentes: '', empregador: [{ nome: '', tipo: 'Efetivo' }], presidente: '', vice: '', secretario: '', calendario: [] },
     treino: { ini: '', fim: '', carga: '', modalidade: 'Presencial', instrutor: '', local: '', conteudo: CONTEUDO_CIPA, presentes: {} } };
 }
+/* término do mandato em curso: vem do vencimento da CIPA no Controle de validades enquanto a eleição não foi apurada.
+   Se a pessoa digitar outra data no processo (mandatoManual), vale a digitada. */
+const vencCipa = emp => (validadesDe(emp).find(x => /^CIPA\b/i.test(x.doc.nome) && x.d && x.d.vencimento) || { d: {} }).d.vencimento || '';
+const comMandato = (d, emp) => { const v = d.primeira || d.resultado || d.mandatoManual ? '' : vencCipa(emp); return v && v !== d.mandatoFim ? Object.assign({}, d, { mandatoFim: v }) : d; };
 /* prazos da NR-5 contados do término do mandato em curso */
 function prazosCipa(d) {
   const f = d.mandatoFim; if (!f) return null;
@@ -2275,7 +2279,7 @@ function cipaLista() {
   const ps = cipaRegs('processo').sort((a, b) => (b.dados.gestao || '').localeCompare(a.dados.gestao || '') || (b.criado || '').localeCompare(a.criado || ''));
   $('#view').innerHTML = topo('Processo da CIPA') + `
    <div class="toolbar"><div style="flex:1" class="hint">Processo eleitoral, posse, reuniões e treinamento conforme a NR-5.</div>${perm().lancar ? '<button class="pri" id="bNovo">+ Novo processo eleitoral</button>' : ''}</div>
-   ${ps.length ? ps.map(r => { const d = r.dados, et = etapasCipa(d, reunioesDe(r.id)), feitas = et.filter(x => x === 'ok').length, atr = et.filter(x => x === 'atr').length;
+   ${ps.length ? ps.map(r => { const d = comMandato(r.dados, r.empresa), et = etapasCipa(d, reunioesDe(r.id)), feitas = et.filter(x => x === 'ok').length, atr = et.filter(x => x === 'atr').length;
      return `<button class="tile solto" data-p="${esc(r.id)}"><div class="ic"><em class="i i-cipa"></em></div><div style="flex:1"><b>CIPA – Gestão ${esc(d.gestao)}</b>
       <span>${feitas} de 8 etapas concluídas${d.resultado ? ' · ' + d.resultado.efetivos.length + ' efetivo(s) eleito(s)' : ''}${d.posse && d.posse.data ? ' · posse em ' + fmtD(d.posse.data) : ''}</span>
       <div class="cbar">${et.map(x => `<i class="${x}"></i>`).join('')}</div></div>${atr ? `<i class="badge">${atr} etapa(s) atrasada(s)</i>` : ''}${SETA}</button>`; }).join('')
@@ -2297,7 +2301,7 @@ async function carregaProc(id) {
 }
 async function cipaProc(id, etapa) {
   VIEW = null;
-  PROC = id ? await carregaProc(id) : procBlank();
+  PROC = id ? await carregaProc(id) : procBlank(); PROC.mandatoFim = comMandato(PROC, S.empresaId).mandatoFim;
   CIPA_ETAPA = etapa != null ? etapa : null;
   SUJO = false; renderProc();
 }
@@ -2341,9 +2345,11 @@ function renderProc() {
 }
 
 function etapa1() {
-  const d = PROC, p = prazosCipa(d), dim = dimCipa(d.empregados, d.grau);
+  const d = PROC, p = prazosCipa(d), dim = dimCipa(d.empregados, d.grau), vc = d.primeira || d.resultado ? '' : vencCipa(S.empresaId);
+  const origem = !vc ? (d.primeira || d.resultado || d.mandatoFim ? '' : 'A CIPA desta empresa não tem vencimento no Controle de validades. Informe a data aqui.') : d.mandatoFim === vc ? 'Término do mandato conforme o Controle de validades.' : `No Controle de validades, a CIPA vence em ${fmtD(vc)}. <button type="button" class="sm" id="cUsaVal">Usar esta data</button>`;
   return `${inp('gestao', 'Gestão', 'c4', 'text', 'placeholder="2026/2027"')}${inp('mandatoFim', 'Término do mandato em curso', 'c4', 'date')}
    <div class="f c4"><label>&nbsp;</label><div class="opts"><label><input type="checkbox" data-ck="primeira" ${d.primeira ? 'checked' : ''}>Primeira CIPA da empresa</label></div></div>
+   ${origem ? `<div class="c12 hint" style="margin-top:-6px">${origem}</div>` : ''}
    ${inp('empregados', 'Nº de empregados no estabelecimento', 'c4', 'number', 'min="0"')}
    <div class="f c4"><label>Grau de risco</label><select data-p="grau"><option value="">—</option>${[1, 2, 3, 4].map(g => `<option ${String(d.grau) === String(g) ? 'selected' : ''}>${g}</option>`).join('')}</select></div>
    <div class="c12 cdim">${d.empregados && d.grau ? `<b>Quadro I da NR-5:</b> ${dim.ef ? `${dim.ef} efetivo(s) e ${dim.su} suplente(s) para os representantes dos empregados (o empregador indica o mesmo número).` : 'nesta faixa o Quadro I não exige CIPA.'}
@@ -2503,8 +2509,10 @@ function ligaProc(pode, urnas, reus) {
   linhasEdit($('#cLoc'), d.edital.locais, [['local', 'Local (ex.: Escritório)'], ['ini', 'Início', 'time'], ['fim', 'Término', 'time']], { local: '', ini: '', fim: '' }, '+ Local/horário');
   if ($('#cEmpr')) linhasEdit($('#cEmpr'), d.posse.empregador, [['nome', 'Nome'], ['tipo', 'Tipo', 'sel', ['Efetivo', 'Suplente']]], { nome: '', tipo: 'Efetivo' }, '+ Representante do empregador');
   if ($('#cCalL')) linhasEdit($('#cCalL'), d.posse.calendario, [['data', 'Data', 'date'], ['hora', 'Hora', 'time'], ['local', 'Local']], { data: '', hora: '', local: '' }, '+ Data');
+  if ($('#cUsaVal')) { $('#cUsaVal').disabled = !pode; $('#cUsaVal').onclick = () => { d.mandatoManual = false; d.mandatoFim = vencCipa(S.empresaId); SUJO = true; rerender(0); }; }
   if ($('#cUsaDim')) $('#cUsaDim').onclick = () => { const x = dimCipa(d.empregados, d.grau); d.efetivos = String(x.ef); d.suplentes = String(x.su); SUJO = true; rerender(0); };
   ['empregados', 'grau', 'mandatoFim'].forEach(k => $$(`#cpF [data-p="${k}"]`).forEach(el => el.addEventListener('change', () => setTimeout(() => {
+    if (k === 'mandatoFim') { const v = d.primeira || d.resultado ? '' : vencCipa(S.empresaId); d.mandatoManual = !!d.mandatoFim && d.mandatoFim !== v; if (!d.mandatoFim) d.mandatoFim = v; }
     if (!el.isConnected) return;   // a tela já foi redesenhada (ex.: o campo perdeu o foco ao trocar de etapa)
     if (k !== 'mandatoFim' && d.empregados && d.grau && (!d.efetivos || !d.dimOk)) { const x = dimCipa(d.empregados, d.grau); d.efetivos = String(x.ef); d.suplentes = String(x.su); }
     rerender(CIPA_ETAPA); }, 0))));
@@ -2868,7 +2876,7 @@ function alertasCipa() {
   const h = hoje(), lim = addDias(h, 15), out = [];
   const ps = S.registros.filter(r => r.modulo === 'cipa' && !r.excluido && (r.dados.tipo || 'processo') === 'processo' && empresa(r.empresa));
   ps.forEach(r => {
-    const d = r.dados, p = prazosCipa(d), ed = d.edital || {}, po = d.posse || {};
+    const d = comMandato(r.dados, r.empresa), p = prazosCipa(d), ed = d.edital || {}, po = d.posse || {};
     if (!d.resultado) {
       const prox = [[p && p.edital, 'Publicar o edital', !(ed.eleicaoData && ed.inscIni)], [ed.eleicaoData || (p && p.eleicao), 'Eleição', true]].find(([dt, , pend]) => dt && pend && dt <= lim);
       if (prox) out.push({ emp: r.empresa, txt: `${prox[1]} – ${fmtD(prox[0])}`, atr: prox[0] < h });
@@ -3987,7 +3995,7 @@ function pendencias(empId) {
     if (r.modulo === 'rio' && (rioAb(d).length || !rioPlano(d).length)) { const ab = rioAb(d); add('rio', r, `RIO ${numStr(d)}: ${ab.length ? (ab.length === 1 ? '1 ação' : ab.length + ' ações') + ' em aberto' : 'sem plano de ação'}`, r.criadoPorId, nome(r), { atrasada: ab.some(a => a.termino && a.termino < h) }); }
     if (r.modulo === 'cipa' && (d.tipo || 'processo') === 'processo') {
       const pz = prazoEstab(d); if (pz && pz.fim < h) return;
-      const reus = reunioesDe(r.id), et = etapasCipa(Object.assign(procBlank(), d), reus), atr = ETAPAS_CIPA.filter((_, i) => et[i] === 'atr');
+      const reus = reunioesDe(r.id), et = etapasCipa(Object.assign(procBlank(), comMandato(d, r.empresa)), reus), atr = ETAPAS_CIPA.filter((_, i) => et[i] === 'atr');
       if (atr.length) add('cipa', r, `CIPA ${d.gestao || ''}: atrasado em ${atr.join(', ').toLowerCase()}`, r.criadoPorId, nome(r), { atrasada: true });
       else if (!pz && difDias(diaLocal(r.atualizado || r.criado), h) >= DIAS_PARADA) add('cipa', r, `CIPA ${d.gestao || ''}: processo parado`, r.criadoPorId, nome(r));
     }
