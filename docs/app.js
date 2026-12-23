@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.47';
+const VERSAO_APP = '0.20.48';
 const VERSAO_SERVIDOR = 19;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -3118,7 +3118,15 @@ const ST_VAL = {
 };
 const tagVal = x => `<span class="tag ${ST_VAL[x.st][0]}">${ST_VAL[x.st][1](x)}</span>`;
 
-/* Situação de cada documento de uma empresa (vale o registro de emissão mais recente) */
+const ehDocCipa = nome => /^CIPA\b/i.test(String(nome || '').trim());
+/* posse mais nova da empresa, tirada do processo da CIPA. Renova a validade da CIPA no dia da posse: até lá vale o mandato em curso.
+   Na empresa de teste vale na hora, para simular. */
+function posseCipa(empId) {
+  const p = S.registros.filter(r => r.empresa === empId && r.modulo === 'cipa' && !r.excluido && r.dados.tipo === 'processo' && r.dados.resultado && dataOk((r.dados.posse || {}).data)).sort((a, b) => b.dados.posse.data.localeCompare(a.dados.posse.data))
+    .map(r => ({ id: r.id, gestao: r.dados.gestao, data: r.dados.posse.data, fim: addDias(addMeses(r.dados.posse.data, 12), -1) }));
+  const vale = x => x.data <= hoje() || ehTeste(empId); return { vale: p.find(vale), futura: p.find(x => !vale(x)) };
+}
+/* Situação de cada documento de uma empresa (vale o registro de emissão mais recente; na CIPA, também a posse) */
 function validadesDe(empId) {
   const ult = {};
   S.registros.forEach(r => {
@@ -3129,14 +3137,15 @@ function validadesDe(empId) {
   const nomes = DOCS().map(d => d.nome); Object.keys(ult).forEach(k => { if (!nomes.includes(k)) nomes.push(k); });
   const h = hoje();
   return nomes.map(nome => {
-    const doc = DOCS().find(d => d.nome === nome) || { nome, meses: 0 }, r = ult[nome], d = r ? r.dados : null;
+    const doc = DOCS().find(d => d.nome === nome) || { nome, meses: 0 }, r = ult[nome], pc = ehDocCipa(nome) ? posseCipa(empId) : {}, nova = x => x && (!r || (r.dados.emissao || '') < x.data) ? x : null, posse = nova(pc.vale), futura = nova(pc.futura);
+    const d = posse ? { doc: nome, meses: doc.meses, emissao: posse.data, vencimento: posse.fim } : r ? r.dados : null;
     let st = 'sem', dias = null;
     if (d) {
       if (d.naoAplica) st = 'na';
       else if (!d.vencimento) st = 'indet';
       else { dias = difDias(h, d.vencimento); st = d.vencimento < h ? 'vencido' : d.vencimento <= addDias(h, avisoDoc(nome)) ? 'avencer' : 'ok'; }
     }
-    return { doc, r, d, st, dias, empresa: empId };
+    return { doc, r, d, st, dias, empresa: empId, posse, futura };
   });
 }
 /* Vencidos e a vencer de todas as empresas (para o mural) */
@@ -3154,7 +3163,7 @@ function validades() {
    <p class="hint" style="margin-top:-6px">${esc(nomeEmp(empresa(S.empresaId)))} · alerta a partir de ${DIAS_AVISO} dias antes do vencimento (CIPA: ${DIAS_CIPA} dias). Toque no documento para registrar uma emissão.</p>
    <div class="cards">${[['vencido', 'Vencidos', 'alert'], ['avencer', 'A vencer', 'alert'], ['ok', 'Em dia', ''], ['sem', 'Sem registro', '']].map(([k, l, c]) => { const n = v.filter(x => x.st === k).length; return `<div class="card ${n && c ? c : ''}"><b>${n}</b><span>${l}</span></div>`; }).join('')}</div>
    <div style="overflow:auto"><table class="list"><thead><tr><th>Documento</th><th>Emissão</th><th>Vencimento</th><th>Situação</th></tr></thead><tbody>
-   ${v.map((x, i) => `<tr class="cl" data-i="${i}"><td><b>${esc(x.doc.nome)}</b><br><span class="hint">${x.doc.meses ? 'Validade: ' + x.doc.meses + ' meses' : 'Validade indeterminada'}</span>${x.r && x.r._pendente ? ' <span class="tag s-na"><em class="i i-relogio"></em></span>' : ''}</td>
+   ${v.map((x, i) => `<tr class="cl" data-i="${i}"><td><b>${esc(x.doc.nome)}</b><br><span class="hint">${x.doc.meses ? 'Validade: ' + x.doc.meses + ' meses' : 'Validade indeterminada'}${x.posse ? ` · pela posse da gestão ${esc(x.posse.gestao)}` : ''}${x.futura ? ` · nova posse em ${fmtD(x.futura.data)}, a data muda nesse dia` : ''}</span>${x.r && x.r._pendente ? ' <span class="tag s-na"><em class="i i-relogio"></em></span>' : ''}</td>
      <td style="white-space:nowrap">${x.d && !x.d.naoAplica ? fmtD(x.d.emissao) : '—'}</td>
      <td style="white-space:nowrap">${x.d && !x.d.naoAplica ? (x.d.vencimento ? fmtD(x.d.vencimento) : '<span class="hint">Indeterminada</span>') : '—'}</td><td>${tagVal(x)}</td></tr>`).join('')}
    </tbody></table></div>`;
@@ -3168,8 +3177,8 @@ function validadeForm(nome, editId) {
   const hist = S.registros.filter(r => r.empresa === S.empresaId && r.modulo === 'validade' && !r.excluido && r.dados.doc === nome)
     .sort((a, b) => (b.dados.emissao || '').localeCompare(a.dados.emissao || '') || b.criado.localeCompare(a.criado));
   const ed = editId ? hist.find(r => r.id === editId) : null, d = ed ? ed.dados : {};
-  const pode = ed ? podeEditar(ed) : perm().lancar;
-  $('#view').innerHTML = topo(doc.nome) + `<form id="fV"><div class="sec"><h2>${ed ? 'Corrigir registro' : 'Registrar emissão'}</h2><div class="in">
+  const pode = ed ? podeEditar(ed) : perm().lancar, vp = ed ? null : (validadesDe(S.empresaId).find(x => x.doc.nome === nome) || {}).posse;
+  $('#view').innerHTML = topo(doc.nome) + `${vp ? `<div class="aviso">Data atualizada pelo processo da CIPA: posse da gestão <b>${esc(vp.gestao)}</b> em <b>${fmtD(vp.data)}</b>, com mandato até <b>${fmtD(vp.fim)}</b>. Não é preciso registrar aqui.</div>` : ''}<form id="fV"><div class="sec"><h2>${ed ? 'Corrigir registro' : 'Registrar emissão'}</h2><div class="in">
    <div class="c12 hint">${esc(nomeEmp(empresa(S.empresaId)))} · ${doc.meses ? `Validade de ${doc.meses} meses: o vencimento é calculado pela data de emissão.` : 'Validade indeterminada.'}</div>
    <div class="f c4"><label>Data de emissão *</label><input type="date" name="emissao" value="${esc(d.emissao)}"></div>
    <div class="f c4"><label>Vencimento</label><input id="venc" readonly value="${esc(d.vencimento ? fmtD(d.vencimento) : '')}" placeholder="${doc.meses ? 'Informe a emissão' : 'Indeterminada'}"></div>
