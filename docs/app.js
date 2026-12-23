@@ -3,8 +3,8 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.61';
-const VERSAO_SERVIDOR = 22;   // versão do Codigo.gs que este app espera
+const VERSAO_APP = '0.20.62';
+const VERSAO_SERVIDOR = 23;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -138,7 +138,7 @@ async function enfileirar(op) {
 
 /* Grava um registro de qualquer módulo: primeiro no aparelho, depois envia. */
 /* ações dentro de RIO, auditoria e reunião da CIPA: guarda o dia em que cada uma foi concluída (feitaEm) */
-const LISTA_ACOES = { rio: 'plano', auditoria: 'itens', cipa: 'deliberacoes' };
+const LISTA_ACOES = { rio: 'plano', auditoria: 'itens', comportamental: 'itens', cipa: 'deliberacoes' };
 function marcaFeitas(modulo, dados, antes) {
   const k = LISTA_ACOES[modulo]; if (!k || !dados || !Array.isArray(dados[k])) return;
   const ant = ((antes || {})[k] || []).slice();
@@ -288,26 +288,27 @@ async function limpaAparelho(marca) {
   for (const m of await DB.all('midias')) if (m.chave !== (S.user || {}).assinatura) await DB.del('midias', m.chave);
   await kv.set('conflitos', []); await kv.set('desde', ''); await kv.set('limpeza', marca);
 }
-/* No aparelho do cliente não fica nada além da(s) empresa(s) dele e dos dados mensais */
+/* No aparelho do cliente não fica nada além da(s) empresa(s) dele, dos dados mensais e das auditorias comportamentais (com as fotos) */
 async function limpaCliente() {
   const minhas = S.user.empresas || [];
-  for (const x of await DB.all('registros')) if (x.modulo !== 'indicador' || !minhas.includes(x.empresa)) await DB.del('registros', x.id);
+  for (const x of await DB.all('registros')) if (!['indicador', 'comportamental'].includes(x.modulo) || !minhas.includes(x.empresa)) await DB.del('registros', x.id);
   for (const x of await DB.all('empresas')) if (!minhas.includes(x.id)) await DB.del('empresas', x.id);
-  await DB.limpar('usuarios'); await DB.limpar('midias');
+  const fica = new Set((await DB.all('registros')).flatMap(x => x.modulo === 'comportamental' ? (x.dados.itens || []).map(y => y.foto) : []));
+  await DB.limpar('usuarios'); for (const m of await DB.all('midias')) if (!fica.has(m.chave)) await DB.del('midias', m.chave);
 }
 /* Menu fixo: lateral no computador, embaixo no celular. "qual" marca a área em que a pessoa está. */
 let AREA = 'mural';
 function menu(qual) {
   if (qual) AREA = qual;
   document.body.classList.remove('entrada');
-  const itens = ehCliente() ? [['graf', 'Dados mensais', 1, ''], ['mais', 'Mais', 1, '']] : [['mural', 'Mural', 1, ''], ['empresa', 'Empresas', 1, 'dest'], ['cal', 'Cronograma', !ehTec(), ''],
+  const itens = ehCliente() ? [['graf', 'Dados mensais', 1, ''], ['auditoria', 'Auditorias', 1, ''], ['mais', 'Mais', 1, '']] : [['mural', 'Mural', 1, ''], ['empresa', 'Empresas', 1, 'dest'], ['cal', 'Cronograma', !ehTec(), ''],
     ['check', 'Tarefas', perm().tar, ehTec() ? '' : 'so-d'], ['cap', 'Treinamentos', perm().trei && !ehTec(), 'so-d'], ['escudo', 'Controle interno', perm().interno, 'so-d'], ['ajuste', 'Administração', isAdm(), 'so-d'], ['mais', 'Mais', 1, 'so-m']].filter(x => x[2]);
   const mob = ehCliente() ? AREA : AREA === 'ajuste' || AREA === 'escudo' || (AREA === 'check' && !ehTec()) || AREA === 'cap' ? 'mais' : AREA, pend = isAdm() ? pendUsr() : 0, nSol = isAdm() ? solAbertas().length : 0;
   $('#menuI').classList.toggle('dois', itens.length === 2); $('#menuI').style.setProperty('--n', itens.filter(x => !/so-d/.test(x[3])).length);
   $('#menuI').innerHTML = itens.map(([k, l, , c]) => `<button class="${c} ${k === AREA || (k === 'mais' && k === mob) ? 'on' : k === mob ? 'on-m' : ''}" ${k === AREA ? 'aria-current="page"' : ''} data-ir="${k}"><em class="i i-${k}"></em><span>${l}</span>${pend && (k === 'ajuste' || k === 'mais') ? `<span class="n">${pend}</span>` : ''}${nSol && k === 'cal' ? `<span class="n">${nSol}</span>` : ''}</button>`).join('');
   $('#topoNome').textContent = (S.user || {}).nome || '';
   $('#bQuem').innerHTML = `<b>${esc((S.user || {}).nome)}</b><span>${esc((S.user || {}).perfil)}</span>`;
-  const ir = { mural: () => { MW = ''; mural(); }, empresa: telaEmpresas, cal: () => { CW = segunda(hoje()); cronograma(); }, graf: indLista, ajuste: administracao, escudo: interno, check: () => tarLista(''), cap: () => trTela(''), mais: telaMais };
+  const ir = { mural: () => { MW = ''; mural(); }, empresa: telaEmpresas, cal: () => { CW = segunda(hoje()); cronograma(); }, graf: indLista, auditoria: compLista, ajuste: administracao, escudo: interno, check: () => tarLista(''), cap: () => trTela(''), mais: telaMais };
   $$('[data-ir]').forEach(b => b.onclick = () => sairTela(ir[b.dataset.ir]));
 }
 function semMenu() { document.body.classList.add('entrada'); }
@@ -469,7 +470,7 @@ function servicosEmp() {
   agenda().forEach(r => { const d = r.dados; (d.status === 'Realizada' ? d.empresas || [] : d.status === 'Realizada em outra empresa' ? [d.empresaRealizada] : []).forEach(id => (d.realizadas || []).forEach(a => p(id, a))); });
   const DE = { 'PGR': 'Levantamento/atualização de PGR', 'CIPA': 'Processo da CIPA' };
   servicos().forEach(r => { const d = r.dados; if (stServ(d) === 'Realizado') p(d.empresa, d.servico === 'Outros' ? d.detalhe : DE[d.servico] || d.servico); });
-  const N = { inspecao: 'Inspeção', auditoria: 'Auditoria', cipa: 'Processo da CIPA', rio: 'Investigação de acidente' };
+  const N = { inspecao: 'Inspeção', auditoria: 'Patrulha', comportamental: 'Auditoria comportamental', cipa: 'Processo da CIPA', rio: 'Investigação de acidente' };
   S.registros.forEach(r => { if (r.excluido) return; const d = r.dados;
     if (N[r.modulo]) p(r.empresa, N[r.modulo]); else if (r.modulo === 'tarefa' && d.status === 'Concluída') p(r.empresa, 'Levantamento/atualização de PGR');
     else if (r.modulo === 'treinamento' && (d.k === 'hist' || (d.k === 'turma' && d.presOkEm && d.status !== 'Cancelada'))) p(r.empresa, 'Treinamento'); });
@@ -586,7 +587,8 @@ const MODS = [
   { id: 'rio', ic: 'rio', nome: 'Investigação de acidentes (RIO)', desc: 'Acidentes, incidentes e desvios críticos', ok: true },
   { id: 'cipa', ic: 'cipa', nome: 'Processo da CIPA', desc: 'Eleição eletrônica, posse, reuniões e treinamento', ok: true },
   { id: 'inspecao', ic: 'inspecao', nome: 'Inspeções (check lists)', desc: 'Posto, GRO e auditoria geral por NR, com gráfico e PDF', ok: true },
-  { id: 'auditoria', ic: 'auditoria', nome: 'Auditoria / patrulha', desc: 'Ocorrências com foto, relatório para o cliente e plano de ação', ok: true },
+  { id: 'auditoria', ic: 'auditoria', nome: 'Patrulha', desc: 'Ocorrências com foto, relatório para o cliente e plano de ação', ok: true },
+  { id: 'comportamental', ic: 'user', nome: 'Auditoria comportamental', desc: 'Observação das pessoas no trabalho; os desvios vão para os indicadores', ok: true },
   { id: 'validade', ic: 'cal', nome: 'Controle de validades', desc: 'PGR, PCMSO, laudos, AVCB, brigada', ok: true },
   { id: 'plano', ic: 'plano', nome: 'Plano de ação integrado', desc: 'Todas as ações da empresa', ok: true },
   { id: 'treinamento', ic: 'cap', nome: 'Treinamentos', desc: 'Turmas, certificados e controle de validade', ok: true },
@@ -626,8 +628,8 @@ function home() {
   // no fim da lista, as concluídas nos últimos 30 dias, para mostrar a data realizada (não entram no número do quadro)
   const abX = acoesIntegradas().filter(x => !feitaAc(x)).sort((x, y) => (x.a.prazo || '9').localeCompare(y.a.prazo || '9')).concat(acoesIntegradas().filter(x => feitaAc(x) && x.feita >= addDias(hoje(), -30)).sort((x, y) => y.feita.localeCompare(x.feita)));
   const quadros = [
-    ...(podePend() ? [{ k: 'pend', t: 'Pendências da equipe', tit: 'Pendências da equipe Romseg', n: pendencias(e.id).length, d: 'O que a equipe da Romseg ainda precisa resolver neste cliente: pendências registradas, ações com responsável da equipe, inspeções e auditorias não finalizadas, RIOs com ação em aberto, CIPA atrasada, etapas do PGR e visitas sem confirmação.', html: listaPend(e.id) }] : []),
-    { k: 'ab', t: 'Ações abertas', d: 'Medidas do plano de ação da empresa ainda não concluídas; as atrasadas aparecem primeiro. Vêm dos RIOs, das auditorias, das reuniões da CIPA e do que foi lançado direto no Plano de ação.', n: abertas.length, sub: atr ? `${atr} ${atr === 1 ? 'atrasada' : 'atrasadas'}` : '', lin: [], html: tabAc(abX), vazio: 'Nenhuma ação aberta.' },
+    ...(podePend() ? [{ k: 'pend', t: 'Pendências da equipe', tit: 'Pendências da equipe Romseg', n: pendencias(e.id).length, d: 'O que a equipe da Romseg ainda precisa resolver neste cliente: pendências registradas, ações com responsável da equipe, inspeções e patrulhas não finalizadas, RIOs com ação em aberto, CIPA atrasada, etapas do PGR e visitas sem confirmação.', html: listaPend(e.id) }] : []),
+    { k: 'ab', t: 'Ações abertas', d: 'Medidas do plano de ação da empresa ainda não concluídas; as atrasadas aparecem primeiro. Vêm dos RIOs, das patrulhas, das auditorias comportamentais, das reuniões da CIPA e do que foi lançado direto no Plano de ação.', n: abertas.length, sub: atr ? `${atr} ${atr === 1 ? 'atrasada' : 'atrasadas'}` : '', lin: [], html: tabAc(abX), vazio: 'Nenhuma ação aberta.' },
     { k: 'rio', t: 'RIOs em aberto', d: 'RIO em aberto é o que foi começado e ainda não foi salvo. Os já salvos aparecem aqui enquanto tiverem ação em aberto.', n: riosAb, sub: riosAc.length ? `${riosAc.length} com ação em aberto` : '', lin: rasc.map(linRasc).concat(riosAc.map(r => `<tr class="cl" data-rio="${esc(r.id)}"><td><b>RIO ${numStr(r.dados)}</b> · ${esc(r.dados.tipoOcorr)}<br><span class="hint">${esc([fmtD(r.dados.data), r.dados.nome, r.dados.local].filter(Boolean).join(' · '))}</span></td><td>${tagRio(r.dados)}</td></tr>`)), vazio: 'Nenhum RIO em aberto nem com ação em aberto.' },
     { k: 'val', t: 'Validades em alerta', d: `Documentos da empresa vencidos ou que vencem em até ${DIAS_AVISO} dias (CIPA: ${DIAS_CIPA} dias).`, n: vv.length + va.length, lin: vv.concat(va).sort((a, b) => a.d.vencimento.localeCompare(b.d.vencimento)).map(x => `<tr class="cl" data-vd="${esc(x.doc.nome)}"><td><b>${esc(x.doc.nome)}</b><br><span class="hint">Vencimento: ${fmtD(x.d.vencimento)}</span></td><td>${tagVal(x)}</td></tr>`), vazio: `Nenhum documento vencido ou perto de vencer.` },
     ...(perm().sol ? [{ k: 'sol', t: 'Solicitações', d: 'Pedidos de visitas ou serviços.', tit: 'Solicitações desta empresa', n: solP.length, lin: [], html: tabSol(solP.concat(solEmp.filter(r => !solP.includes(r)))), vazio: 'Nenhuma solicitação aguardando nem respondida nos últimos 30 dias.' }] : [])], qAb = quadros.find(q => q.k === HQ);
@@ -653,7 +655,7 @@ function home() {
   if ($('#bCfgV')) $('#bCfgV').onclick = () => contratoForm(e);
   $$('#qVis [data-v]').forEach(b => b.onclick = () => abrirVisita(S.registros.find(r => r.id === b.dataset.v)));
   if ($('#lPend')) $('#lPend').onclick = ev => { ev.preventDefault(); telaSync(); };
-  const M = { plano: plano, rio: () => { RQ = ''; rioLista(); }, validade: validades, inspecao: inspLista, cipa: cipaLista, auditoria: audLista, indicador: indLista, tarefa: () => tarLista(S.empresaId), treinamento: () => trTela(S.empresaId) };
+  const M = { plano: plano, rio: () => { RQ = ''; rioLista(); }, validade: validades, inspecao: inspLista, cipa: cipaLista, auditoria: audLista, comportamental: compLista, indicador: indLista, tarefa: () => tarLista(S.empresaId), treinamento: () => trTela(S.empresaId) };
   $$('[data-m]').forEach(b => b.onclick = () => M[b.dataset.m] ? M[b.dataset.m]() : toast('Este módulo ainda está em construção.'));
   window.scrollTo(0, 0);
 }
@@ -662,7 +664,7 @@ async function sairTela(fn) {
   if (SUJO && rioNaoSalvo()) { let ok = false; try { ok = await guardaRasc(); } catch (e) { } if (ok) { SUJO = false; enviaRasc().catch(() => { }); toast('RIO não salvo: ficou em aberto para você continuar neste aparelho.', 5000); return fn(); } }
   if (SUJO && !(await confirma('Há alterações não salvas. Sair mesmo assim?', 'Sair'))) return; SUJO = false; fn(); }
 function ligaVolta(fn) { const b = $('#bVolta'); if (b) b.onclick = () => sairTela(fn || home); }
-function tituloReg(r) { if (!r) return ''; const d = r.dados || {}; return r.modulo === 'riorasc' ? 'RIO em aberto (não salvo)' : r.modulo === 'servico' ? 'Serviço – ' + fmtD(d.data) + ' – ' + nomeEmp(empresa(d.empresa)) : r.modulo === 'agenda' ? 'Cronograma – ' + fmtD(d.data) + ' – ' + ondeVisita(d) : r.modulo === 'treinamento' ? 'Treinamento – ' + (d.curso || d.nome || 'acompanhamento') : r.modulo === 'tarefa' ? 'Tarefa – ' + ((MODELOS_TAR[d.tipo] || {}).nome || '') : r.modulo === 'pgrcampo' ? 'PGR – campo: ' + (d.setor || '') + ' / ' + (d.funcao || '') : r.modulo === 'pgrcliente' ? 'PGR – formulário do cliente' : r.modulo === 'solicitacao' ? 'Solicitação – ' + d.tipo + ' em ' + fmtD(d.data) : r.modulo === 'pendencia' ? 'Pendência – ' + String(d.texto || '').slice(0, 60) : r.modulo === 'interno' ? 'Controle interno – ' + (d.nome || '') : r.modulo === 'indicador' ? 'Dados mensais – ' + mesExt(d.mes) : r.modulo === 'auditoria' ? 'Auditoria – ' + fmtD(d.data) : r.modulo === 'validade' ? 'Validade – ' + (d.doc || '') : r.modulo === 'cipa' ? (d.tipo === 'reuniao' ? 'CIPA – reunião ' + fmtD(d.data) : d.tipo === 'urna' ? 'CIPA – ' + (d.nome || 'urna') : 'CIPA – Gestão ' + (d.gestao || '')) : r.modulo === 'inspecao' ? 'Inspeção – ' + fmtD(d.data) + ' – ' + ((CHECKLISTS[d.modelo] || {}).nome || '') : r.modulo === 'rio' ? 'RIO ' + numStr(d) + ' – ' + (d.tipoOcorr || '') + (d.local ? ' – ' + d.local : '') : d.acao || d.titulo || d.descricao || r.modulo; }
+function tituloReg(r) { if (!r) return ''; const d = r.dados || {}; return r.modulo === 'comportamental' ? 'Auditoria comportamental – ' + fmtD(d.data) + ' – ' + (d.setor || '') : r.modulo === 'riorasc' ? 'RIO em aberto (não salvo)' : r.modulo === 'servico' ? 'Serviço – ' + fmtD(d.data) + ' – ' + nomeEmp(empresa(d.empresa)) : r.modulo === 'agenda' ? 'Cronograma – ' + fmtD(d.data) + ' – ' + ondeVisita(d) : r.modulo === 'treinamento' ? 'Treinamento – ' + (d.curso || d.nome || 'acompanhamento') : r.modulo === 'tarefa' ? 'Tarefa – ' + ((MODELOS_TAR[d.tipo] || {}).nome || '') : r.modulo === 'pgrcampo' ? 'PGR – campo: ' + (d.setor || '') + ' / ' + (d.funcao || '') : r.modulo === 'pgrcliente' ? 'PGR – formulário do cliente' : r.modulo === 'solicitacao' ? 'Solicitação – ' + d.tipo + ' em ' + fmtD(d.data) : r.modulo === 'pendencia' ? 'Pendência – ' + String(d.texto || '').slice(0, 60) : r.modulo === 'interno' ? 'Controle interno – ' + (d.nome || '') : r.modulo === 'indicador' ? 'Dados mensais – ' + mesExt(d.mes) : r.modulo === 'auditoria' ? 'Patrulha – ' + fmtD(d.data) : r.modulo === 'validade' ? 'Validade – ' + (d.doc || '') : r.modulo === 'cipa' ? (d.tipo === 'reuniao' ? 'CIPA – reunião ' + fmtD(d.data) : d.tipo === 'urna' ? 'CIPA – ' + (d.nome || 'urna') : 'CIPA – Gestão ' + (d.gestao || '')) : r.modulo === 'inspecao' ? 'Inspeção – ' + fmtD(d.data) + ' – ' + ((CHECKLISTS[d.modelo] || {}).nome || '') : r.modulo === 'rio' ? 'RIO ' + numStr(d) + ' – ' + (d.tipoOcorr || '') + (d.local ? ' – ' + d.local : '') : d.acao || d.titulo || d.descricao || r.modulo; }
 
 /* ===================== PLANO DE AÇÃO INTEGRADO ===================== */
 const ST_PLANO = ['Aberta', 'Em andamento', 'Concluída'];
@@ -678,7 +680,11 @@ function acoesIntegradas(emp = S.empresaId) {
   }));
   regsDe('auditoria').forEach(r => (r.dados.itens || []).forEach((p, i) => {
     if (!p.acao) return;
-    out.push({ r, i, tipo: 'auditoria', feita: p.feitaEm || '', a: { acao: p.acao, origem: 'Auditoria ' + fmtD(r.dados.data) + ' – ocorrência ' + (i + 1), responsavel: p.resp, prazo: p.prazo, status: p.status || 'Aberta' } });
+    out.push({ r, i, tipo: 'auditoria', feita: p.feitaEm || '', a: { acao: p.acao, origem: 'Patrulha ' + fmtD(r.dados.data) + ' – ocorrência ' + (i + 1), responsavel: p.resp, prazo: p.prazo, status: p.status || 'Aberta' } });
+  }));
+  regsDe('comportamental').forEach(r => (r.dados.itens || []).forEach((p, i) => {
+    if (!p.acao || p.resolvido !== 'Não') return;
+    out.push({ r, i, tipo: 'comportamental', feita: p.feitaEm || '', a: { acao: p.acao, origem: 'Auditoria comportamental ' + fmtD(r.dados.data) + ' – ' + r.dados.setor, responsavel: p.resp, prazo: p.prazo, status: p.status || 'Aberta' } });
   }));
   regsDe('cipa').filter(r => r.dados.tipo === 'reuniao').forEach(r => (r.dados.deliberacoes || []).forEach((p, i) => {
     if (!p.acao) return;
@@ -692,6 +698,7 @@ const respEquipe = nome => nome ? S.usuarios.find(u => u.ativo === 'Sim' && u.pe
 const minhaAcao = nome => !ehCliente() && perm().lancar && mesmoNome(nome, S.user.nome) && !(S.versaoServ && S.versaoServ < 21);
 function abreAcao(id, i, volta) {
   const r = S.registros.find(x => x.id === id); if (!r) return;
+  if (r.modulo === 'comportamental') { const x = acoesIntegradas(r.empresa).find(y => y.r.id === id && y.i === +i); return x ? acaoPend(x, volta || plano) : compForm(id); }
   if (!podeEditar(r)) {   // responsável que não criou o registro: abre só a situação da ação dele
     const mi = acoesIntegradas(r.empresa).filter(x => x.r.id === id && minhaAcao(x.a.responsavel)), semI = i === '' || i === undefined, x = mi.find(y => y.tipo === 'plano' || (!semI && y.i === +i)) || (semI && mi[0]);
     if (x) return acaoPend(x, volta || plano);
@@ -716,7 +723,7 @@ function plano() {
     ${perm().lancar ? '<button class="pri" id="bNova">+ Nova ação</button>' : ''}
    </div>
    ${lista.length ? `<div style="overflow:auto"><table class="list"><thead><tr><th>Ação</th><th class="hide-m">Origem</th><th class="hide-m">Responsável</th><th>Prazo</th><th>Situação</th></tr></thead><tbody>
-    ${lista.map(x => { const a = x.a, r = x.r; return `<tr class="cl" data-id="${esc(r.id)}" data-i="${x.tipo === 'rio' || x.tipo === 'auditoria' ? x.i : ''}"><td>${esc(a.acao)}${r._pendente ? ' <span class="tag s-na" title="Ainda não enviada ao servidor"><em class="i i-relogio"></em></span>' : ''}</td><td class="hide-m">${esc(a.origem) || '—'}</td><td class="hide-m">${esc(a.responsavel) || '—'}</td>
+    ${lista.map(x => { const a = x.a, r = x.r; return `<tr class="cl" data-id="${esc(r.id)}" data-i="${['rio', 'auditoria', 'comportamental'].includes(x.tipo) ? x.i : ''}"><td>${esc(a.acao)}${r._pendente ? ' <span class="tag s-na" title="Ainda não enviada ao servidor"><em class="i i-relogio"></em></span>' : ''}</td><td class="hide-m">${esc(a.origem) || '—'}</td><td class="hide-m">${esc(a.responsavel) || '—'}</td>
      <td class="${atrasada(a) ? 'late' : ''}" style="white-space:nowrap">${fmtD(a.prazo) || '—'}</td><td><span class="tag ${tag(a)}">${atrasada(a) ? 'Atrasada' : esc(a.status)}</span></td></tr>`; }).join('')}
    </tbody></table></div>` : `<div class="empty">${todas.length ? 'Nenhuma ação neste filtro.' : 'Nenhuma ação cadastrada para esta empresa.'}</div>`}`;
   ligaVolta();
@@ -728,7 +735,7 @@ function plano() {
 }
 /* Situação de uma ação, seja qual for a origem: aberta pelas pendências ou por quem é o responsável */
 function acaoPend(x, volta) {
-  const { r, a } = x, pode = podeEditar(r) || minhaAcao(a.responsavel);
+  const { r, a } = x, pode = podeEditar(r) || minhaAcao(a.responsavel) || (r.modulo === 'comportamental' && perm().lancar);
   dialogo(`<h3 style="margin-top:0">Ação</h3><p class="hint" style="margin-bottom:4px">${esc(nomeEmp(empresa(r.empresa)))} · ${esc(fonteAc(x))}</p><p style="margin-top:0"><b>${esc(a.acao)}</b></p>
    <p class="hint">Responsável: ${esc(a.responsavel) || '—'} · Prazo: ${fmtD(a.prazo) || 'sem prazo'} · Pedida por ${esc(nomeUsr(r.criadoPorId))}</p>
    <div class="f"><label>Situação</label><select id="aSt" ${pode ? '' : 'disabled'}>${ST_PLANO.map(t => `<option ${(a.status || 'Aberta') === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
@@ -736,11 +743,11 @@ function acaoPend(x, volta) {
     const grava = async st => {
       const n = S.registros.find(y => y.id === r.id), d = JSON.parse(JSON.stringify(n.dados));
       if (r.modulo === 'plano') { d.status = st; d.conclusao = st === 'Concluída' ? d.conclusao || hoje() : ''; }
-      else { const p = (d[LISTA_ACOES[r.modulo]] || [])[x.i]; if (!p || p.acao !== a.acao) { fim(); toast('Este registro mudou. Abra a ação de novo.', 5000); return volta(); } p.status = r.modulo === 'auditoria' ? st : ST_PARA_RIO(st); }
+      else { const p = (d[LISTA_ACOES[r.modulo]] || [])[x.i]; if (!p || p.acao !== a.acao) { fim(); toast('Este registro mudou. Abra a ação de novo.', 5000); return volta(); } p.status = r.modulo === 'auditoria' || r.modulo === 'comportamental' ? st : ST_PARA_RIO(st); }
       fim(); await salvarRegistro(r.modulo, r.id, n.data, d); toast(st === 'Concluída' ? 'Ação concluída' : 'Situação atualizada'); volta();
     };
     $('#aF').onclick = () => fim();
-    $('#aR').onclick = async () => { fim(); if (S.empresaId !== r.empresa) await escolher(r.empresa, true); r.modulo === 'cipa' ? carregaProc(r.dados.proc).then(pp => { PROC = pp; reuniaoForm(r.id); }) : r.modulo === 'rio' ? rioForm(r.id) : r.modulo === 'auditoria' ? audForm(r.id) : planoForm(r, volta); };
+    $('#aR').onclick = async () => { fim(); if (S.empresaId !== r.empresa) await escolher(r.empresa, true); r.modulo === 'cipa' ? carregaProc(r.dados.proc).then(pp => { PROC = pp; reuniaoForm(r.id); }) : r.modulo === 'rio' ? rioForm(r.id) : r.modulo === 'auditoria' ? audForm(r.id) : r.modulo === 'comportamental' ? compForm(r.id) : planoForm(r, volta); };
     if ($('#aS')) $('#aS').onclick = () => grava($('#aSt').value); if ($('#aC')) $('#aC').onclick = () => grava('Concluída');
   });
 }
@@ -761,10 +768,10 @@ function acaoRio(r, i) {
 /* Ação que veio de uma auditoria: a situação muda aqui e no relatório da auditoria */
 function acaoAud(r, i) {
   const p = r.dados.itens[i], pode = podeEditar(r);
-  dialogo(`<h3 style="margin-top:0">Auditoria de ${fmtD(r.dados.data)} – ocorrência ${i + 1}</h3><p class="hint" style="margin-bottom:4px">${esc(p.local)}</p><p style="margin-top:0">${esc(p.desc)}</p><p><b>Ação:</b> ${esc(p.acao)}</p>
+  dialogo(`<h3 style="margin-top:0">Patrulha de ${fmtD(r.dados.data)} – ocorrência ${i + 1}</h3><p class="hint" style="margin-bottom:4px">${esc(p.local)}</p><p style="margin-top:0">${esc(p.desc)}</p><p><b>Ação:</b> ${esc(p.acao)}</p>
    <p class="hint">Responsável: ${esc(p.resp) || '—'} · Prazo: ${fmtD(p.prazo) || '—'}</p>
    <div class="f"><label>Situação</label><select id="aSt" ${pode ? '' : 'disabled'}>${ST_PLANO.map(s => `<option ${(p.status || 'Aberta') === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
-   <div class="dlgbar"><button id="aF">Fechar</button><button id="aR">Abrir a auditoria</button>${pode ? '<button class="pri" id="aS">Salvar</button>' : ''}</div>`, fim => {
+   <div class="dlgbar"><button id="aF">Fechar</button><button id="aR">Abrir a patrulha</button>${pode ? '<button class="pri" id="aS">Salvar</button>' : ''}</div>`, fim => {
     $('#aF').onclick = () => fim(); $('#aR').onclick = () => { fim(); audForm(r.id); };
     if ($('#aS')) $('#aS').onclick = async () => {
       const d = JSON.parse(JSON.stringify(r.dados)); d.itens[i].status = $('#aSt').value;
@@ -778,7 +785,7 @@ function planoForm(r, volta = plano) {
   const pode = r ? podeEditar(r) : perm().lancar;
   $('#view').innerHTML = topo(r ? 'Ação do plano' : 'Nova ação') + `<form id="fA"><div class="sec"><h2>${esc(nomeEmp(empresa(S.empresaId)))}</h2><div class="in">
    <div class="f c12"><label>Ação *</label><textarea name="acao" required>${esc(a.acao)}</textarea></div>
-   <div class="f c6"><label>Origem</label><input name="origem" value="${esc(a.origem)}" placeholder="Ex.: Inspeção, auditoria, RIO, CIPA…"></div>
+   <div class="f c6"><label>Origem</label><input name="origem" value="${esc(a.origem)}" placeholder="Ex.: Inspeção, patrulha, RIO, CIPA…"></div>
    <div class="f c6"><label>Responsável</label><input ${LS_RESP} name="responsavel" value="${esc(a.responsavel)}"></div>
    <div class="f c4"><label>Prazo</label><input type="date" name="prazo" value="${esc(a.prazo)}"></div>
    <div class="f c4"><label>Situação</label><select name="status">${ST_PLANO.map(s => `<option ${a.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
@@ -1821,16 +1828,16 @@ function audLista() {
   VIEW = audLista; SUJO = false; AUD = null;
   const regs = regsEmp('auditoria').sort((a, b) => (b.dados.data || '').localeCompare(a.dados.data || '') || (b.criado || '').localeCompare(a.criado || ''));
   const oc = regs.flatMap(r => r.dados.itens || []), ab = oc.filter(p => p.acao && p.status !== 'Concluída');
-  $('#view').innerHTML = topo('Auditoria / patrulha') + `
-   <div class="cards"><div class="card"><b>${regs.length}</b><span>Auditorias</span></div><div class="card"><b>${oc.length}</b><span>Ocorrências</span></div>
+  $('#view').innerHTML = topo('Patrulha') + `
+   <div class="cards"><div class="card"><b>${regs.length}</b><span>Patrulhas</span></div><div class="card"><b>${oc.length}</b><span>Ocorrências</span></div>
     <div class="card"><b>${ab.length}</b><span>Ações em aberto</span></div><div class="card ${ab.some(atrasada) ? 'alert' : ''}"><b>${ab.filter(atrasada).length}</b><span>Ações atrasadas</span></div></div>
-   <div class="toolbar"><div style="flex:1"></div>${perm().lancar ? '<button class="pri" id="bNova">+ Nova auditoria</button>' : ''}</div>
+   <div class="toolbar"><div style="flex:1"></div>${perm().lancar ? '<button class="pri" id="bNova">+ Nova patrulha</button>' : ''}</div>
    ${regs.length ? `<div style="overflow:auto"><table class="list"><thead><tr><th>Data</th><th class="hide-m">Responsável</th><th>Ocorrências</th><th>Situação</th><th>PDF</th></tr></thead><tbody>
     ${regs.map(r => { const d = r.dados, n = (d.itens || []).length, c = (d.itens || []).filter(p => p.status === 'Concluída').length;
       return `<tr class="cl" data-id="${esc(r.id)}"><td style="white-space:nowrap">${fmtD(d.data)}${d.hora ? ` <span class="hint">${esc(d.hora)}</span>` : ''}${r._pendente ? ' <span class="tag s-na" title="Ainda não enviada ao servidor"><em class="i i-relogio"></em></span>' : ''}</td><td class="hide-m">${esc(d.responsavel) || '—'}</td>
       <td>${n}${n ? ` <span class="hint">· ${c} concluída(s)</span>` : ''}</td><td><span class="tag ${d.status === 'Finalizada' ? 's-ok' : 's-ab'}">${d.status === 'Finalizada' ? 'Finalizada' : 'Em andamento'}</span></td>
       <td><button class="sm" data-pdf="${esc(r.id)}" title="Baixar PDF" aria-label="Baixar PDF"><em class="i i-doc"></em></button></td></tr>`; }).join('')}
-   </tbody></table></div>` : '<div class="empty">Nenhuma auditoria registrada para esta empresa.</div>'}`;
+   </tbody></table></div>` : '<div class="empty">Nenhuma patrulha registrada para esta empresa.</div>'}`;
   ligaVolta();
   if ($('#bNova')) $('#bNova').onclick = () => audForm();
   $$('tr[data-id]').forEach(tr => tr.onclick = () => audForm(tr.dataset.id));
@@ -1863,7 +1870,7 @@ async function carregaAud(id) {
   const r = S.registros.find(x => x.id === id), d = JSON.parse(JSON.stringify(r.dados));
   d.id = r.id; d.itens = d.itens || []; d._reg = { criadoPor: r.criadoPor, criadoPorId: r.criadoPorId, atualizadoPor: r.atualizadoPor, pendente: r._pendente };
   const ch = d.itens.map(x => x.foto).concat((d.assin || {}).chave).filter(Boolean);
-  let m = {}; if (ch.length) { busy(true, 'Abrindo auditoria…'); try { m = await obterMidias(ch); } finally { busy(false); } }
+  let m = {}; if (ch.length) { busy(true, 'Abrindo patrulha…'); try { m = await obterMidias(ch); } finally { busy(false); } }
   if (d.assin) { d.assin.src = m[d.assin.chave] || null; d._antes = conteudoAud(Object.assign({}, d, { itens: d.itens.map(x => Object.assign({}, x, { foto: x.foto ? { chave: x.foto } : null })) })); }
   d.itens.forEach(x => { x.foto = x.foto ? { chave: x.foto, src: m[x.foto] || null } : null; });
   return d;
@@ -1876,11 +1883,11 @@ async function audForm(id) {
 function renderAud() {
   const d = AUD, reg = d._reg || {}, pode = podeAud();
   const cp = (i, k, rot, cls, t) => `<div class="f ${cls}"><label>${rot}</label>${t === 'area' ? `<textarea data-o="${i}.${k}" rows="2">${esc(d.itens[i][k])}</textarea>` : `<input ${t ? `type="${t}"` : ''} ${k === 'resp' ? LS_RESP : ''} data-o="${i}.${k}" value="${esc(d.itens[i][k])}">`}</div>`;
-  $('#view').innerHTML = `<div id="auF"><div class="ttl"><button id="aBack0"><em class="i i-volta"></em> Voltar</button><h2>Auditoria / patrulha</h2>
+  $('#view').innerHTML = `<div id="auF"><div class="ttl"><button id="aBack0"><em class="i i-volta"></em> Voltar</button><h2>Patrulha</h2>
    ${reg.criadoPor ? `<div class="hint">Criada por ${esc(reg.criadoPor)}${reg.pendente ? ' · <b>aguardando envio</b>' : ''}</div>` : ''}</div>
    <div class="sec"><h2>${esc(nomeEmp(empresa(S.empresaId)))}</h2><div class="in">
     <div class="f c6"><label>Data</label><input type="date" data-k="data" value="${esc(d.data)}"></div><div class="f c6"><label>Horário</label><input type="time" data-k="hora" value="${esc(d.hora)}"></div>
-    <div class="f c6"><label>Responsável pela auditoria</label><input ${LS_RESP} data-k="responsavel" value="${esc(d.responsavel)}"></div>
+    <div class="f c6"><label>Responsável pela patrulha</label><input ${LS_RESP} data-k="responsavel" value="${esc(d.responsavel)}"></div>
     <div class="f c6"><label>Acompanhado por</label><input data-k="acompanhante" value="${esc(d.acompanhante)}" placeholder="Nome de quem acompanhou"></div></div></div>
    <div class="grp">Ocorrências</div>
    ${d.itens.map((x, i) => `<div class="qcard" data-oc="${i}"><div class="ocab"><b>Ocorrência ${i + 1}</b>${pode ? `<button type="button" class="sm dan" data-rmo="${i}">Remover</button>` : ''}</div>
@@ -1890,7 +1897,7 @@ function renderAud() {
       <div class="f c4"><label>Situação</label><select data-o="${i}.status">${ST_PLANO.map(t => `<option ${x.status === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div></div></div>`).join('')}
    ${pode ? '<button type="button" id="aAdd">+ Adicionar ocorrência</button>' : ''}
    <div class="sec" style="margin-top:24px"><h2>Comentários finais</h2><div class="in"><div class="f c12"><textarea data-k="comentarios" rows="3" aria-label="Comentários finais">${esc(d.comentarios)}</textarea></div></div></div>
-   <div class="sec"><h2>Assinatura do auditor</h2><div class="in"><div class="c12" id="aAs"></div></div></div>
+   <div class="sec"><h2>Assinatura do responsável</h2><div class="in"><div class="c12" id="aAs"></div></div></div>
    <div class="formbar">${d.id && perm().excluir ? '<button class="dan" id="aDel">Excluir</button>' : ''}<div style="flex:1"></div><button id="aBack">Voltar</button>${pode ? '<button id="aSave">Salvar rascunho</button><button class="pri" id="aFim">Finalizar e gerar PDF</button>' : '<button class="pri" id="aPdf">Gerar PDF</button>'}</div></div>`;
   const re = () => { const y = window.scrollY; renderAud(); window.scrollTo(0, y); };
   $$('#auF [data-k]').forEach(el => el.oninput = () => { d[el.dataset.k] = el.value; SUJO = true; });
@@ -1911,20 +1918,20 @@ function renderAud() {
     if (falta.length) { re(); return toast('Descreva a não conformidade da(s) ocorrência(s) ' + falta.join(', ') + '.', 5000); }
     if (!d.itens.length && !(await confirma('Finalizar sem nenhuma ocorrência? O relatório vai informar que nada foi encontrado.', 'Finalizar'))) return re();
     if (semAcao.length && !(await confirma(`A(s) ocorrência(s) ${semAcao.join(', ')} está(ão) sem plano de ação e não vai(ão) para o plano da empresa. Finalizar assim mesmo?`, 'Finalizar'))) return re();
-    if (!d.assin && !assImg(d.responsavel) && !(await confirma('A auditoria está sem a assinatura do auditor. Finalizar com o espaço em branco?', 'Finalizar'))) return re();
-    if (!(await salvaAud(true))) return; toast('Auditoria finalizada'); await pdfAud(AUD); re();
+    if (!d.assin && !assImg(d.responsavel) && !(await confirma('A patrulha está sem a assinatura do responsável. Finalizar com o espaço em branco?', 'Finalizar'))) return re();
+    if (!(await salvaAud(true))) return; toast('Patrulha finalizada'); await pdfAud(AUD); re();
   };
   if ($('#aPdf')) $('#aPdf').onclick = () => pdfAud(d);
-  if ($('#aDel')) $('#aDel').onclick = async () => { if (!(await confirma('Excluir esta auditoria? As ações dela também saem do plano de ação.', 'Excluir'))) return; await excluirRegistro(S.registros.find(x => x.id === d.id)); SUJO = false; toast('Auditoria excluída'); audLista(); };
+  if ($('#aDel')) $('#aDel').onclick = async () => { if (!(await confirma('Excluir esta patrulha? As ações dela também saem do plano de ação.', 'Excluir'))) return; await excluirRegistro(S.registros.find(x => x.id === d.id)); SUJO = false; toast('Patrulha excluída'); audLista(); };
   window.scrollTo(0, 0);
 }
 async function salvaAud(finalizar) {
   const d = AUD;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data || '')) return toast('Informe a data da auditoria.'), false;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data || '')) return toast('Informe a data da patrulha.'), false;
   d.id = d.id || uid(); busy(true, 'Salvando…');
   try {
     for (const x of d.itens) if (x.foto && !x.foto.chave && x.foto.src) x.foto.chave = await guardarMidia(x.foto.src.split(',')[1], 'image/jpeg', d.id);
-    if (d.assin && d.assin.chave && d._antes && d.assin.porId !== S.user.id && conteudoAud(d) !== d._antes) { d.assin = null; toast('O conteúdo mudou depois de assinado por outra pessoa: o auditor precisa assinar de novo.', 7000); }
+    if (d.assin && d.assin.chave && d._antes && d.assin.porId !== S.user.id && conteudoAud(d) !== d._antes) { d.assin = null; toast('O conteúdo mudou depois de assinado por outra pessoa: o responsável precisa assinar de novo.', 7000); }
     if (d.assin && !d.assin.chave && d.assin.src) d.assin.chave = await guardarMidia(d.assin.src.split(',')[1], 'image/png', d.id);
     d._antes = d.assin ? conteudoAud(d) : '';
     d.status = finalizar ? 'Finalizada' : d.status || 'Em andamento';
@@ -1955,6 +1962,124 @@ function montaAud(d) {
 }
 const pdfAud = d => pdfHtml(montaAud(d), 'Auditoria_' + (d.data || hoje()) + '_' + String(nomeEmp(empresa(S.empresaId))).replace(/[^\wÀ-ú]+/g, '_').slice(0, 30) + '.pdf');
 
+/* ===================== AUDITORIA COMPORTAMENTAL =====================
+   Mesmo modelo do Portal SMS. Lançada pela equipe da Romseg e pelo cliente (só na empresa dele). É daqui que saem os desvios dos
+   indicadores: detectados = soma das quantidades; tratados = resolvidos na hora ou com a ação concluída.
+   O desvio não resolvido na hora pede ação, responsável e prazo e entra no plano de ação integrado.
+   Só quem criou (ou o administrador) altera o conteúdo; a situação das ações, qualquer pessoa com acesso à empresa. */
+const COMP_CAT = { A: 'Reação das pessoas', B: 'Posição das pessoas', C: 'EPIs', D: 'Ferramentas e equipamentos', E: 'Procedimentos', F: 'Ordem, limpeza e arrumação' };
+const COMP_ITENS = [['A1', 'Mudando de posições'], ['A2', 'Parando o serviço'], ['A3', 'Ajustando EPI'], ['A4', 'Adequando o serviço'],
+  ['B1', 'Bater contra / ser atingido'], ['B2', 'Ficar preso'], ['B3', 'Risco de queda'], ['B4', 'Risco de queimadura'], ['B5', 'Risco de choque elétrico'], ['B6', 'Inalar contaminantes'], ['B7', 'Absorver contaminantes'], ['B8', 'Ingerir contaminantes'], ['B9', 'Postura inadequada'], ['B10', 'Esforço inadequado'],
+  ['C1', 'Cabeça'], ['C2', 'Sistema respiratório'], ['C3', 'Olhos e rosto'], ['C4', 'Ouvidos'], ['C5', 'Mãos e braços'], ['C6', 'Tronco'], ['C7', 'Pés e pernas'],
+  ['D1', 'Impróprias para o serviço'], ['D2', 'Usados incorretamente'], ['D3', 'Em condições inseguras'],
+  ['E1', 'Inadequados'], ['E2', 'Não existem procedimentos escritos'], ['E3', 'Adequados e não seguidos'],
+  ['F1', 'Local sujo'], ['F2', 'Local desorganizado'], ['F3', 'Local com vazamento e poluição ambiental']];
+const compItem = c => (COMP_ITENS.find(x => x[0] === c) || ['', ''])[1], compCat = c => COMP_CAT[String(c || '')[0]] || '';
+const compTrat = x => x.resolvido === 'Sim' || x.status === 'Concluída', compTot = d => (d.itens || []).reduce((a, x) => a + (+x.qtd || 0), 0);
+const compVelho = () => { if (!(S.versaoServ && S.versaoServ < 23)) return false; toast(ehCliente() ? 'A auditoria comportamental ainda está sendo liberada. Tente mais tarde.' : 'Atualize antes o servidor (Código.gs, versão 23).', 6000); return true; };
+/* desvios de um mês: das auditorias comportamentais; sem auditoria no mês, vale o que foi digitado no modelo antigo. null = não informado */
+function desvMes(emp, mes, d) {
+  const au = S.registros.filter(r => r.modulo === 'comportamental' && !r.excluido && r.empresa === emp && String(r.dados.data).slice(0, 7) === mes);
+  if (au.length) { const l = au.flatMap(r => (r.dados.itens || []).map(x => ({ setor: r.dados.setor, categoria: compCat(x.cod), epi: x.cod[0] === 'C' ? compItem(x.cod) : '', qtd: +x.qtd || 0, ok: compTrat(x) })));
+    return { n: au.length, pessoas: au.reduce((a, r) => a + (+r.dados.pessoas || 0), 0), l, tot: l.reduce((a, x) => a + x.qtd, 0), trat: l.reduce((a, x) => a + (x.ok ? x.qtd : 0), 0) }; }
+  const l = (d && d.desvios) || [], velho = d && (d.semDesvios || l.length);
+  return { n: 0, pessoas: 0, l, tot: velho ? totDesv(d) : null, trat: !velho ? null : d.semDesvios ? 0 : d.desvTratados === '' || d.desvTratados == null ? null : +d.desvTratados };
+}
+let CMP = null;
+const novoDesv = () => ({ id: uid(), cod: '', qtd: '1', desc: '', resolvido: '', acao: '', resp: '', prazo: '', status: 'Aberta', foto: null });
+const podeComp = () => !CMP.id || (ehCliente() ? (CMP._reg || {}).criadoPorId === S.user.id : podeEditar(CMP._reg || {}));
+function compLista() {
+  if (ehCliente()) { const m = S.user.empresas || []; if (!m.includes(S.empresaId)) S.empresaId = m.find(empresa) || m[0] || ''; }
+  VIEW = compLista; SUJO = false; CMP = null; menu(ehCliente() ? 'auditoria' : 'empresa');
+  const e = empresa(S.empresaId), minhas = (S.user.empresas || []).map(empresa).filter(Boolean); $('#empTopo').textContent = nomeEmp(e);
+  if (!e) { $('#view').innerHTML = '<div class="empty">Os dados da sua empresa ainda não chegaram a este aparelho. Conecte-se à internet e aguarde a sincronização.</div>'; return; }
+  const regs = regsEmp('comportamental').sort((a, b) => (b.dados.data + (b.dados.hora || '')).localeCompare(a.dados.data + (a.dados.hora || '')) || (b.criado || '').localeCompare(a.criado || ''));
+  const tot = regs.reduce((a, r) => a + compTot(r.dados), 0), its = regs.flatMap(r => r.dados.itens || []), trat = its.reduce((a, x) => a + (compTrat(x) ? +x.qtd || 0 : 0), 0), atr = its.filter(x => x.resolvido === 'Não' && atrasada(x)).length;
+  $('#view').innerHTML = (ehCliente() ? `<div class="cab"><div><small>${esc(nomeEmp(e))}</small><h1>Auditoria comportamental</h1></div></div>` : topo('Auditoria comportamental')) + `
+   <div class="cards"><div class="card"><b>${regs.length}</b><span>Auditorias</span></div><div class="card"><b>${fmtN(regs.reduce((a, r) => a + (+r.dados.pessoas || 0), 0))}</b><span>Pessoas observadas</span></div>
+    <div class="card"><b>${fmtN(tot)}</b><span>Desvios</span></div><div class="card ${atr ? 'alert' : ''}"><b>${tot ? Math.round(trat / tot * 100) + '%' : '—'}</b><span>Tratados${atr ? ` · ${atr} ${atr === 1 ? 'ação atrasada' : 'ações atrasadas'}` : ''}</span></div></div>
+   <div class="toolbar">${ehCliente() && minhas.length > 1 ? `<select id="iE" aria-label="Empresa">${minhas.map(x => `<option value="${esc(x.id)}" ${x.id === S.empresaId ? 'selected' : ''}>${esc(nomeEmp(x))}</option>`).join('')}</select>` : ''}<div style="flex:1"></div><button class="pri" id="bNova">+ Nova auditoria</button></div>
+   ${regs.length ? `<div style="overflow:auto"><table class="list"><thead><tr><th>Data</th><th>Setor</th><th class="hide-m">Auditor</th><th class="hide-m">Pessoas</th><th>Desvios</th></tr></thead><tbody>
+    ${regs.map(r => { const d = r.dados, n = compTot(d), ab = (d.itens || []).filter(x => !compTrat(x)).reduce((a, x) => a + (+x.qtd || 0), 0);
+      return `<tr class="cl" data-id="${esc(r.id)}"><td style="white-space:nowrap">${fmtD(d.data)}${d.hora ? ` <span class="hint">${esc(d.hora)}</span>` : ''}${r._pendente ? ' <span class="tag s-na" title="Ainda não enviada ao servidor"><em class="i i-relogio"></em></span>' : ''}</td><td>${esc(d.setor)}</td><td class="hide-m">${esc(d.auditor) || '—'}</td><td class="hide-m">${fmtN(d.pessoas)}</td>
+      <td>${n ? `${fmtN(n)} <span class="tag ${ab ? 's-ab' : 's-ok'}">${ab ? `${fmtN(ab)} a tratar` : 'Tratados'}</span>` : '<span class="tag s-ok">Sem desvio</span>'}</td></tr>`; }).join('')}
+   </tbody></table></div>` : '<div class="empty">Nenhuma auditoria comportamental registrada para esta empresa.</div>'}`;
+  if (!ehCliente()) ligaVolta();
+  if ($('#iE')) $('#iE').onchange = ev => { S.empresaId = ev.target.value; kv.set('empresa', S.empresaId); compLista(); };
+  $('#bNova').onclick = () => { if (!compVelho()) compForm(); };
+  $$('tr[data-id]').forEach(tr => tr.onclick = () => compForm(tr.dataset.id));
+  window.scrollTo(0, 0);
+}
+async function compForm(id) {
+  VIEW = null;
+  if (id) {
+    const r = S.registros.find(x => x.id === id), d = JSON.parse(JSON.stringify(r.dados)); d.id = r.id; d.itens = d.itens || []; d._reg = { criadoPor: r.criadoPor, criadoPorId: r.criadoPorId, pendente: r._pendente };
+    const ch = d.itens.map(x => x.foto).filter(Boolean); let m = {}; if (ch.length) { busy(true, 'Abrindo auditoria…'); try { m = await obterMidias(ch); } finally { busy(false); } }
+    d.itens.forEach(x => { x.foto = x.foto ? { chave: x.foto, src: m[x.foto] || null } : null; }); CMP = d;
+  } else CMP = { id: '', data: hoje(), hora: new Date().toTimeString().slice(0, 5), auditor: S.user.nome, setor: '', pessoas: '', reconhecimento: '', condicao: '', obs: '', itens: [] };
+  SUJO = false; renderComp();
+}
+function renderComp() {
+  const d = CMP, reg = d._reg || {}, pode = podeComp(), sit = !pode && d.itens.some(x => x.resolvido === 'Não'), setores = [...new Set(regsEmp('comportamental').map(r => String(r.dados.setor || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const cp = (i, k, rot, cls, t) => `<div class="f ${cls}"><label>${rot}</label>${t === 'area' ? `<textarea data-o="${i}.${k}" rows="2">${esc(d.itens[i][k])}</textarea>` : `<input ${t === 'num' ? 'inputmode="numeric"' : t ? `type="${t}"` : ''} ${k === 'resp' ? LS_RESP : ''} data-o="${i}.${k}" value="${esc(d.itens[i][k])}">`}</div>`;
+  $('#view').innerHTML = `<div id="cpF"><div class="ttl"><button id="aBack0"><em class="i i-volta"></em> Voltar</button><h2>Auditoria comportamental</h2>
+   ${reg.criadoPor ? `<div class="hint">Criada por ${esc(reg.criadoPor)}${reg.pendente ? ' · <b>aguardando envio</b>' : ''}</div>` : ''}</div>
+   <div class="sec"><h2>${esc(nomeEmp(empresa(S.empresaId)))}</h2><div class="in">
+    <div class="f c6"><label>Data *</label><input type="date" data-k="data" value="${esc(d.data)}"></div><div class="f c6"><label>Horário</label><input type="time" data-k="hora" value="${esc(d.hora)}"></div>
+    <div class="f c6"><label>Auditor *</label><input ${LS_RESP} data-k="auditor" value="${esc(d.auditor)}"></div>
+    <div class="f c6"><label>Setor ou área auditada *</label><input data-k="setor" list="lsSet" autocomplete="off" value="${esc(d.setor)}"><datalist id="lsSet">${setores.map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>
+    <div class="f c6"><label>Nº de pessoas observadas *</label><input data-k="pessoas" inputmode="numeric" autocomplete="off" value="${esc(d.pessoas)}"></div></div></div>
+   <div class="grp">Desvios observados</div>
+   ${d.itens.length ? '' : `<p class="hint" style="margin-top:-6px">${pode ? 'Se nenhum desvio foi observado, é só salvar assim.' : 'Nenhum desvio observado.'}</p>`}
+   ${d.itens.map((x, i) => `<div class="qcard"><div class="ocab"><b>Desvio ${i + 1}</b>${pode ? `<button type="button" class="sm dan" data-rmo="${i}">Remover</button>` : ''}</div>
+    <div class="ocor"><div class="ofoto">${x.foto ? `${x.foto.src ? `<img src="${x.foto.src}" alt="Foto do desvio ${i + 1}">` : '<span class="hint">Foto indisponível sem internet</span>'}${pode ? `<button type="button" class="sm dan" data-rmf="${i}">Remover foto</button>` : ''}`
+      : pode ? `<label class="btn"><em class="i i-camera"></em> Tirar foto<input type="file" accept="image/*" capture="environment" data-ft="${i}" hidden></label><label class="btn"><em class="i i-imagem"></em> Galeria<input type="file" accept="image/*" data-ft="${i}" hidden></label><span class="hint">Opcional · 1 foto</span>` : '<span class="hint">Sem foto</span>'}</div>
+     <div class="in"><div class="f c8"><label>O que foi observado *</label><select data-o="${i}.cod"><option value="">Escolha</option>${Object.keys(COMP_CAT).map(c => `<optgroup label="${c}. ${COMP_CAT[c]}">${COMP_ITENS.filter(y => y[0][0] === c).map(y => `<option value="${y[0]}" ${x.cod === y[0] ? 'selected' : ''}>${y[0]} – ${y[1]}</option>`).join('')}</optgroup>`).join('')}</select></div>${cp(i, 'qtd', 'Quantidade *', 'c4', 'num')}
+      ${cp(i, 'desc', 'Descrição do desvio *', 'c12', 'area')}
+      <div class="f c12"><label>Resolvido no momento? *</label><div class="opts">${['Sim', 'Não'].map(v => `<label><input type="radio" name="rs${i}" data-rs="${i}" value="${v}" ${x.resolvido === v ? 'checked' : ''}>${v}</label>`).join('')}</div></div>
+      ${x.resolvido === 'Não' ? `${cp(i, 'acao', 'Ação ou recomendação *', 'c12', 'area')}${cp(i, 'resp', 'Responsável *', 'c4')}${cp(i, 'prazo', 'Prazo *', 'c4', 'date')}<div class="f c4"><label>Situação</label><select data-o="${i}.status">${ST_PLANO.map(t => `<option ${x.status === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div>` : ''}</div></div></div>`).join('')}
+   ${pode ? '<button type="button" id="aAdd">+ Adicionar desvio</button>' : ''}
+   <div class="sec" style="margin-top:24px"><h2>Comentários</h2><div class="in">${[['reconhecimento', 'Reconhecimento de trabalho seguro'], ['condicao', 'Condição insegura'], ['obs', 'Observações']].map(([k, l]) => `<div class="f c12"><label>${l}</label><textarea data-k="${k}" rows="2">${esc(d[k])}</textarea></div>`).join('')}</div></div>
+   <div class="formbar">${d.id && perm().excluir ? '<button class="dan" id="aDel">Excluir</button>' : ''}<div style="flex:1"></div><button id="aBack">Voltar</button>${pode ? '<button class="pri" id="aSave">Salvar</button>' : sit ? '<button class="pri" id="aSave">Salvar situação</button>' : ''}</div></div>`;
+  const re = () => { const y = window.scrollY; renderComp(); window.scrollTo(0, y); };
+  $$('#cpF [data-k]').forEach(el => el.oninput = () => { d[el.dataset.k] = el.value; SUJO = true; });
+  $$('#cpF [data-o]').forEach(el => el.oninput = el.onchange = () => { const [i, k] = el.dataset.o.split('.'); d.itens[+i][k] = el.value; SUJO = true; });
+  $$('#cpF [data-rs]').forEach(el => el.onchange = () => { d.itens[+el.dataset.rs].resolvido = el.value; SUJO = true; re(); });
+  $$('#cpF [data-ft]').forEach(el => el.onchange = async () => { const f = el.files[0]; el.value = ''; if (!f) return; busy(true, 'Preparando foto…');
+    try { d.itens[+el.dataset.ft].foto = { chave: '', src: 'data:image/jpeg;base64,' + await prepararFoto(f) }; SUJO = true; re(); } catch (x) { toast(x.message, 5000); } finally { busy(false); } });
+  $$('#cpF [data-rmf]').forEach(b => b.onclick = () => { d.itens[+b.dataset.rmf].foto = null; SUJO = true; re(); });
+  $$('#cpF [data-rmo]').forEach(b => b.onclick = async () => { const x = d.itens[+b.dataset.rmo]; if ((x.cod || x.desc || x.foto) && !(await confirma('Remover este desvio da auditoria?', 'Remover'))) return; d.itens.splice(+b.dataset.rmo, 1); SUJO = true; re(); });
+  if ($('#aAdd')) $('#aAdd').onclick = () => { d.itens.push(novoDesv()); SUJO = true; re(); const c = $$('#cpF .qcard'); c[c.length - 1].scrollIntoView({ behavior: 'smooth' }); };
+  if (!pode) $$('#cpF input,#cpF textarea,#cpF select').forEach(x => { x.disabled = !(sit && /\.status$/.test(x.dataset.o || '')); });
+  $('#aBack').onclick = $('#aBack0').onclick = () => sairTela(compLista);
+  if ($('#aSave')) $('#aSave').onclick = async () => { if (await salvaComp()) compLista(); };
+  if ($('#aDel')) $('#aDel').onclick = async () => { if (!(await confirma('Excluir esta auditoria? Os desvios dela saem dos indicadores e as ações saem do plano de ação.', 'Excluir'))) return; await excluirRegistro(S.registros.find(x => x.id === d.id)); SUJO = false; toast('Auditoria excluída'); compLista(); };
+  window.scrollTo(0, 0);
+}
+async function salvaComp() {
+  const d = CMP, no = t => (toast(t, 5000), false), vz = v => !String(v == null ? '' : v).trim(), int = v => /^[1-9]\d{0,4}$/.test(String(v).trim()); if (compVelho()) return false;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data || '')) return no('Informe a data da auditoria.');
+  if (d.data > hoje() && !ehTeste()) return no('A data da auditoria não pode ser futura.');
+  if (vz(d.auditor)) return no('Informe o auditor.'); if (vz(d.setor)) return no('Informe o setor ou a área auditada.');
+  if (!int(d.pessoas)) return no('Informe o número de pessoas observadas.');
+  for (let i = 0; i < d.itens.length; i++) { const x = d.itens[i], n = `do desvio ${i + 1}`;
+    if (!x.cod) return no(`Escolha o que foi observado, no desvio ${i + 1}.`); if (!int(x.qtd)) return no(`Confira a quantidade ${n}.`); if (vz(x.desc)) return no(`Preencha a descrição ${n}.`);
+    if (!x.resolvido) return no(`Informe se o desvio ${i + 1} foi resolvido no momento.`);
+    if (x.resolvido === 'Não' && (vz(x.acao) || vz(x.resp) || !x.prazo)) return no(`Informe a ação, o responsável e o prazo ${n}.`); }
+  if (!d.id && !d.itens.length && !(await confirma('Salvar sem nenhum desvio? Nos indicadores, conta como auditoria sem desvio.', 'Salvar'))) return false;
+  const id = d.id || 'cmp-' + S.empresaId + '-' + uid(); busy(true, 'Salvando…');
+  try {
+    for (const x of d.itens) if (x.foto && !x.foto.chave && x.foto.src) x.foto.chave = await guardarMidia(x.foto.src.split(',')[1], 'image/jpeg', id);
+    const t = v => String(v || '').trim();
+    // resolvido na hora não leva ação: só vai para o plano o que ficou por tratar
+    await salvarRegistro('comportamental', id, d.data, { data: d.data, hora: d.hora || '', auditor: t(d.auditor), setor: t(d.setor), pessoas: +d.pessoas, reconhecimento: t(d.reconhecimento), condicao: t(d.condicao), obs: t(d.obs),
+      itens: d.itens.map(x => { const nv = x.resolvido === 'Não', o = { id: x.id, cod: x.cod, qtd: +x.qtd, desc: t(x.desc), resolvido: x.resolvido, acao: nv ? t(x.acao) : '', resp: nv ? t(x.resp) : '', prazo: nv ? x.prazo : '', status: nv ? x.status : '', foto: x.foto && x.foto.chave || '' }; if (nv && x.feitaEm) o.feitaEm = x.feitaEm; return o; }) });
+    d.id = id; if (navigator.onLine) await esperarSync();
+  } finally { busy(false); }
+  const erro = S.fila.find(f => f.erro && f.obj && f.obj.id === id); SUJO = false;
+  toast(erro ? 'Não foi possível enviar: ' + erro.erro : navigator.onLine ? 'Auditoria salva' : 'Salva no aparelho. Será enviada quando houver internet.', 5000); return true;
+}
+
 /* ===================== DADOS MENSAIS PARA OS INDICADORES =====================
    Um registro por empresa e mês, lançado pelo cliente (perfil Cliente) ou pela equipe.
    Campo vazio = ainda não informado; zero = informado que não houve. */
@@ -1964,7 +2089,6 @@ const IND_SECOES = [
   ['Não conformidades das inspeções', [['conformes', 'Itens conformes'], ['naoConformes', 'Itens não conformes']]],
   ['Horas e custos', [['efetivo', 'Número de empregados no mês'], ['horasTrab', 'Horas trabalhadas no mês (HHER)', 1], ['horasTreino', 'Horas de treinamento no mês', 1], ['custoEpi', 'Custo dos EPIs no mês (R$), se a empresa controlar', 2]]]];
 const IND_CAMPOS = IND_SECOES.flatMap(x => x[1]);
-const CAT_DESVIO = ['Uso de EPI', 'Posição das pessoas', 'Ferramentas e equipamentos', 'Máquinas e proteções', 'Procedimentos', 'Ordem, limpeza e arrumação', 'Movimentação de cargas', 'Trabalho em altura', 'Eletricidade', 'Produtos químicos', 'Outros'];
 /* "1.234,56" ou "1234.56" → 1234.56 ; inválido → null */
 function numBR(t) {
   t = String(t ?? '').replace(/R\$|\s/g, ''); if (!t) return '';
@@ -1974,7 +2098,7 @@ function numBR(t) {
 }
 const fmtN = (v, tipo) => v === '' || v == null ? '' : Number(v).toLocaleString('pt-BR', tipo === 2 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumFractionDigits: 2 });
 const totDesv = d => (d.desvios || []).reduce((a, x) => a + (+x.qtd || 0), 0);
-const faltaInd = d => IND_CAMPOS.filter(([k]) => k !== 'custoEpi' && d[k] === '' || d[k] == null).length + (d.semDesvios ? 0 : !(d.desvios || []).length || d.desvTratados === '' || d.desvTratados == null ? 1 : 0);
+const faltaInd = d => IND_CAMPOS.filter(([k]) => k !== 'custoEpi' && d[k] === '' || d[k] == null).length;   // os desvios vêm da auditoria comportamental
 let IANO = '';
 /* último mês que os indicadores mostram: o atual; só na empresa de teste, até dezembro do ano que vem, para simular */
 const mesLimite = () => ehTeste() ? +hoje().slice(0, 4) + 1 + '-12' : hoje().slice(0, 7);
@@ -1989,8 +2113,8 @@ function indLista() {
   $('#view').innerHTML = (ehCliente() ? `<div class="cab"><div><small>Olá, ${esc(String(S.user.nome).split(' ')[0])}</small><h1>${esc(nomeEmp(e))}</h1></div></div>` : topo('Indicadores')) + `
    <p class="hint" style="margin-top:-8px">Um lançamento por mês, com os dados do estabelecimento. Eles compõem o relatório de indicadores da empresa.</p>${!ehCliente() ? '<div class="toolbar"><button class="pri" id="iRel"><em class="i i-doc"></em> Relatório mensal</button></div>' : ''}
    <div class="toolbar">${ehCliente() && minhas.length > 1 ? `<select id="iE" aria-label="Empresa">${minhas.map(x => `<option value="${esc(x.id)}" ${x.id === S.empresaId ? 'selected' : ''}>${esc(nomeEmp(x))}</option>`).join('')}</select>` : ''}<select id="iA" aria-label="Ano" style="flex:0 0 130px;min-width:0">${anos.map(a => `<option ${a === IANO ? 'selected' : ''}>${a}</option>`).join('')}</select></div>
-   <div class="tiles">${meses.map(m => { const r = regs[m], f = r ? faltaInd(r.dados) : 0, d = r && r.dados;
-     return `<button class="tile" data-mes="${m}"><div class="ic"><em class="i i-cal"></em></div><div><b>${mesExt(m)}</b><span>${r ? `${fmtN(d.horasTrab) || '—'} h trabalhadas · ${totDesv(d)} desvio(s) · alterado por ${esc(r.atualizadoPor)}` : m === h.slice(0, 7) ? 'Mês em curso' : 'Nada lançado'}</span></div><span class="tag ${!r ? 's-na' : f ? 's-ab' : 's-ok'}">${!r ? 'A lançar' : f ? `Falta(m) ${f}` : 'Completo'}</span>${r && r._pendente ? '<em class="i i-relogio" title="Ainda não enviado"></em>' : ''}${SETA}</button>`; }).join('')}</div>`;
+   <div class="tiles">${meses.map(m => { const r = regs[m], f = r ? faltaInd(r.dados) : 0, d = r && r.dados, dv = desvMes(S.empresaId, m, d).tot;
+     return `<button class="tile" data-mes="${m}"><div class="ic"><em class="i i-cal"></em></div><div><b>${mesExt(m)}</b><span>${r ? `${fmtN(d.horasTrab) || '—'} h trabalhadas · ${dv == null ? 'sem auditoria comportamental' : dv + ' desvio(s)'} · alterado por ${esc(r.atualizadoPor)}` : m === h.slice(0, 7) ? 'Mês em curso' : 'Nada lançado'}</span></div><span class="tag ${!r ? 's-na' : f ? 's-ab' : 's-ok'}">${!r ? 'A lançar' : f ? `Falta(m) ${f}` : 'Completo'}</span>${r && r._pendente ? '<em class="i i-relogio" title="Ainda não enviado"></em>' : ''}${SETA}</button>`; }).join('')}</div>`;
   if (!ehCliente()) { ligaVolta(); $('#iRel').onclick = () => relMensal(); }
   if ($('#iE')) $('#iE').onchange = ev => { S.empresaId = ev.target.value; kv.set('empresa', S.empresaId); indLista(); };
   $('#iA').onchange = ev => { IANO = ev.target.value; indLista(); };
@@ -2000,35 +2124,23 @@ function indLista() {
 function indForm(mes) {
   VIEW = null; SUJO = false;
   const id = 'ind-' + S.empresaId + '-' + mes, r = S.registros.find(x => x.id === id && !x.excluido), d = Object.assign({ mes, desvios: [], treinos: [], semDesvios: false, obs: '' }, r ? JSON.parse(JSON.stringify(r.dados)) : {});
-  const pode = ehCliente() || perm().lancar, hc = horasPortal(S.empresaId, mes);
+  const pode = ehCliente() || perm().lancar, hc = horasPortal(S.empresaId, mes), dv = desvMes(S.empresaId, mes, d);
   $('#view').innerHTML = topo(mesExt(mes)) + `<div id="inF"><p class="hint" style="margin-top:-10px">${esc(nomeEmp(empresa(S.empresaId)))} · Se não houve nada no mês, informe 0. Deixe em branco só o que ainda não sabe.</p>
    ${IND_SECOES.slice(0, 1).map(secInd).join('')}
-   <div class="sec"><h2>Desvios · <span id="dT"></span></h2><div class="in"><div class="c12"><div id="dL"></div></div>
-    <div class="c12 opts"><label><input type="checkbox" id="dN" ${d.semDesvios ? 'checked' : ''}>Não houve desvios neste mês</label></div><div class="f c4" id="dTr"><label for="i_desvTratados">Desvios já tratados</label><input id="i_desvTratados" inputmode="numeric" autocomplete="off" value="${esc(fmtN(d.desvTratados))}"></div></div></div>
+   <div class="sec"><h2>Desvios</h2><div class="in"><div class="c12"><p style="margin:0 0 4px">${dv.n ? `<b>${fmtN(dv.tot)}</b> desvio(s), <b>${fmtN(dv.trat)}</b> tratado(s), em ${dv.n} auditoria(s) comportamental(is) neste mês.` : dv.tot == null ? 'Nenhuma auditoria comportamental neste mês.' : `<b>${fmtN(dv.tot)}</b> desvio(s) informados no modelo antigo.`}</p><p class="hint" style="margin:0 0 12px">Os desvios vêm sozinhos da auditoria comportamental. Não é preciso digitar aqui.</p><button type="button" class="sm" id="iCp">Abrir auditoria comportamental</button></div></div></div>
    ${IND_SECOES.slice(1).map(secInd).join('')}
    <div class="sec"><h2>Treinamentos realizados no mês</h2><div class="in"><div class="c12"><p class="hint" style="margin:0 0 12px">Informe os que a própria empresa fez. Os realizados pela Romseg entram sozinhos no relatório.</p><div id="tL"></div></div></div></div>
    <div class="sec"><h2>Observações</h2><div class="in"><div class="f c12"><textarea id="iO" rows="2" aria-label="Observações">${esc(d.obs)}</textarea></div></div></div>
    <div class="formbar"><button id="iV">Voltar</button>${pode ? '<button class="pri" id="iS">Salvar</button>' : ''}</div></div>`;
   function secInd([t, cs]) { return `<div class="sec"><h2>${t}</h2><div class="in">${cs.map(([k, l, tp]) => `<div class="f c4"><label for="i_${k}">${l}</label><input id="i_${k}" data-n="${k}" inputmode="${tp ? 'decimal' : 'numeric'}" autocomplete="off" value="${esc(fmtN(d[k], tp))}">${k === 'horasTreino' ? `<span class="hint">${hc.length ? 'Somadas sozinhas no relatório, não inclua aqui:<br>' + hc.map(x => `${esc(x.nome)}: ${x.n} pessoa(s) × ${fmtN(x.h)} h = <b>${fmtN(x.t)} h</b>`).join('<br>') : 'Informe só os treinamentos que a própria empresa fez. Os da Romseg, o relatório soma sozinho.'}</span>` : ''}</div>`).join('')}</div></div>`; }
-  const lin = () => {
-    $('#dTr').hidden = !d.desvios.length; $('#dT').textContent = totDesv(d); $('#dN').disabled = !pode || d.desvios.length > 0;
-    $('#dL').innerHTML = d.desvios.map((x, i) => `<div class="desv"><div class="f"><label>Setor</label><input data-d="${i}.setor" value="${esc(x.setor)}"></div>
-      <div class="f"><label>Categoria</label><select data-d="${i}.categoria"><option value="">Escolha</option>${CAT_DESVIO.map(c => `<option ${x.categoria === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
-      <div class="f"><label>EPI envolvido (se houver)</label><input data-d="${i}.epi" value="${esc(x.epi)}" placeholder="Ex.: luva, capacete"></div><div class="f"><label>Quantidade</label><input data-d="${i}.qtd" inputmode="numeric" value="${esc(x.qtd)}"></div>
-      ${pode ? `<button type="button" class="sm dan" data-dd="${i}" aria-label="Remover desvio">✕</button>` : ''}</div>`).join('') + (pode ? '<button type="button" class="sm" id="dA">+ Adicionar desvio</button>' : '');
-    $$('[data-d]').forEach(el => el.oninput = el.onchange = () => { const [i, k] = el.dataset.d.split('.'); d.desvios[+i][k] = el.value; SUJO = true; $('#dT').textContent = totDesv(d); });
-    $$('[data-dd]').forEach(b => b.onclick = () => { d.desvios.splice(+b.dataset.dd, 1); SUJO = true; lin(); });
-    if ($('#dA')) $('#dA').onclick = () => { d.desvios.push({ setor: '', categoria: '', epi: '', qtd: '1' }); d.semDesvios = false; $('#dN').checked = false; SUJO = true; lin(); };
-  };
   const linT = () => {
     $('#tL').innerHTML = d.treinos.map((x, i) => `<div class="desv tr2"><div class="f"><label>Treinamento</label><input data-t="${i}.nome" maxlength="120" value="${esc(x.nome)}"></div><div class="f"><label>Nº de pessoas</label><input data-t="${i}.qtd" inputmode="numeric" value="${esc(x.qtd)}"></div>${pode ? `<button type="button" class="sm dan" data-td="${i}" aria-label="Remover treinamento">✕</button>` : ''}</div>`).join('') + (pode ? '<button type="button" class="sm" id="tA">+ Adicionar treinamento</button>' : d.treinos.length ? '' : '<p class="hint">Nenhum informado.</p>');
     $$('[data-t]').forEach(el => el.oninput = () => { const [i, k] = el.dataset.t.split('.'); d.treinos[+i][k] = el.value; SUJO = true; });
     $$('[data-td]').forEach(b => b.onclick = () => { d.treinos.splice(+b.dataset.td, 1); SUJO = true; linT(); });
     if ($('#tA')) $('#tA').onclick = () => { d.treinos.push({ nome: '', qtd: '' }); SUJO = true; linT(); $(`[data-t="${d.treinos.length - 1}.nome"]`).focus(); };
   };
-  lin(); linT();
-  $('#dN').onchange = e => { d.semDesvios = e.target.checked; SUJO = true; };
-  $$('[data-n]').forEach(el => el.oninput = () => { SUJO = true; }); $('#iO').oninput = $('#i_desvTratados').oninput = () => { SUJO = true; };
+  linT(); $('#iCp').onclick = () => sairTela(compLista);
+  $$('[data-n]').forEach(el => el.oninput = () => { SUJO = true; }); $('#iO').oninput = () => { SUJO = true; };
   if (!pode) $$('#inF input,#inF select,#inF textarea').forEach(x => x.disabled = true);
   ligaVolta(indLista); $('#iV').onclick = () => sairTela(indLista);
   if ($('#iS')) $('#iS').onclick = async () => {
@@ -2037,15 +2149,11 @@ function indForm(mes) {
       if (v === null || (!tp && v !== '' && !Number.isInteger(v))) { el.focus(); return toast(`Confira "${l}": use só números${tp ? ' (ex.: 1.250,50)' : ' inteiros'}.`, 5000); }
       d[k] = v;
     }
-    const ruim = d.desvios.findIndex(x => !String(x.setor || '').trim() || !x.categoria || !/^[1-9]\d{0,5}$/.test(String(x.qtd).trim()));
-    if (ruim >= 0) return toast(`Preencha setor, categoria e quantidade do desvio ${ruim + 1}.`, 5000);
     d.treinos = d.treinos.filter(x => String(x.nome).trim() || String(x.qtd).trim());
     const rt = d.treinos.findIndex(x => !String(x.nome).trim() || !/^[1-9]\d{0,4}$/.test(String(x.qtd).trim()));
     if (rt >= 0) { linT(); return toast(`Preencha o nome e o número de pessoas do treinamento ${rt + 1}.`, 5000); }
     d.treinos = d.treinos.map(x => ({ nome: String(x.nome).trim(), qtd: +x.qtd }));
-    const vt = numBR($('#i_desvTratados').value); if (vt === null || (vt !== '' && !Number.isInteger(vt)) || (d.desvios.length && vt > totDesv(d))) return toast('Confira os desvios já tratados: use um número inteiro, até o total de desvios do mês.', 5000);
-    d.desvTratados = d.desvios.length ? vt : '';
-    d.desvios = d.desvios.map(x => ({ setor: x.setor.trim(), categoria: x.categoria, epi: String(x.epi || '').trim(), qtd: +x.qtd })); d.obs = $('#iO').value;
+    d.obs = $('#iO').value;
     await salvarRegistro('indicador', id, mes + '-01', d); SUJO = false;
     if (navigator.onLine) { busy(true, 'Enviando…'); await esperarSync(); busy(false); }
     const erro = S.fila.find(f => f.erro && f.obj && f.obj.id === id), f = faltaInd(d);
@@ -2101,11 +2209,11 @@ function dadosRel(emp, mes) {
   const ano = mes.slice(0, 4), mi = +mes.slice(5), L = Array(12).fill(null);
   S.registros.filter(r => r.modulo === 'indicador' && !r.excluido && r.empresa === emp && String(r.dados.mes).slice(0, 4) === ano).forEach(r => { const i = +r.dados.mes.slice(5) - 1; if (i < mi) L[i] = r.dados; });
   const col = k => L.map(d => !d || d[k] === '' || d[k] == null ? null : +d[k]), D = { ano, mi, L };
-  ['fatais', 'comAfast', 'semAfast', 'diasPerdidos', 'incidentes', 'trajeto', 'conformes', 'naoConformes', 'efetivo', 'horasTrab', 'horasTreino', 'custoEpi', 'desvTratados'].forEach(k => D[k] = col(k));
+  ['fatais', 'comAfast', 'semAfast', 'diasPerdidos', 'incidentes', 'trajeto', 'conformes', 'naoConformes', 'efetivo', 'horasTrab', 'horasTreino', 'custoEpi'].forEach(k => D[k] = col(k));
   D.hPortal = L.map((_, i) => i < mi ? horasPortal(emp, `${ano}-${String(i + 1).padStart(2, '0')}`).reduce((a, x) => a + x.t, 0) : 0);
   D.horasTreino = D.horasTreino.map((v, i) => D.hPortal[i] ? (v || 0) + D.hPortal[i] : v);   // as informadas no mês mais as da Romseg
-  D.desvios = L.map(d => d && (d.semDesvios || (d.desvios || []).length) ? totDesv(d) : null);
-  D.desvTratados = L.map((d, i) => d && d.semDesvios ? 0 : D.desvTratados[i]);
+  const dv = L.map((d, i) => i < mi ? desvMes(emp, `${ano}-${String(i + 1).padStart(2, '0')}`, d) : { tot: null, trat: null, l: [], n: 0 });
+  D.desvios = dv.map(x => x.tot); D.desvTratados = dv.map(x => x.trat); D.comp = dv[mi - 1];
   D.soma = a => a.reduce((s, v) => s + (v || 0), 0);
   D.mesDe = a => a[mi - 1];
   const caf = L.map((d, i) => D.fatais[i] == null && D.comAfast[i] == null ? null : (D.fatais[i] || 0) + (D.comAfast[i] || 0));
@@ -2114,7 +2222,7 @@ function dadosRel(emp, mes) {
   D.tCaf = taxa(caf); D.tSaf = taxa(D.semAfast); D.tGrav = taxa(D.diasPerdidos);
   D.pTrei = L.map((d, i) => D.horasTrab[i] && D.horasTreino[i] != null ? D.horasTreino[i] / D.horasTrab[i] * 100 : null);
   const okT = L.map((d, i) => D.pTrei[i] != null), hT = D.soma(D.horasTreino.map((v, i) => okT[i] ? v : 0)), hH = D.soma(D.horasTrab.map((v, i) => okT[i] ? v : 0)); D.pTreiAc = hH ? hT / hH * 100 : null;
-  const grupo = f => { const o = {}; ((L[mi - 1] || {}).desvios || []).forEach(x => { const k = f(x); if (k) o[k] = (o[k] || 0) + (+x.qtd || 0); }); return Object.keys(o).map(k => [k, o[k]]).sort((a, b) => b[1] - a[1]).slice(0, 9); };
+  const grupo = f => { const o = {}; D.comp.l.forEach(x => { const k = f(x); if (k) o[k] = (o[k] || 0) + (+x.qtd || 0); }); return Object.keys(o).map(k => [k, o[k]]).sort((a, b) => b[1] - a[1]).slice(0, 9); };
   const cap = t => { t = String(t || '').trim(); return t && t[0].toUpperCase() + t.slice(1).toLowerCase(); };
   D.porCat = grupo(x => x.categoria); D.porEpi = grupo(x => cap(x.epi)); D.porSetor = grupo(x => cap(x.setor));
   // treinamentos do mês: os lançados no portal (turma com presença confirmada ou anterior ao portal) e os que a empresa informou
@@ -2156,9 +2264,9 @@ function rpPaginas(emp, mes) {
   const tj = D.soma(D.trajeto);
   pag('Taxa de gravidade', 'Acumulada no ano', bl('Dias perdidos', gr, D.tGrav, L.grav, RP.blue) + `<h1 class="sg">Acidentes de trajeto</h1><div class="rpCard"><div class="rpCh"><span class="rpCt">Nº de acidentes registrados no ano</span><span class="rpBig" style="color:${tj ? RP.red : RP.nav}">${D.trajeto.some(v => v != null) ? tj : nd}</span></div>${rpGraf(W, 290, { vals: ate(D.trajeto), cor: RP.blue, min: 3 })}</div>`);
   const dA = D.soma(D.desvios), tA = D.soma(D.desvTratados), dM = D.mesDe(D.desvios), tM = D.mesDe(D.desvTratados);
-  pag('Gerenciamento dos desvios', '', `<div class="rpKp">${kpi(rpN(dA), 'Desvios no ano')}${kpi(pc(tA, dA), 'Tratados no ano', rpN(tA) + ' de ' + rpN(dA))}${kpi(v0(dM), 'Desvios em ' + mL)}${kpi(tM == null ? nd : pc(tM, dM), 'Tratados no mês', tM == null ? 'não informado' : rpN(tM) + ' de ' + rpN(dM))}</div>
+  pag('Gerenciamento dos desvios', D.comp.n ? `${rpN(D.comp.n)} ${D.comp.n === 1 ? 'auditoria comportamental' : 'auditorias comportamentais'} e ${rpN(D.comp.pessoas)} ${D.comp.pessoas === 1 ? 'pessoa observada' : 'pessoas observadas'} em ${mL}` : D.comp.tot == null ? `Sem auditoria comportamental em ${mL}` : '', `<div class="rpKp">${kpi(rpN(dA), 'Desvios no ano')}${kpi(pc(tA, dA), 'Tratados no ano', rpN(tA) + ' de ' + rpN(dA))}${kpi(v0(dM), 'Desvios em ' + mL)}${kpi(tM == null ? nd : pc(tM, dM), 'Tratados no mês', tM == null ? 'não informado' : rpN(tM) + ' de ' + rpN(dM))}</div>
    <div class="rpCard"><div class="rpCt">Desvios detectados e tratados em ${D.ano}</div>${rpGraf(W, 240, { series: [{ v: ate(D.desvios), c: RP.red }, { v: ate(D.desvTratados), c: RP.blue }] })}<div class="rpLgd"><i style="background:${RP.red}"></i>Detectados<i style="background:${RP.blue}"></i>Tratados</div></div>
-   <div class="rpRow"><div class="rpCard" style="flex:1"><div class="rpCt">Por categoria em ${mL}</div>${rpHbar(D.porCat, RP.blue, 'Sem desvios registrados no mês.')}</div><div class="rpCard" style="flex:1"><div class="rpCt">Por tipo de EPI em ${mL}</div>${rpHbar(D.porEpi, RP.ac, 'Sem desvios de EPI no mês.')}</div></div>
+   <div class="rpRow"><div class="rpCard" style="flex:1"><div class="rpCt">Por categoria em ${mL}</div>${rpHbar(D.porCat, RP.blue, 'Sem desvios registrados no mês.')}</div><div class="rpCard" style="flex:1"><div class="rpCt">Desvios de EPI, por parte do corpo, em ${mL}</div>${rpHbar(D.porEpi, RP.ac, 'Sem desvios de EPI no mês.')}</div></div>
    <div class="rpCard"><div class="rpCt">Por setor em ${mL}</div>${rpHbar(D.porSetor, RP.nav, 'Sem desvios registrados no mês.')}</div>`);
   const cA = D.soma(D.conformes), nA = D.soma(D.naoConformes), cM = D.mesDe(D.conformes), nM = D.mesDe(D.naoConformes), pf = (c, n) => c + n ? rpN(c / (c + n) * 100, 1) + '%' : nd;
   pag('Inspeções de segurança', 'Itens conformes e não conformes por mês', `<div class="rpKp">${kpi(pf(cA, nA), 'Conformidade no ano')}${kpi(cM == null || nM == null ? nd : pf(cM, nM), 'Conformidade em ' + mL)}${kpi(rpN(nA), 'Itens não conformes no ano', v0(nM) + ' em ' + mL, nA ? RP.red : RP.nav)}</div>
@@ -2179,7 +2287,7 @@ function relMensal(mes) {
   if (ehCliente()) return indLista();
   const h = hoje().slice(0, 7), lim = mesLimite(), com = regsEmp('indicador').map(r => r.dados.mes).filter(m => m <= lim).sort(), ops = Array.from({ length: 40 }, (_, i) => new Date(Date.UTC(+lim.slice(0, 4), +lim.slice(5) - 1 - i, 1)).toISOString().slice(0, 7)).filter(m => m > addMeses(h + '-01', -24).slice(0, 7));
   RELM = mes || (ops.includes(com[com.length - 1]) ? com[com.length - 1] : addMeses(h + '-01', -1).slice(0, 7));
-  VIEW = () => relMensal(RELM); SUJO = false; menu('empresa'); const { D, html } = rpPaginas(S.empresaId, RELM), tem = D.L.some(Boolean) || D.hPortal.some(Boolean);
+  VIEW = () => relMensal(RELM); SUJO = false; menu('empresa'); const { D, html } = rpPaginas(S.empresaId, RELM), tem = D.L.some(Boolean) || D.hPortal.some(Boolean) || D.desvios.some(v => v != null);
   $('#view').innerHTML = topo('Relatório mensal') + `${lim > h ? '<p class="hint" style="margin-top:-8px">Empresa de simulação: aqui dá para lançar dados e ver relatórios de meses futuros.</p>' : ''}<div class="toolbar"><select id="rM" aria-label="Mês do relatório" style="flex:0 1 240px">${ops.map(m => `<option value="${m}" ${m === RELM ? 'selected' : ''}>${mesExt(m)}${com.includes(m) ? '' : ' (sem dados)'}</option>`).join('')}</select><div class="sp"></div>${tem ? '<button class="pri" id="rP"><em class="i i-doc"></em> Baixar PDF</button>' : ''}</div>
    ${tem && D.falta.length ? `<div class="aviso"><b>Dados que faltam:</b> ${D.falta.join(', ')}. O relatório sai com o que foi informado e avisa os meses que faltam.</div>` : ''}
    ${tem ? `<div id="rPg">${CSS_REL}${html}</div>` : `<div class="empty">Nenhum dado mensal lançado em ${RELM.slice(0, 4)} até este mês.<br><br><button class="pri" id="rL">Lançar dados</button></div>`}`;
@@ -3294,7 +3402,7 @@ function validadeForm(nome, editId) {
   if ($('#vF')) $('#vF').onchange = e => {
     const fs = [...e.target.files]; e.target.value = ''; if (!fs.length) return;
     if (!navigator.onLine) return toast('Para anexar arquivos é preciso estar conectado.', 5000);
-    if (servidorVelho()) return toast('Para anexar aqui, atualize antes o servidor (Código.gs, versão 22).', 6000);
+    if (S.versaoServ && S.versaoServ < 22) return toast('Para anexar aqui, atualize antes o servidor (Código.gs, versão 22).', 6000);
     if (fs.some(x => !/\.(pdf|docx?|xlsx?|jpe?g|png)$/i.test(x.name))) return toast('Use PDF, Word, Excel, JPG ou PNG.', 5000);
     if (fs.some(x => x.size > 10e6)) return toast('Cada arquivo precisa ter até 10 MB.', 5000);
     novos = novos.concat(fs); SUJO = true; mostraAnx();
@@ -4404,7 +4512,7 @@ function pendencias(empId) {
   regs.forEach(r => {
     const d = r.dados;
     if (r.modulo === 'inspecao' && d.status !== 'Finalizada') add('inspecao', r, `Inspeção de ${fmtD(d.data)} não finalizada (${modeloCL(d).nome})`, r.criadoPorId, nome(r));
-    if (r.modulo === 'auditoria' && d.status !== 'Finalizada') add('auditoria', r, `Auditoria de ${fmtD(d.data)} não finalizada`, r.criadoPorId, nome(r));
+    if (r.modulo === 'auditoria' && d.status !== 'Finalizada') add('auditoria', r, `Patrulha de ${fmtD(d.data)} não finalizada`, r.criadoPorId, nome(r));
     if (r.modulo === 'rio' && (rioAb(d).length ? semEq.has(r.id) : !rioPlano(d).length)) {   // com todas as ações abertas já listadas por responsável, o resumo do RIO não repete
       const ab = rioAb(d); add('rio', r, `RIO ${numStr(d)}: ${ab.length ? (ab.length === 1 ? '1 ação' : ab.length + ' ações') + ' em aberto' : 'sem plano de ação'}`, r.criadoPorId, nome(r), { atrasada: ab.some(a => a.termino && a.termino < h) }); }
     if (r.modulo === 'cipa' && (d.tipo || 'processo') === 'processo') {
@@ -5268,7 +5376,7 @@ function mural() {
     const conta = a => { if (a && a.status !== 'Concluída' && a.status !== 'Concluida' && a.prazo && a.prazo < h) atrEmp[r.empresa] = (atrEmp[r.empresa] || 0) + 1; };
     if (r.modulo === 'plano') conta(r.dados);
     if (r.modulo === 'rio') (r.dados.plano || []).forEach(p => p.acao && conta({ status: p.status, prazo: p.termino }));
-    if (r.modulo === 'auditoria') (r.dados.itens || []).forEach(p => p.acao && conta({ status: p.status, prazo: p.prazo }));
+    if (r.modulo === 'auditoria' || r.modulo === 'comportamental') (r.dados.itens || []).forEach(p => p.acao && conta({ status: p.status, prazo: p.prazo }));
     if (r.modulo === 'cipa' && r.dados.tipo === 'reuniao') (r.dados.deliberacoes || []).forEach(p => p.acao && conta({ status: p.status, prazo: p.prazo }));
   });
   const aCipa = alertasCipa();
@@ -5294,10 +5402,10 @@ function mural() {
   const solP = isAdm() ? solAbertas() : [], solM = perm().sol && !isAdm() ? solTodas().filter(r => r.criadoPorId === S.user.id && (stSol(r) === 'Pendente' || (r.dados.status !== 'Cancelada' && diaLocal(r.dados.decididoEm) >= addDias(h, -7)))) : [];
   const linhaSol = r => `<tr class="cl" data-sol="${esc(r.id)}"><td><b>${esc(nomeEmp(empresa(r.empresa)))}</b><br><span class="hint">${esc(txtSol(r))}${isAdm() ? ' · ' + esc(nomeUsr(r.criadoPorId)) : ''}</span></td><td>${isAdm() ? `<span class="tag ${r.dados.data < h ? 's-nc' : 's-ab'}">${fmtD(r.dados.data).slice(0, 5)} às ${esc(r.dados.hora)}</span>` : tagSol(r)}</td></tr>`;
   // pendências: cada técnica vê as suas; o administrador vê todas. Ações do plano aparecem só para o responsável; visitas, CIPA e ações atrasadas já têm a linha própria.
-  const pds = podePend() ? [...new Set(S.registros.filter(r => ['inspecao', 'auditoria', 'pendencia', 'rio', 'plano', 'cipa'].includes(r.modulo) && !r.excluido && empresa(r.empresa)).map(r => r.empresa))]
+  const pds = podePend() ? [...new Set(S.registros.filter(r => ['inspecao', 'auditoria', 'comportamental', 'pendencia', 'rio', 'plano', 'cipa'].includes(r.modulo) && !r.excluido && empresa(r.empresa)).map(r => r.empresa))]
     .flatMap(id => pendencias(id).filter(x => x.tipo === 'acao' ? x.quemId === S.user.id : ['inspecao', 'auditoria', 'pendencia'].includes(x.tipo) && (isAdm() || x.quemId === S.user.id)).map(x => Object.assign(x, { emp: id }))).sort(ordPend) : [];
   // a secretária não vê as pendências dos clientes: só as ações em que ela é a responsável, que abrem ali mesmo no mural
-  const minhasAc = !podePend() && !ehCliente() ? [...new Set(S.registros.filter(r => ['rio', 'auditoria', 'plano', 'cipa'].includes(r.modulo) && !r.excluido && empresa(r.empresa)).map(r => r.empresa))]
+  const minhasAc = !podePend() && !ehCliente() ? [...new Set(S.registros.filter(r => ['rio', 'auditoria', 'comportamental', 'plano', 'cipa'].includes(r.modulo) && !r.excluido && empresa(r.empresa)).map(r => r.empresa))]
     .flatMap(id => pendencias(id).filter(x => x.tipo === 'acao' && x.quemId === S.user.id).map(x => Object.assign(x, { emp: id }))).sort(ordPend) : [];
   const linhaCipa = x => `<tr class="cl" data-emp="${esc(x.emp)}" data-go="cipa"><td><b>${esc(nomeEmp(empresa(x.emp)))}</b><br><span class="hint">${esc(x.txt)}</span></td><td><span class="tag ${x.atr ? 's-nc' : 's-ab'}">${x.atr ? 'Atrasado' : 'Próximo'}</span></td></tr>`;
   const rascM = isAdm() ? rascTodos() : [];

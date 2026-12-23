@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 22;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 23;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 30;              // sem usar por 30 dias, precisa entrar de novo; cada uso renova
 const TENTATIVAS = 5, MIN_BLOQUEIO = 15;   // senha errada: 5 tentativas e o usuário fica 15 minutos bloqueado
@@ -56,7 +56,7 @@ const PERM = {
   'Secretária': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: 'ver', interno: true, sol: true, tar: 'psico', trei: true },
   'Cliente': { lancar: false, editar: false, excluir: false, admin: false, agenda: false, cliente: true }
 };
-const MODULOS = ['rio', 'riorasc', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao', 'indicador', 'interno', 'pendencia', 'solicitacao', 'tarefa', 'pgrcampo', 'pgrcliente', 'servico'];
+const MODULOS = ['rio', 'riorasc', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao', 'indicador', 'interno', 'pendencia', 'solicitacao', 'tarefa', 'pgrcampo', 'pgrcliente', 'servico', 'comportamental'];
 /* módulos que só vão para quem tem a permissão indicada */
 const RESTRITOS = { treinamento: 'trei', interno: 'interno', pendencia: 'pend', solicitacao: 'sol', tarefa: 'tar', pgrcampo: 'tar', pgrcliente: 'tar' };
 /* RIO começado e ainda não salvo (riorasc): só quem começou e o administrador recebem */
@@ -558,7 +558,7 @@ function soMaisArquivos_(u, ex, o) {
 }
 function salvarRegistro_(u, o, todos) {
   const perm = PERM[u.perfil];
-  if (ehCliente_(u) && o.modulo !== 'indicador') throw Error('Sem permissão.');
+  if (ehCliente_(u) && ['indicador', 'comportamental'].indexOf(o.modulo) < 0) throw Error('Sem permissão.');
   if (!podeVer_(u, o.modulo, o.dados)) throw Error('Sem permissão.');
   if ((o.modulo === 'pgrcampo' || o.modulo === 'pgrcliente') && perm.tar !== true) throw Error('Sem permissão.');
   if (!/^[\w-]{8,80}$/.test(String(o.id || ''))) throw Error('Identificador inválido.');
@@ -572,6 +572,7 @@ function salvarRegistro_(u, o, todos) {
   if (o.modulo === 'agenda') return salvarAgenda_(u, o, ex, todos);
   if (o.modulo === 'servico') return salvarServico_(u, o, ex, todos);
   if (o.modulo === 'indicador') return salvarIndicador_(u, o, ex, todos);
+  if (o.modulo === 'comportamental') return salvarComportamental_(u, o, ex, todos);
   if (o.modulo === 'interno') return salvarInterno_(u, o, ex, todos);
   if (o.modulo === 'pendencia') return salvarPendencia_(u, o, ex, todos);
   if (o.modulo === 'solicitacao') return salvarSolicitacao_(u, o, ex, todos);
@@ -632,6 +633,36 @@ function salvarIndicador_(u, o, ex, todos) {
   if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
   return { obj: regPub_(r) };
 }
+
+/* Auditoria comportamental: a equipe da Romseg lança em qualquer empresa; o cliente, só na dele. Os desvios alimentam os indicadores.
+   Só quem criou, ou o administrador, muda o conteúdo. A situação das ações, qualquer pessoa com acesso à empresa. */
+function salvarComportamental_(u, o, ex, todos) {
+  const d = o.dados || {}, emp = String(o.empresa), dia = x => /^\d{4}-\d{2}-\d{2}$/.test(x || ''), int = x => Number(x) > 0 && Number(x) % 1 === 0 && Number(x) < 100000, tem = x => !!String(x || '').trim();
+  if (ehCliente_(u) ? empresasDe_(u).indexOf(emp) < 0 : !PERM[u.perfil].lancar) throw Error('Sem permissão para esta empresa.');
+  if (String(o.id).indexOf('cmp-' + emp + '-') !== 0) throw Error('Identificador inválido.');
+  if (ex && ex.excluido === 'Sim') throw Error('Esta auditoria foi excluída.');
+  if (ex && PERM[u.perfil].editar !== true && ex.criadoPorId !== u.id && !soSituacao_(ex, o)) throw Error('Só quem fez a auditoria pode alterar o conteúdo dela.');
+  if (ex && (o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
+  if (!dia(d.data) || !tem(d.auditor) || !tem(d.setor) || !int(d.pessoas) || !Array.isArray(d.itens)) throw Error('Auditoria incompleta: confira data, auditor, setor e pessoas observadas.');
+  d.itens.forEach((x, i) => {
+    if (!x || !/^(A[1-4]|B([1-9]|10)|C[1-7]|D[1-3]|E[1-3]|F[1-3])$/.test(x.cod || '') || !int(x.qtd) || !tem(x.desc) || ['Sim', 'Não'].indexOf(x.resolvido) < 0) throw Error('Desvio ' + (i + 1) + ' incompleto.');
+    if (x.resolvido === 'Não' && (!tem(x.acao) || !tem(x.resp) || !dia(x.prazo) || ['Aberta', 'Em andamento', 'Concluída'].indexOf(x.status) < 0)) throw Error('Informe ação, responsável, prazo e situação do desvio ' + (i + 1) + '.');
+  });
+  const json = JSON.stringify(d);
+  if (json.length > 45000) throw Error('Registro grande demais. Reduza os textos.');
+  const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, criadoPorId: u.id, excluido: '' };
+  r.empresa = emp; r.modulo = 'comportamental'; r.data = d.data; r.json = json; r.atualizado = agora_(); r.atualizadoPor = u.login;
+  if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
+  try { organizarMidiasInsp_(r, d); } catch (e) { }
+  return { obj: regPub_(r) };
+}
+/* verdadeiro quando a única diferença é a situação das ações */
+function soSituacao_(ex, o) {
+  const limpa = v => { const c = JSON.parse(typeof v === 'string' ? v : JSON.stringify(v || {})); (c.itens || []).forEach(x => { if (x && x.resolvido === 'Não') { delete x.status; delete x.feitaEm; } }); return JSON.stringify(c, (k, y) => y && typeof y === 'object' && !Array.isArray(y) ? Object.keys(y).sort().reduce((n, z) => { n[z] = y[z]; return n; }, {}) : y); };
+  try { return limpa(ex.json || '{}') === limpa(o.dados); } catch (e) { return false; }
+}
+/* fotos que o cliente pode enviar e ver: só as das auditorias comportamentais da empresa dele */
+const midiaDoCliente_ = (u, registro) => empresasDe_(u).some(e => String(registro || '').indexOf('cmp-' + e + '-') === 0);
 
 /* ===================== TREINAMENTOS =====================
    matriz e pessoas = quadro de treinamentos obrigatórios por funcionário.
@@ -1005,12 +1036,13 @@ function organizarMidiasRio_(r, d, empresas, mapa) {
 function organizarMidiasInsp_(r, d, empresas, mapa) {
   const itens = [];
   Object.keys((d && d.resp) || {}).forEach(n => { const a = d.resp[n].anexo; if (a && a.chave) itens.push([a.chave, 'Item ' + String(a.item || n).padStart(2, '0')]); });
+  if (r.modulo === 'comportamental') ((d && d.itens) || []).forEach((x, i) => { if (x.foto) itens.push([x.foto, 'Desvio ' + String(i + 1).padStart(2, '0')]); });
   if (r.modulo === 'auditoria') ((d && d.itens) || []).forEach((x, i) => { if (x.foto) itens.push([x.foto, 'Ocorrência ' + String(i + 1).padStart(2, '0')]); });
   if (!itens.length) return;
   empresas = empresas || rows_('Empresas');
   if (!mapa) { mapa = {}; rows_('Midias').forEach(x => mapa[x.chave] = x); }
   const e = empresas.find(x => x.id === r.empresa) || {};
-  const ident = (r.modulo === 'auditoria' ? 'Auditoria ' : 'Inspeção ') + String(d.data || '').slice(0, 10);
+  const ident = (r.modulo === 'comportamental' ? 'Auditoria comportamental ' : r.modulo === 'auditoria' ? 'Auditoria ' : 'Inspeção ') + String(d.data || '').slice(0, 10);
   const pasta = subPasta_(subPasta_(pastaMidias_(), limpaNome_((e.fantasia || e.razao || 'Sem empresa') + (e.codigo ? ' (cód. ' + e.codigo + ')' : ''))), ident + ' (' + String(r.id).slice(-4) + ')');
   itens.forEach(([k, rot]) => {
     const m = mapa[k]; if (!m) return;
@@ -1033,7 +1065,7 @@ function organizarDrive() {
   let n = 0;
   rows_('Registros').forEach(r => {
     if (r.excluido === 'Sim') return;
-    if (r.modulo === 'inspecao' || r.modulo === 'auditoria') { try { organizarMidiasInsp_(r, JSON.parse(r.json || '{}'), empresas, mapa); n++; } catch (e) { } return; }
+    if (r.modulo === 'inspecao' || r.modulo === 'auditoria' || r.modulo === 'comportamental') { try { organizarMidiasInsp_(r, JSON.parse(r.json || '{}'), empresas, mapa); n++; } catch (e) { } return; }
     if (r.modulo !== 'rio') return;
     try { organizarMidiasRio_(r, JSON.parse(r.json || '{}'), empresas, mapa); n++; } catch (e) { }
   });
@@ -1041,7 +1073,7 @@ function organizarDrive() {
 }
 const EXT_ = { 'image/png': '.png', 'image/jpeg': '.jpg', 'application/pdf': '.pdf' };
 function salvarMidia_(u, op) {
-  if (ehCliente_(u)) throw Error('Sem permissão.');
+  if (ehCliente_(u) && (op.mime !== 'image/jpeg' || !midiaDoCliente_(u, op.registro))) throw Error('Sem permissão.');
   const chave = String(op.chave || ''), b64 = String(op.b64 || ''), mime = String(op.mime || '');
   if (!/^[\w-]{8,80}$/.test(chave) || /^contrato/.test(String(op.registro || ''))) throw Error('Foto com identificador inválido.');
   if (['image/jpeg', 'image/png', 'application/pdf'].indexOf(mime) < 0) throw Error('Tipo de arquivo não aceito.');
@@ -1054,11 +1086,11 @@ function salvarMidia_(u, op) {
 }
 function midias(token, chaves) {
   const u = auth_(token);
-  if (ehCliente_(u) || !Array.isArray(chaves)) return {};
+  if (!Array.isArray(chaves)) return {};
   const mapa = {}; rows_('Midias').forEach(x => mapa[x.chave] = x);
   const out = {};
   chaves.slice(0, 20).forEach(k => {
-    const m = mapa[k]; if (!m) return;
+    const m = mapa[k]; if (!m || (ehCliente_(u) && !midiaDoCliente_(u, m.registro))) return;
     if (/^contrato/.test(m.registro)) return;   // contrato de cliente: só por baixarContrato, para o administrador
     if (/^assinatura:/.test(m.registro) && m.registro !== 'assinatura:' + u.id) return;   // assinatura: só para o dono
     try { out[k] = { mime: m.mime, b64: Utilities.base64Encode(blobMidia_(m).getBytes()) }; } catch (e) { }
@@ -1178,7 +1210,7 @@ function sincronizar(token, req) {
     if (limpeza && req.limpeza === undefined) throw Error('Há uma versão nova do portal. Recarregue a página para atualizar.');
     if (limpeza && req.limpeza !== limpeza) return { limpar: limpeza };
     const ops = Array.isArray(req.ops) ? req.ops.slice(0, 200) : [];
-    if (!ehCliente_(u) && ops.some(o => o.tipo === 'midia')) pastaMidias_();
+    if (ops.some(o => o.tipo === 'midia')) pastaMidias_();
     const todos = rows_('Registros');
     const resultados = ops.map(op => {
       try {
@@ -1195,8 +1227,8 @@ function sincronizar(token, req) {
     });
     const agora = agora_(), desde = String(req.desde || '');
     const novos = x => !desde || x.atualizado > desde;
-    if (ehCliente_(u)) {   // o cliente recebe só a empresa dele e só os dados mensais
-      const minhas = empresasDe_(u), dele = x => minhas.indexOf(x.empresa) >= 0 && x.modulo === 'indicador';
+    if (ehCliente_(u)) {   // o cliente recebe só a empresa dele: dados mensais e auditorias comportamentais
+      const minhas = empresasDe_(u), dele = x => minhas.indexOf(x.empresa) >= 0 && (x.modulo === 'indicador' || x.modulo === 'comportamental');
       return { agora: agora, versao: VERSAO_API, usuario: meuUser_(u), cfg: {}, resultados: resultados, usuarios: [], registros: todos.filter(dele).map(regPub_),
         empresas: rows_('Empresas').filter(e => minhas.indexOf(e.id) >= 0).map(e => ({ id: e.id, razao: e.razao, fantasia: e.fantasia, cnpj: e.cnpj, cidade: e.cidade, uf: e.uf, ativo: e.ativo, atualizado: e.atualizado })) };
     }

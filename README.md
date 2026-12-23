@@ -44,7 +44,7 @@ Endereço: https://portalromseg-arch.github.io/portal-romseg/
 | Administrador | ✔ | tudo | ✔ | ✔ |
 | Técnico | ✔ | o que lançou | – | – |
 | Secretária | ✔ | o que lançou | – | – (a definir) |
-| Cliente | só dados mensais | só dados mensais da própria empresa | – | – |
+| Cliente | dados mensais e auditoria comportamental | dados mensais da própria empresa, as auditorias que lançou e a situação das ações | – | – |
 
 As regras ficam em `PERM`, no início do `Codigo.gs`.
 
@@ -91,7 +91,8 @@ As regras ficam em `PERM`, no início do `Codigo.gs`.
 - [x] Plano de ação integrado
 - [x] Investigação de acidentes (RIO) – offline, com fotos, corpo humano, assinaturas, relatório e PDF
 - [x] Processo da CIPA
-- [x] Auditoria / patrulha – ocorrências com até 1 foto (opcional), relatório em PDF e ações no plano integrado
+- [x] Auditoria comportamental (`comportamental`) – lançada pela equipe e pelo cliente; desvios por categoria (A a F) alimentam os indicadores (`desvMes`)
+- [x] Patrulha (módulo `auditoria`) – ocorrências com até 1 foto (opcional), relatório em PDF e ações no plano integrado
 - [x] Dados mensais para indicadores, lançados pelo cliente
 - [x] Indicadores (relatório mensal em PDF)
 - [x] Controle de validades – prazos por documento (Administração › Documentos e prazos), alerta 60 dias antes; cada documento aceita arquivos (PDF, Word, Excel, imagem, até 10 MB, servidor 22), guardados em `EMPRESA / Validades`
@@ -141,8 +142,8 @@ O mural mostra prazos do processo eleitoral, reuniões sem ata e mandatos termin
 ## Acesso do cliente (perfil Cliente)
 
 - Em **Usuários e perfis**, escolha o perfil *Cliente* e a(s) empresa(s) que a pessoa acessa.
-- O cliente só recebe do servidor os dados da empresa dele e do módulo `indicador`; a regra está no `Codigo.gs` (`sincronizar`, `salvarRegistro_`, `midias`).
-- Um registro por empresa e mês (`ind-<empresa>-<AAAA-MM>`): acidentes com e sem afastamento, dias perdidos, incidentes, desvios (setor, categoria, EPI, quantidade), conformes e não conformes, horas de treinamento, custo dos EPIs (opcional) e horas trabalhadas.
+- O cliente só recebe do servidor os dados da empresa dele e dos módulos `indicador` e `comportamental`; a regra está no `Codigo.gs` (`sincronizar`, `salvarRegistro_`, `midias`).
+- Um registro por empresa e mês (`ind-<empresa>-<AAAA-MM>`): acidentes com e sem afastamento, dias perdidos, incidentes, conformes e não conformes, horas de treinamento, custo dos EPIs (opcional) e horas trabalhadas. Os desvios vêm das auditorias comportamentais do mês; mês sem auditoria usa o que foi digitado no modelo antigo, se houver.
 
 ## Cronograma de serviços
 
