@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.67';
+const VERSAO_APP = '0.20.68';
 const VERSAO_SERVIDOR = 24;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -3363,7 +3363,7 @@ function docCipa(tipo, extra) {
     const hr = x => x.ini && x.fim ? `das ${esc(x.ini)} às ${esc(x.fim)}` : 'horário a definir', [ano, mes, dia] = (ed.eleicaoData || '').split('-').map(Number);
     html = `<div class="cartaz"><style>
       .cartaz{width:194mm;height:279mm;font-family:"Public Sans",Arial,sans-serif;color:#16241e;background:#fff;display:flex;flex-direction:column;padding:6mm 8mm 0;overflow:hidden;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-      .cartaz *{box-sizing:border-box}.cartaz .ct{display:flex;align-items:center;justify-content:space-between}.cartaz .ct img{height:13mm}.cartaz .ct div{text-align:right;font-size:10.5pt;line-height:1.4;color:#4f5d57}.cartaz .ct b{display:block;font-size:12pt;font-weight:600;color:#16241e}
+      .cartaz *{box-sizing:border-box}.cartaz .ct{display:flex;align-items:flex-end;justify-content:space-between;gap:8mm;border-bottom:.6mm solid #007f68;padding-bottom:3mm;font-size:11pt;line-height:1.3;color:#4f5d57}.cartaz .ct b{font-size:15pt;font-weight:600;color:#16241e}.cartaz .ct span{white-space:nowrap}
       .cartaz h1{margin:11mm 0 0;font-family:Kanit,Arial,sans-serif;font-weight:500;font-size:35pt;line-height:1.1;white-space:nowrap;color:#1f4d3a}
       .cartaz .cg{flex:1;display:flex;flex-wrap:wrap;justify-content:center;align-content:center;gap:6mm 7mm;padding:4mm 0}
       .cartaz .cc{width:${larg}mm;text-align:center}.cartaz .cc img,.cartaz .cc .sem{width:${tam}mm;height:${tam}mm;border-radius:${Math.max(3, Math.round(tam / 12))}mm;display:block;margin:0 auto ${larg > 48 ? 3.5 : 2.5}mm}
@@ -3372,13 +3372,13 @@ function docCipa(tipo, extra) {
       .cartaz .cf{background:#1f4d3a;color:#fff;border-radius:6mm;padding:8mm 10mm;display:flex;gap:10mm}.cartaz .cf>div{flex:1}.cartaz .cf>div+div{border-left:.4mm solid #4d7565;padding-left:10mm}
       .cartaz .cf small{display:block;font-size:11pt;color:#cfe3da;margin-bottom:1mm}.cartaz .cf b{display:block;font-family:Kanit,Arial,sans-serif;font-weight:500;font-size:29pt;line-height:1.12}.cartaz .cf span{display:block;font-size:13pt;margin-top:1.5mm}
       .cartaz .cf .vl{margin-top:2.5mm}.cartaz .cf .vl b{font-size:16pt}.cartaz .cf .vl span{font-size:11.5pt;margin-top:0}
-      .cartaz .fim{text-align:center;font-size:11pt;color:#4f5d57;padding:4mm 0 0}</style>
-     <div class="ct"><img src="img/logo-doc.png"><div><b>${esc(nomeEmp(e))}</b>Gestão ${esc(d.gestao)}</div></div>
+      .cartaz .fim{display:flex;align-items:center;justify-content:space-between;gap:8mm;font-size:11pt;color:#4f5d57;padding:4mm 0 0}.cartaz .fim img{height:6.4mm}</style>
+     <div class="ct"><b>${razao}</b><span>Gestão ${esc(d.gestao)}</span></div>
      <h1>Conheça os candidatos à CIPA</h1>
      <div class="cg">${cs.map(c => `<div class="cc">${c.foto && c.foto.src ? `<img src="${c.foto.src}">` : `<div class="sem">${esc((c.apelido || c.nome)[0] || '?')}</div>`}<b>${esc(c.apelido || c.nome)}</b>${c.funcao ? `<span>${esc(c.funcao)}</span>` : ''}</div>`).join('')}</div>
      <div class="cf"><div><small>Dia da votação</small>${dia ? `<b>${dia} de ${MESES_EXT[mes - 1]}</b><span>${diaSem(ed.eleicaoData)}, ${ano}</span>` : '<b>A definir</b>'}</div>
       <div><small>${lv.length > 1 ? 'Locais de votação' : 'Local de votação'}</small>${!lv.length ? '<b>A definir</b>' : lv.length === 1 ? `<b>${esc(lv[0].local)}</b><span>${hr(lv[0])}</span>` : lv.map(x => `<div class="vl"><b>${esc(x.local)}</b><span>${hr(x)}</span></div>`).join('')}</div></div>
-     <div class="fim">Seu voto é secreto. Participe!</div></div>`;
+     <div class="fim">Seu voto é secreto. Participe!<img src="img/logo-doc.png"></div></div>`;
   } else if (tipo === 'votantes') {
     nome = nomeArq('Lista_de_votacao_CIPA', d);
     const vs = totaisUrnas(urnasDe(d.id)).votantes.slice().sort((a, b) => a.nome.localeCompare(b.nome));
