@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.49';
+const VERSAO_APP = '0.20.50';
 const VERSAO_SERVIDOR = 19;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -1931,7 +1931,7 @@ function indLista() {
 function indForm(mes) {
   VIEW = null; SUJO = false;
   const id = 'ind-' + S.empresaId + '-' + mes, r = S.registros.find(x => x.id === id && !x.excluido), d = Object.assign({ mes, desvios: [], treinos: [], semDesvios: false, obs: '' }, r ? JSON.parse(JSON.stringify(r.dados)) : {});
-  const pode = ehCliente() || perm().lancar;
+  const pode = ehCliente() || perm().lancar, hc = horasCipa(S.empresaId, mes);
   $('#view').innerHTML = topo(mesExt(mes)) + `<div id="inF"><p class="hint" style="margin-top:-10px">${esc(nomeEmp(empresa(S.empresaId)))} · Se não houve nada no mês, informe 0. Deixe em branco só o que ainda não sabe.</p>
    ${IND_SECOES.slice(0, 1).map(secInd).join('')}
    <div class="sec"><h2>Desvios · <span id="dT"></span></h2><div class="in"><div class="c12"><div id="dL"></div></div>
@@ -1940,7 +1940,7 @@ function indForm(mes) {
    <div class="sec"><h2>Treinamentos realizados no mês</h2><div class="in"><div class="c12"><p class="hint" style="margin:0 0 12px">Informe os que a própria empresa fez. Os realizados pela Romseg entram sozinhos no relatório.</p><div id="tL"></div></div></div></div>
    <div class="sec"><h2>Observações</h2><div class="in"><div class="f c12"><textarea id="iO" rows="2" aria-label="Observações">${esc(d.obs)}</textarea></div></div></div>
    <div class="formbar"><button id="iV">Voltar</button>${pode ? '<button class="pri" id="iS">Salvar</button>' : ''}</div></div>`;
-  function secInd([t, cs]) { return `<div class="sec"><h2>${t}</h2><div class="in">${cs.map(([k, l, tp]) => `<div class="f c4"><label for="i_${k}">${l}</label><input id="i_${k}" data-n="${k}" inputmode="${tp ? 'decimal' : 'numeric'}" autocomplete="off" value="${esc(fmtN(d[k], tp))}"></div>`).join('')}</div></div>`; }
+  function secInd([t, cs]) { return `<div class="sec"><h2>${t}</h2><div class="in">${cs.map(([k, l, tp]) => `<div class="f c4"><label for="i_${k}">${l}</label><input id="i_${k}" data-n="${k}" inputmode="${tp ? 'decimal' : 'numeric'}" autocomplete="off" value="${esc(fmtN(d[k], tp))}">${k === 'horasTreino' ? `<span class="hint">${hc.length ? hc.map(x => `Treinamento da CIPA: ${x.n} pessoa(s) × ${fmtN(x.h)} h = <b>${fmtN(x.t)} h</b>`).join('. ') + '. O relatório soma sozinho: não inclua aqui.' : 'Não inclua o treinamento da CIPA concluído no portal: o relatório soma sozinho.'}</span>` : ''}</div>`).join('')}</div></div>`; }
   const lin = () => {
     $('#dTr').hidden = !d.desvios.length; $('#dT').textContent = totDesv(d); $('#dN').disabled = !pode || d.desvios.length > 0;
     $('#dL').innerHTML = d.desvios.map((x, i) => `<div class="desv"><div class="f"><label>Setor</label><input data-d="${i}.setor" value="${esc(x.setor)}"></div>
@@ -2021,11 +2021,15 @@ function rpPiramide(w, h, lv) {
     return `<path d="M${c - a},${y0} L${c + a},${y0} L${c + b},${y1} L${c - b},${y1} Z" fill="${x[1]}"/><text x="${c}" y="${y0 + ph * (i ? .56 : .76)}" font-size="${[9.5, 10, 11][i] || 12}" font-weight="700" fill="#fff" text-anchor="middle">${x[3]}</text>`; }).join('')}</svg>`;
 }
 /* junta os lançamentos do ano até o mês escolhido. null = não informado */
+/* horas de treinamento da CIPA concluído no processo: pessoas que concluíram × carga horária, no mês do término */
+const horasCipa = (emp, mes) => eventosCipa(emp).filter(r => fimTr(r.dados).slice(0, 7) === mes).map(r => ({ n: r.dados.participantes.length, h: +String(r.dados.carga || '').replace(',', '.') || 0 })).map(x => Object.assign(x, { t: x.n * x.h })).filter(x => x.t);
 function dadosRel(emp, mes) {
   const ano = mes.slice(0, 4), mi = +mes.slice(5), L = Array(12).fill(null);
   S.registros.filter(r => r.modulo === 'indicador' && !r.excluido && r.empresa === emp && String(r.dados.mes).slice(0, 4) === ano).forEach(r => { const i = +r.dados.mes.slice(5) - 1; if (i < mi) L[i] = r.dados; });
   const col = k => L.map(d => !d || d[k] === '' || d[k] == null ? null : +d[k]), D = { ano, mi, L };
   ['fatais', 'comAfast', 'semAfast', 'diasPerdidos', 'incidentes', 'trajeto', 'conformes', 'naoConformes', 'efetivo', 'horasTrab', 'horasTreino', 'custoEpi', 'desvTratados'].forEach(k => D[k] = col(k));
+  D.hCipa = L.map((_, i) => i < mi ? horasCipa(emp, `${ano}-${String(i + 1).padStart(2, '0')}`).reduce((a, x) => a + x.t, 0) : 0);
+  D.horasTreino = D.horasTreino.map((v, i) => D.hCipa[i] ? (v || 0) + D.hCipa[i] : v);   // as informadas no mês mais as da CIPA
   D.desvios = L.map(d => d && (d.semDesvios || (d.desvios || []).length) ? totDesv(d) : null);
   D.desvTratados = L.map((d, i) => d && d.semDesvios ? 0 : D.desvTratados[i]);
   D.soma = a => a.reduce((s, v) => s + (v || 0), 0);
@@ -2087,7 +2091,7 @@ function rpPaginas(emp, mes) {
    <div class="rpCard"><div class="rpCt">Itens conformes e não conformes em ${D.ano}</div>${rpGraf(W, 460, { grupos: [{ v: ate(D.conformes), c: RP.ac }, { v: ate(D.naoConformes), c: RP.red }] })}<div class="rpLgd"><i style="background:${RP.ac}"></i>Conformes<i style="background:${RP.red}"></i>Não conformes</div></div>`);
   const totP = D.treinos.reduce((n, t) => n + t[1], 0), tabTr = (l, tit) => `<div class="rpCard"><div class="rpCt">${tit}</div>${l.length ? `<table class="rpTb"><tr><th>Treinamento</th><th style="width:120px">Pessoas</th></tr>${l.map(t => `<tr><td>${esc(t[0].length > 80 ? t[0].slice(0, 79) + '…' : t[0])}</td><td>${rpN(t[1])}</td></tr>`).join('')}${l[l.length - 1] === D.treinos[D.treinos.length - 1] ? `<tr class="tt"><td>Total de participações</td><td>${rpN(totP)}</td></tr>` : ''}</table>` : '<p class="rpVz">Nenhum treinamento registrado no mês.</p>'}</div>`;
   const p2 = v => v == null ? nd : rpN(v, 2) + '%', corT = v => v != null && temL(L.trei) && v < L.trei ? RP.red : RP.nav, mt = temL(L.trei) ? `meta ≥ ${rpN(L.trei, L.trei % 1 ? 1 : 0)}%` : '', pM = D.mesDe(D.pTrei);
-  pag('Capacitação', 'Horas de treinamento ÷ horas trabalhadas', `<div class="rpKp">${kpi(p2(pM), 'No mês', mt, corT(pM))}${kpi(p2(D.pTreiAc), 'Acumulado de ' + D.ano, mt, corT(D.pTreiAc))}${kpi(rpN(D.soma(D.horasTreino)), 'Horas de treinamento no ano')}</div>
+  pag('Capacitação', 'Horas de treinamento ÷ horas trabalhadas', `<div class="rpKp">${kpi(p2(pM), 'No mês', mt, corT(pM))}${kpi(p2(D.pTreiAc), 'Acumulado de ' + D.ano, mt, corT(D.pTreiAc))}${kpi(rpN(D.soma(D.horasTreino)), 'Horas de treinamento no ano', D.soma(D.hCipa) ? `inclui ${rpN(D.soma(D.hCipa))} h da CIPA` : '')}</div>
    <div class="rpCard">${rpGraf(W, 320, { vals: ate(D.pTrei), cor: RP.gold, lim: L.trei, limTxt: mt, min: 2, fy: v => rpN(v, 1) + '%', fv: v => rpN(v, 2) + '%', ml: 52 })}</div>
    ${tabTr(D.treinos.slice(0, 12), `Treinamentos realizados em ${mL}`)}`);
   for (let i = 12; i < D.treinos.length; i += 28) pag('Capacitação', 'Continuação', tabTr(D.treinos.slice(i, i + 28), `Treinamentos realizados em ${mL} (continuação)`));
