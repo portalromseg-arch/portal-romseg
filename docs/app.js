@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.59';
+const VERSAO_APP = '0.20.60';
 const VERSAO_SERVIDOR = 21;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -1838,7 +1838,7 @@ function audLista() {
   window.scrollTo(0, 0);
 }
 /* o que foi assinado: se outra pessoa mudar isto depois, a assinatura cai. Situação, responsável e prazo das ações mudam com o tempo e não contam */
-const conteudoAud = d => JSON.stringify([d.data, d.hora || '', d.comentarios || '', d.itens.map(x => [x.local, x.desc, x.acao, x.foto ? x.foto.chave || 'nova' : ''])]);
+const conteudoAud = d => JSON.stringify([d.data, d.hora || '', d.acompanhante || '', d.comentarios || '', d.itens.map(x => [x.local, x.desc, x.acao, x.foto ? x.foto.chave || 'nova' : ''])]);
 /* quadro para o auditor assinar com o dedo (ou o mouse). Guarda só a parte desenhada */
 function assinaAud(pode) {
   const d = AUD, a = d.assin, box = $('#aAs'), cad = !a && assImg(d.responsavel);
@@ -1870,7 +1870,7 @@ async function carregaAud(id) {
 }
 async function audForm(id) {
   VIEW = null;
-  AUD = id ? await carregaAud(id) : { id: '', data: hoje(), hora: new Date().toTimeString().slice(0, 5), responsavel: S.user.nome, comentarios: '', status: 'Em andamento', itens: [novaOc()] };
+  AUD = id ? await carregaAud(id) : { id: '', data: hoje(), hora: new Date().toTimeString().slice(0, 5), responsavel: S.user.nome, acompanhante: '', comentarios: '', status: 'Em andamento', itens: [novaOc()] };
   SUJO = false; renderAud();
 }
 function renderAud() {
@@ -1880,7 +1880,8 @@ function renderAud() {
    ${reg.criadoPor ? `<div class="hint">Criada por ${esc(reg.criadoPor)}${reg.pendente ? ' · <b>aguardando envio</b>' : ''}</div>` : ''}</div>
    <div class="sec"><h2>${esc(nomeEmp(empresa(S.empresaId)))}</h2><div class="in">
     <div class="f c6"><label>Data</label><input type="date" data-k="data" value="${esc(d.data)}"></div><div class="f c6"><label>Horário</label><input type="time" data-k="hora" value="${esc(d.hora)}"></div>
-    <div class="f c6"><label>Responsável pela auditoria</label><input ${LS_RESP} data-k="responsavel" value="${esc(d.responsavel)}"></div></div></div>
+    <div class="f c6"><label>Responsável pela auditoria</label><input ${LS_RESP} data-k="responsavel" value="${esc(d.responsavel)}"></div>
+    <div class="f c6"><label>Acompanhado por</label><input data-k="acompanhante" value="${esc(d.acompanhante)}" placeholder="Nome de quem acompanhou"></div></div></div>
    <div class="grp">Ocorrências</div>
    ${d.itens.map((x, i) => `<div class="qcard" data-oc="${i}"><div class="ocab"><b>Ocorrência ${i + 1}</b>${pode ? `<button type="button" class="sm dan" data-rmo="${i}">Remover</button>` : ''}</div>
     <div class="ocor"><div class="ofoto">${x.foto ? `${x.foto.src ? `<img src="${x.foto.src}" alt="Foto da ocorrência ${i + 1}">` : '<span class="hint">Foto indisponível sem internet</span>'}${pode ? `<button type="button" class="sm dan" data-rmf="${i}">Remover foto</button>` : ''}`
@@ -1942,7 +1943,7 @@ function montaAud(d) {
   return `<div class="insp">${CSS_INSP}
   <div class="ih"><img src="img/logo-doc.png"><div style="flex:1"><div class="ik">Romseg · Segurança e Saúde do Trabalho</div><h1>Relatório de auditoria e plano de ação</h1></div></div>
   <div class="igrid"><div style="flex:2"><small>Empresa</small><b>${esc(e.razao || nomeEmp(e))}</b>${e.cnpj ? `<div style="font-size:8pt;color:#5d6b66">CNPJ ${esc(e.cnpj)}</div>` : ''}</div>
-   <div><small>${d.hora ? 'Data e horário' : 'Data da auditoria'}</small><b>${fmtD(d.data)}${d.hora ? ' · ' + esc(d.hora) : ''}</b></div><div><small>Responsável</small><b>${esc(d.responsavel) || '—'}</b></div></div>
+   <div><small>${d.hora ? 'Data e horário' : 'Data da auditoria'}</small><b>${fmtD(d.data)}${d.hora ? ' · ' + esc(d.hora) : ''}</b></div><div><small>Responsável</small><b>${esc(d.responsavel) || '—'}</b></div><div><small>Acompanhado por</small><b>${esc(d.acompanhante) || '—'}</b></div></div>
   <div class="igrid"><div><small>Ocorrências</small><b>${its.length}</b></div><div><small>Abertas</small><b>${q('Aberta')}</b></div><div><small>Em andamento</small><b>${q('Em andamento')}</b></div><div><small>Atrasadas</small><b>${q('Atrasada')}</b></div><div><small>Concluídas</small><b>${q('Concluída')}</b></div></div>
   <h2 style="margin-bottom:6px">Ocorrências e plano de ação</h2>
   ${its.map((x, i) => `<div class="ag pq">${x.foto && x.foto.src ? `<img src="${x.foto.src}">` : ''}<div><div class="agt"><b>${String(i + 1).padStart(2, '0')}${x.local ? ' · ' + esc(x.local) : ''}</b>${chip(x)}</div>
