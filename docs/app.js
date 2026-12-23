@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.33';
+const VERSAO_APP = '0.20.34';
 const VERSAO_SERVIDOR = 19;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -2196,7 +2196,7 @@ function procBlank() {
   return { tipo: 'processo', gestao: a + '/' + (a + 1), primeira: false, mandatoFim: '', empregados: '', grau: String(e.grau || ''), efetivos: '', suplentes: '', dimOk: false,
     comissao: [{ nome: '', funcao: '' }],
     edital: { cidade: e.cidade || '', data: hoje(), eleicaoData: '', locais: [{ local: '', ini: '', fim: '' }], inscIni: '', inscFim: '', sindicato: '', inscLocal: 'setor de Recursos Humanos – RH', assNome: '', assCargo: '' },
-    candidatos: [], eleitores: '',
+    candidatos: [],
     eleicao: { local: '', mesaPres: '', mesaSec: '', presentes: '', prorrogada: false },
     resultado: null,
     posse: { data: '', hora: '', local: '', repLegal: '', presentes: '', empregador: [{ nome: '', tipo: 'Efetivo' }], presidente: '', vice: '', secretario: '', calendario: [] },
@@ -2454,10 +2454,12 @@ function etapa3() {
     <button type="button" data-doc="cartaz" ${cs.length ? '' : 'disabled'}><em class="i i-imagem"></em> Cartaz dos candidatos (PDF)</button></div>`;
 }
 function totaisUrnas(urnas) {
-  const v = { branco: 0 }, votantes = [];
-  urnas.forEach(u => { Object.entries(u.dados.votos || {}).forEach(([k, n]) => v[k] = (v[k] || 0) + n); (u.dados.votantes || []).forEach(x => votantes.push(x)); });
-  return { votos: v, votantes };
+  const v = { branco: 0 }, votantes = []; let n = 0;
+  urnas.forEach(u => { Object.entries(u.dados.votos || {}).forEach(([k, n]) => v[k] = (v[k] || 0) + n); (u.dados.votantes || []).forEach(x => votantes.push(x)); n += nUrna(u.dados); });
+  return { votos: v, votantes, n };
 }
+/* quantos votaram na urna. Até a 0.20.33 a urna guardava os nomes; agora guarda só a quantidade (os nomes ficam na lista assinada em papel) */
+const nUrna = u => u.qtd != null ? +u.qtd : (u.votantes || []).length;
 /* mesa da eleição: vem sugerida com a comissão eleitoral (quem tem função de presidente/secretário; senão, o 1º e o 2º nomes).
    Acompanha a comissão enquanto ninguém trocar o nome sugerido. */
 function sugereMesa(d) {
@@ -2469,24 +2471,24 @@ function sugereMesa(d) {
   el.sug = novo;
 }
 function etapa4(urnas) {
-  const d = PROC, el = d.eleicao, tv = totaisUrnas(urnas), emp = +d.empregados || 0, pct = emp ? tv.votantes.length / emp * 100 : 0;
+  const d = PROC, el = d.eleicao, tv = totaisUrnas(urnas), emp = +d.empregados || 0, pct = emp ? tv.n / emp * 100 : 0;
   const minhaId = localStorage.getItem('urna:' + d.id);
   const minha = urnas.find(u => u.id === minhaId && u.dados.status !== 'encerrada');
   const todasEnc = urnas.length && urnas.every(u => u.dados.status === 'encerrada');
   return `${inp('empregados', 'Efetivo de empregados (quórum)', 'c4', 'number')}${inp('eleicao.mesaPres', 'Presidente da mesa', 'c4', 'text', 'list="lsMesa" autocomplete="off"')}${inp('eleicao.mesaSec', 'Secretária(o) da mesa', 'c4', 'text', 'list="lsMesa" autocomplete="off"')}
    <datalist id="lsMesa">${d.comissao.filter(c => c.nome).map(c => `<option value="${esc(c.nome)}">`).join('')}</datalist>
    ${d.resultado ? '' : `<div class="c12 hint" style="margin-top:-6px">${d.comissao.some(c => c.nome) ? 'Sugestão com os nomes da comissão eleitoral. Se for outra pessoa, é só trocar.' : 'Preencha a comissão eleitoral na etapa 1 para os nomes virem sugeridos aqui.'}</div>`}
-   <div class="f c12"><label>Lista de eleitores (opcional – um nome por linha; ajuda a mesa a localizar o eleitor)</label><textarea data-p="eleitores" rows="3" placeholder="Cole aqui a lista de empregados">${esc(d.eleitores)}</textarea></div>
    <div class="c12 curnas">
-    <div class="cpart"><div><b>${tv.votantes.length}</b> de ${emp || '—'} empregados votaram${emp ? ` · <b>${pct.toFixed(1).replace('.', ',')}%</b>` : ''}</div>
+    <div class="cpart"><div><b>${tv.n}</b> de ${emp || '—'} empregados votaram${emp ? ` · <b>${pct.toFixed(1).replace('.', ',')}%</b>` : ''}</div>
      <div class="qbar"><i style="width:${Math.min(100, pct)}%;background:${pct >= 50 ? 'var(--g)' : '#e0a100'}"></i></div>
      <span class="hint">Quórum: 50% dos empregados${el.prorrogada ? ' (votação prorrogada: válida com no mínimo 1/3)' : ''}. Os votos só são somados na apuração.</span></div>
-    ${urnas.length ? `<table class="list"><thead><tr><th>Urna</th><th>Aberta por</th><th>Votantes</th><th>Situação</th></tr></thead><tbody>${urnas.map(u => `<tr><td>${esc(u.dados.nome || 'Urna')}</td><td>${esc(nomeUsr(u.criadoPorId) || u.criadoPor)}</td><td>${(u.dados.votantes || []).length}</td><td><span class="tag ${u.dados.status === 'encerrada' ? 's-ok' : 's-pe'}">${u.dados.status === 'encerrada' ? 'Encerrada' : 'Recebendo votos'}</span></td></tr>`).join('')}</tbody></table>` : ''}
+    ${urnas.length ? `<table class="list"><thead><tr><th>Urna</th><th>Aberta por</th><th>Votos</th><th>Situação</th></tr></thead><tbody>${urnas.map(u => `<tr><td>${esc(u.dados.nome || 'Urna')}</td><td>${esc(nomeUsr(u.criadoPorId) || u.criadoPor)}</td><td>${nUrna(u.dados)}</td><td><span class="tag ${u.dados.status === 'encerrada' ? 's-ok' : 's-pe'}">${u.dados.status === 'encerrada' ? 'Encerrada' : 'Recebendo votos'}</span></td></tr>`).join('')}</tbody></table>` : ''}
    </div>
    ${d.resultado ? '<div class="c12 hint">Votação encerrada e apurada.</div>' : `<div class="c12 cbtns">
     ${!d.id || !d.candidatos.length ? '<span class="hint">Salve o processo com os candidatos para abrir a urna.</span>' : minha ? `<button type="button" class="pri" id="cUrna" data-u="${esc(minha.id)}"><em class="i i-urna"></em> Continuar a urna deste aparelho</button>` : '<button type="button" class="pri" id="cUrna"><em class="i i-urna"></em> Abrir urna neste aparelho</button>'}
     ${urnas.length ? `<button type="button" id="cApurar" ${todasEnc ? '' : 'title="Encerre todas as urnas antes"'}><em class="i i-check"></em> Encerrar votação e apurar</button>` : ''}
-    <button type="button" data-doc="votantes" ${tv.votantes.length ? '' : 'disabled'}><em class="i i-doc"></em> Lista de votação (PDF)</button></div>`}`;
+    ${tv.votantes.length ? '<button type="button" data-doc="votantes"><em class="i i-doc"></em> Lista de votação (PDF)</button>' : ''}</div>
+    <div class="c12 hint">Cada empregado assina a lista de votação em papel, emitida pela empresa, antes de votar. A urna não registra nomes, só a quantidade de votos.</div>`}`;
 }
 function etapa5() {
   const d = PROC, r = d.resultado;
@@ -2498,7 +2500,7 @@ function etapa5() {
     <p class="hint">Apurado em ${new Date(r.em).toLocaleString('pt-BR')}${pz ? '' : ' · a data final da estabilidade aparece depois de informar a posse'}${r.empates ? ' · empate decidido pelo maior tempo de serviço' : ''}.</p></div>
    ${inp('eleicao.presentes', 'Presentes na apuração (para a ata)', 'c12', 'text', 'placeholder="Ex.: Patrícia da Silva Félix, Manoela Conceição (representante da Romseg)"')}
    ${inp('eleicao.hIni', 'Hora de início da apuração', 'c4', 'time')}${inp('eleicao.hFim', 'Hora de encerramento', 'c4', 'time')}${txa('eleicao.ocorrencias', 'Ocorrências durante a votação (se houver)', 'c12', 2)}
-   <div class="c12 cbtns"><button type="button" data-doc="ataEleicao"><em class="i i-doc"></em> Ata de eleição (PDF)</button><button type="button" data-doc="votantes"><em class="i i-doc"></em> Lista de votação (PDF)</button><button type="button" data-doc="estabilidade"><em class="i i-escudo"></em> Comunicado de estabilidade (PDF)</button>${isAdm() ? '<button type="button" class="dan" id="cReap">Desfazer apuração</button>' : ''}</div>`;
+   <div class="c12 cbtns"><button type="button" data-doc="ataEleicao"><em class="i i-doc"></em> Ata de eleição (PDF)</button>${totaisUrnas(urnasDe(d.id)).votantes.length ? '<button type="button" data-doc="votantes"><em class="i i-doc"></em> Lista de votação (PDF)</button>' : ''}<button type="button" data-doc="estabilidade"><em class="i i-escudo"></em> Comunicado de estabilidade (PDF)</button>${isAdm() ? '<button type="button" class="dan" id="cReap">Desfazer apuração</button>' : ''}</div>`;
 }
 function etapa6() {
   const d = PROC, po = d.posse, r = d.resultado, ef = +d.efetivos || 0, su = +d.suplentes || 0, pzE = prazoEstab(d), pz = prazosCipa(d);
@@ -2621,7 +2623,7 @@ async function fotoQuadrada(arq) {
 
 /* ===================== URNA ELETRÔNICA ===================== */
 /* A mesa (técnico) libera um voto por vez. O eleitor toca no candidato e confirma.
-   A lista de votantes vai ao servidor na hora (evita votar duas vezes em outro aparelho);
+   O nome de quem votou não é registrado: fica na lista em papel, assinada antes do voto. A urna guarda só a quantidade, para o quórum;
    a contagem fica guardada só neste aparelho e sobe junto ao encerrar a urna. */
 let URNA = null;
 async function abrirUrna(urnaId) {
@@ -2629,7 +2631,7 @@ async function abrirUrna(urnaId) {
   if (!urnaId) {
     urnaId = uid();
     const n = urnasDe(d.id).length + 1;
-    await salvarRegistro('cipa', urnaId, d.edital.eleicaoData || hoje(), { tipo: 'urna', proc: d.id, nome: 'Urna ' + n, status: 'aberta', votos: {}, votantes: [], aberta: new Date().toISOString() });
+    await salvarRegistro('cipa', urnaId, d.edital.eleicaoData || hoje(), { tipo: 'urna', proc: d.id, nome: 'Urna ' + n, status: 'aberta', votos: {}, qtd: 0, aberta: new Date().toISOString() });
     localStorage.setItem('urna:' + d.id, urnaId);
   }
   const r = S.registros.find(x => x.id === urnaId);
@@ -2637,74 +2639,61 @@ async function abrirUrna(urnaId) {
   SUJO = false; telaMesa();
 }
 const normNome = s => norm(String(s || '')).replace(/\s+/g, ' ').trim();
-function jaVotou(nome) {
-  const n = normNome(nome);
-  return urnasDe(URNA.proc.id).some(u => (u.id === URNA.id ? URNA.dados.votantes : u.dados.votantes || []).some(x => normNome(x.nome) === n));
-}
 function urnaBox(html) { let b = $('#urna'); if (!b) { b = document.createElement('div'); b.id = 'urna'; document.body.appendChild(b); } b.innerHTML = html; document.body.classList.add('emUrna'); return b; }
 function fecharUrnaBox() { const b = $('#urna'); if (b) b.remove(); document.body.classList.remove('emUrna'); }
 function telaMesa() {
-  const d = URNA.proc, u = URNA.dados, emp = +d.empregados || 0, tot = urnasDe(d.id).reduce((s, x) => s + (x.id === URNA.id ? u.votantes.length : (x.dados.votantes || []).length), 0);
-  const eleitores = String(d.eleitores || '').split('\n').map(x => x.trim()).filter(Boolean);
+  const d = URNA.proc, u = URNA.dados, emp = +d.empregados || 0, meus = votosUrna(), tot = urnasDe(d.id).reduce((s, x) => s + (x.id === URNA.id ? meus : nUrna(x.dados)), 0);
   urnaBox(`<div class="umesa"><div class="uhead"><img src="img/logo-doc.png" alt=""><div><b>Mesa receptora – ${esc(u.nome)}</b><span>CIPA Gestão ${esc(d.gestao)} · ${esc(nomeEmp(empresa(S.empresaId)))}</span></div></div>
-   <div class="ucont"><div><b>${u.votantes.length}</b><span>votos nesta urna</span></div><div><b>${tot}</b><span>votantes no total</span></div><div><b>${emp ? (tot / emp * 100).toFixed(1).replace('.', ',') + '%' : '—'}</b><span>participação</span></div></div>
-   <label class="ulbl">Nome do eleitor</label>
-   <input id="uNome" list="uLista" autocomplete="off" placeholder="Digite o nome do empregado"><datalist id="uLista">${eleitores.map(x => `<option value="${esc(x)}">`).join('')}</datalist>
+   <div class="ucont"><div><b>${meus}</b><span>votos nesta urna</span></div><div><b>${tot}</b><span>votos no total</span></div><div><b>${emp ? (tot / emp * 100).toFixed(1).replace('.', ',') + '%' : '—'}</b><span>participação</span></div></div>
    <button class="pri ubig" id="uLib">Liberar voto</button>
-   <p class="hint">Confira a identificação do eleitor e entregue o aparelho. A tela volta para a mesa depois do voto.</p>
-   <details class="uvl"><summary>Votaram nesta urna (${u.votantes.length})</summary>${u.votantes.slice().reverse().map(x => `<div>${esc(x.nome)} ${x.hora ? `<span class="hint">${new Date(x.hora).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>` : ''}</div>`).join('') || '<p class="hint">Ninguém votou ainda.</p>'}</details>
+   <p class="hint">Confira a identificação, colha a assinatura na lista de votação e só então entregue o aparelho. A tela volta para a mesa depois do voto.</p>
    <div class="ubar"><button id="uSai">Pausar e sair</button><button class="dan" id="uEnc">Encerrar esta urna</button></div></div>`);
-  const ok = () => {
-    const nome = $('#uNome').value.trim();
-    if (nome.length < 3) return toast('Informe o nome do eleitor.');
-    if (jaVotou(nome)) return toast(nome + ' já votou.', 4000);
-    telaVoto(nome);
+  $('#uLib').onclick = async () => {
+    if (emp && tot >= emp && !(await confirma(`Já há ${tot} voto(s) para ${emp} empregado(s). Confira a lista assinada antes de continuar. Liberar mais um voto?`, 'Liberar'))) return;
+    telaVoto();
   };
-  $('#uLib').onclick = ok; $('#uNome').onkeydown = e => { if (e.key === 'Enter') ok(); };
   $('#uSai').onclick = () => { fecharUrnaBox(); URNA = null; cipaProc(d.id, 3); };
   $('#uEnc').onclick = async () => {
-    if (!(await confirma(`Encerrar a ${u.nome}? Depois de encerrada ela não recebe mais votos.`, 'Encerrar urna'))) return;
+    if (!(await confirma(`Encerrar a ${u.nome}? Ela tem ${meus} voto(s): confira se a lista assinada tem o mesmo número de assinaturas. Depois de encerrada ela não recebe mais votos.`, 'Encerrar urna'))) return;
     await gravaUrna('encerrada'); fecharUrnaBox(); toast('Urna encerrada'); const pid = d.id; URNA = null;
     if (navigator.onLine) { busy(true, 'Enviando…'); await esperarSync(); busy(false); }
     await cipaProc(pid, 3);
     if (urnasDe(pid).every(x => x.dados.status === 'encerrada') && await confirma('Todas as urnas estão encerradas. Apurar agora?', 'Apurar')) apurar();
   };
-  setTimeout(() => $('#uNome').focus(), 50);
 }
 function cartaoCand(c, num) {
   return `<button class="ucard" data-vc="${esc(c.id)}">${c.foto && c.foto.src ? `<img src="${c.foto.src}" alt="">` : `<span class="usem">${esc((c.apelido || c.nome || '?').trim()[0] || '?')}</span>`}<b>${esc(c.apelido || c.nome)}</b><span>${esc([c.funcao, c.setor].filter(Boolean).join(' · '))}</span></button>`;
 }
-function telaVoto(eleitor) {
+function telaVoto() {
   const d = URNA.proc, cs = d.candidatos.slice().sort((a, b) => (a.apelido || a.nome).localeCompare(b.apelido || b.nome));
   urnaBox(`<div class="uvoto"><div class="uhead"><img src="img/logo-doc.png" alt=""><div><b>Eleição da CIPA – Gestão ${esc(d.gestao)}</b><span>Toque na foto do seu candidato</span></div></div>
    <div class="ugrid">${cs.map(cartaoCand).join('')}<button class="ucard ubranco" data-vc="branco"><span class="usem">∅</span><b>Voto em branco</b><span>&nbsp;</span></button></div>
    <button class="ucanc" id="uCanc">Cancelar (mesa)</button></div>`);
-  $$('#urna [data-vc]').forEach(b => b.onclick = () => confirmaVoto(eleitor, b.dataset.vc));
+  $$('#urna [data-vc]').forEach(b => b.onclick = () => confirmaVoto(b.dataset.vc));
   $('#uCanc').onclick = async () => { if (await confirma('Cancelar este voto e voltar para a mesa? Nada será registrado.', 'Voltar à mesa')) telaMesa(); };
 }
-function confirmaVoto(eleitor, cid) {
+function confirmaVoto(cid) {
   const c = URNA.proc.candidatos.find(x => x.id === cid);
   urnaBox(`<div class="uvoto uconf"><h2>Confirma o seu voto?</h2>
    ${c ? `<div class="ucard grande">${c.foto && c.foto.src ? `<img src="${c.foto.src}" alt="">` : `<span class="usem">${esc((c.apelido || c.nome)[0])}</span>`}<b>${esc(c.apelido || c.nome)}</b><span>${esc([c.funcao, c.setor].filter(Boolean).join(' · '))}</span></div>` : '<div class="ucard grande ubranco"><span class="usem">∅</span><b>Voto em branco</b></div>'}
    <div class="ubar"><button class="ubig" id="uCor">Corrigir</button><button class="pri ubig" id="uConf">Confirmar</button></div></div>`);
-  $('#uCor').onclick = () => telaVoto(eleitor);
+  $('#uCor').onclick = () => telaVoto();
   $('#uConf').onclick = async () => {
     $('#uConf').disabled = true;
     URNA.votos[cid] = (URNA.votos[cid] || 0) + 1;
     await kv.set('votos:' + URNA.id, URNA.votos);              // guardado no aparelho antes de qualquer coisa
-    if (jaVotou(eleitor)) { URNA.votos[cid]--; await kv.set('votos:' + URNA.id, URNA.votos); toast(eleitor + ' já votou.'); return telaMesa(); }
-    URNA.dados.votantes.push({ nome: eleitor, hora: new Date().toISOString() });
     await gravaUrna();
     urnaBox('<div class="uvoto uok"><div>✔</div><h2>Voto registrado</h2><p>Obrigado! Devolva o aparelho à mesa.</p></div>');
     setTimeout(() => { if (URNA) telaMesa(); }, 2500);
   };
 }
-/* grava a urna: a lista de votantes sempre; os votos só quando encerra */
+/* votos já dados nesta urna */
+const votosUrna = () => Object.values(URNA.votos).reduce((a, b) => a + b, 0);
+/* grava a urna: a quantidade de votos sempre; em quem votaram, só quando encerra */
 async function gravaUrna(status) {
   const u = URNA.dados;
   if (status) { u.status = status; u.encerrada = new Date().toISOString(); u.votos = Object.assign({}, URNA.votos); }
-  // os votantes sobem em ordem alfabética, sem a hora, para não permitir cruzar com a ordem dos votos
-  const pub = Object.assign({}, u, { votantes: u.votantes.map(x => ({ nome: x.nome })).sort((a, b) => normNome(a.nome).localeCompare(normNome(b.nome))) });
+  u.qtd = votosUrna(); const pub = Object.assign({}, u);
   await salvarRegistro('cipa', URNA.id, URNA.proc.edital.eleicaoData || hoje(), pub, null, !status);
   if (!status) sincronizarDepois();
 }
@@ -2719,7 +2708,7 @@ async function apurar() {
   const abertas = urnas.filter(u => u.dados.status !== 'encerrada');
   if (!urnas.length) return toast('Nenhuma urna foi aberta.');
   if (abertas.length) return toast(`Ainda há ${abertas.length} urna(s) recebendo votos: ${abertas.map(u => u.dados.nome).join(', ')}. Encerre-as no aparelho em que foram abertas.`, 6000);
-  const tv = totaisUrnas(urnas), emp = +d.empregados || 0, n = tv.votantes.length, pct = emp ? n / emp * 100 : 100;
+  const tv = totaisUrnas(urnas), emp = +d.empregados || 0, n = tv.n, pct = emp ? n / emp * 100 : 100;
   if (emp && pct < 50 && !(d.eleicao.prorrogada && pct >= 100 / 3)) {
     const msg = d.eleicao.prorrogada
       ? `Participação de ${pct.toFixed(1).replace('.', ',')}% – abaixo de 1/3 dos empregados mesmo após a prorrogação. A eleição não pode ser apurada.`
