@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.78';
+const VERSAO_APP = '0.20.79';
 const VERSAO_SERVIDOR = 28;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -620,6 +620,7 @@ function home() {
   const solEmp = perm().sol ? solTodas().filter(r => r.empresa === e.id && (stSol(r) === 'Pendente' || (r.dados.status !== 'Cancelada' && r.dados.data >= addDias(hoje(), -30)))) : [], solP = solEmp.filter(r => stSol(r) === 'Pendente');
   const exL = extLinhas(S.empresaId), exVe = exL.filter(x => x.venc), exA = exL.filter(x => x.av && !x.venc), exV = exVe.length;
   const val = validadesDe(S.empresaId), vv = val.filter(x => x.st === 'vencido'), va = val.filter(x => x.st === 'avencer');
+  const cipaN = alertasCipa().filter(x => x.emp === e.id && x.atr).length, trN = perm().trei ? validTr(e.id).filter(x => stTr(x)[2] === 0).length : 0, tuN = edTr() ? trRegs('turma', e.id).map(acaoTr).filter(a => a && a.aviso).length : 0;
   // quadros do topo: tocar abre a lista ali mesmo, e cada linha abre o item
   if (HQE !== e.id) { HQ = ''; HQE = e.id; }
   // executante da solicitação: quem foi escalado no cronograma; antes de alocar, ainda não existe
@@ -646,7 +647,7 @@ function home() {
    ${conflitos ? `<div class="erro"><em class="i i-alerta"></em> ${conflitos} alteração(ões) não puderam ser enviadas. <a href="#" id="lPend">Ver detalhes</a></div>` : ''}
    ${quadroVisitas(e)}
    <div class="grp">Módulos</div>
-   <div class="tiles">${MODS.filter(m => (m.id !== 'tarefa' || perm().tar) && (m.id !== 'treinamento' || perm().trei)).map(m => `<button class="tile ${m.ok ? '' : 'off'}" data-m="${m.id}"><div class="ic"><em class="i i-${m.ic}"></em></div><div><b>${esc(m.nome)}</b><span>${esc(m.desc)}</span></div>${m.id === 'plano' && atr ? `<i class="badge">${atr} atrasada(s)</i>` : m.id === 'extintor' && exV ? `<i class="badge">${exV} vencido(s)</i>` : m.id === 'validade' && vv.length ? `<i class="badge">${vv.length} vencido(s)</i>` : m.id === 'rio' && riosAb ? `<span class="tag s-ab">${riosAb} em aberto</span>` : m.id === 'rio' && riosAc.length ? `<span class="tag s-pe">${riosAc.length} com ação em aberto</span>` : ''}${m.ok ? SETA : '<span class="hint">Em construção</span>'}</button>`).join('')}</div>`;
+   <div class="tiles">${MODS.filter(m => (m.id !== 'tarefa' || perm().tar) && (m.id !== 'treinamento' || perm().trei)).map(m => `<button class="tile ${m.ok ? '' : 'off'}" data-m="${m.id}"><div class="ic"><em class="i i-${m.ic}"></em></div><div><b>${esc(m.nome)}</b><span>${esc(m.desc)}</span></div>${m.id === 'plano' && atr ? `<i class="badge">${atr} atrasada(s)</i>` : m.id === 'cipa' && cipaN ? `<i class="badge">${cipaN} em atraso</i>` : m.id === 'treinamento' && (trN || tuN) ? `<span style="display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end">${trN ? `<i class="badge">${trN} vencido(s)</i>` : ''}${tuN ? `<span class="tag s-ab">${tuN} a preparar</span>` : ''}</span>` : m.id === 'extintor' && exV ? `<i class="badge">${exV} vencido(s)</i>` : m.id === 'validade' && vv.length ? `<i class="badge">${vv.length} vencido(s)</i>` : m.id === 'rio' && riosAb ? `<span class="tag s-ab">${riosAb} em aberto</span>` : m.id === 'rio' && riosAc.length ? `<span class="tag s-pe">${riosAc.length} com ação em aberto</span>` : ''}${m.ok ? SETA : '<span class="hint">Em construção</span>'}</button>`).join('')}</div>`;
   $$('#view [data-sol]').forEach(t => t.onclick = () => solDet(S.registros.find(r => r.id === t.dataset.sol)));
   const abreQ = k => { const y = window.scrollY; HQ = k; home(); window.scrollTo(0, y); };
   $$('#view [data-q]').forEach(b => b.onclick = () => { const k = b.dataset.q; abreQ(HQ === k ? '' : k); const f = $(`[data-q="${k}"]`); if (f) f.focus({ preventScroll: true }); });
@@ -4485,10 +4486,10 @@ function avisosTar(r) {
   if (r.dados.status !== 'Em andamento') return [];
   const et = etapasTar(r), a = et.find(x => !x.fim), adm = isAdm(), sec = perm().tar === 'psico', minha = adm || r.dados.tecnico === S.user.id, out = [], c = formCli(r.id), ps = et.find(x => x.k === 'psico'), ap = et.find(x => x.k === 'aprov');
   const poe = (nome, cor, txt, k) => out.push({ r, nome, cor, txt, k }), cor = n => n < 0 ? 's-nc' : 's-ab';
-  if (adm && ap.x.enviada && !ap.fim) poe('Documento aguardando a sua aprovação', cor(ap.falta), txtPrazo(ap.falta), 'aprov');
+  if (adm && ap.x.enviada && !ap.fim) poe('Documento aguardando a sua aprovação', cor(ap.falta), txtPrazo(ap.falta), 'aprov'), out[out.length - 1].meu = true;
   if ((adm || sec) && ps.avisou) poe('Questionário psicossocial: o cliente informou que todos responderam. Verificar e dar o ok', 's-ab', 'Desde ' + fmtD(ps.avisou).slice(0, 5), 'psico');
   if (minha && c && c.status === 'Enviado' && vistoCli()[r.id] !== c.enviadoEm) poe('O cliente enviou o formulário preenchido', 's-ok', 'Recebido em ' + fmtD(diaLocal(c.enviadoEm)).slice(0, 5), 'formcli');
-  S.registros.filter(p => p.modulo === 'pendencia' && !p.excluido && p.dados.tarefa === r.id && p.dados.status !== 'Concluída' && p.dados.resp === S.user.id && (sec || p.criadoPorId !== S.user.id)).forEach(p => { const n = p.dados.prazo ? difDias(hoje(), p.dados.prazo) : null; poe('Para você: ' + p.dados.texto, n === null ? 's-ab' : cor(n), n === null ? 'Aberta' : txtPrazo(n), p.dados.etapa); });
+  S.registros.filter(p => p.modulo === 'pendencia' && !p.excluido && p.dados.tarefa === r.id && p.dados.status !== 'Concluída' && p.dados.resp === S.user.id && (sec || p.criadoPorId !== S.user.id)).forEach(p => { const n = p.dados.prazo ? difDias(hoje(), p.dados.prazo) : null; poe('Para você: ' + p.dados.texto, n === null ? 's-ab' : cor(n), n === null ? 'Aberta' : txtPrazo(n), p.dados.etapa); out[out.length - 1].meu = true; });
   if (a && a.falta <= AVISO_TAR && (minha || (sec && a.k === 'psico')) && !out.some(x => x.k === a.k)) poe(a.nome, cor(a.falta), txtPrazo(a.falta), a.k);
   return out;
 }
@@ -5822,69 +5823,51 @@ function mural() {
     .sort((a, b) => a.dados.data.localeCompare(b.dados.data) || (a.dados.turno || '').localeCompare(b.dados.turno || ''));
   const minhasConf = semConf.filter(r => r.dados.tecnico === S.user.id);
   const linhaConf = (r, nomeTec) => `<div class="hoje"><div><b>${fmtD(r.dados.data)}</b> · ${esc(r.dados.turno)}${nomeTec ? ' · ' + esc(nomeUsr(r.dados.tecnico)) : ''} · <b>${esc(ondeVisita(r.dados))}</b>${ativPrev(r.dados).length ? `<br><span class="hint">${esc(ativPrev(r.dados).join(' · '))}</span>` : ''}</div><div>${podeAgenda(r) ? `<button class="sm" data-cf="${esc(r.id)}">Confirmar</button>` : ''}</div></div>`;
-  const porTec = {}; semConf.forEach(r => (porTec[r.dados.tecnico] = porTec[r.dados.tecnico] || []).push(r));
-  const blocoGestao = veGestao() && semConf.length ? `<div class="conf">
-     <p class="hint" style="margin:4px 0 6px">Visitas de dias que já passaram e ainda não foram confirmadas. Só entram no controle de visitas depois de confirmadas.</p>
-     ${Object.keys(porTec).sort((a, b) => porTec[b].length - porTec[a].length).map(id => `<details><summary><i class="pto" style="background:${corTec(id)}"></i><b>${esc(nomeUsr(id))}</b> – ${porTec[id].length} visita(s) · mais antiga em ${fmtD(porTec[id][0].dados.data)}</summary>${porTec[id].map(r => linhaConf(r)).join('')}</details>`).join('')}
-    </div>` : '';
-  const blocoTec = !veGestao() && minhasConf.length ? `<div class="conf">
+  const blocoTec = minhasConf.length ? `<div class="conf">
      <p class="hint" style="margin:4px 0 6px">Visitas de dias anteriores que ainda não foram confirmadas. Informe se foi realizada.</p>${minhasConf.map(r => linhaConf(r)).join('')}</div>` : '';
   const avisos = sem.filter(r => !r.dados.tecnico);
-  const val = alertasValidade(), venc = val.filter(x => x.st === 'vencido'), aV = val.filter(x => x.st === 'avencer');
-  const atrEmp = {}; S.registros.forEach(r => {
-    if (r.excluido || !empresa(r.empresa)) return;
-    const conta = a => { if (a && a.status !== 'Concluída' && a.status !== 'Concluida' && a.prazo && a.prazo < h) atrEmp[r.empresa] = (atrEmp[r.empresa] || 0) + 1; };
-    if (r.modulo === 'plano') conta(r.dados);
-    if (r.modulo === 'rio') (r.dados.plano || []).forEach(p => p.acao && conta({ status: p.status, prazo: p.termino }));
-    if (['auditoria', 'comportamental', 'extintor'].includes(r.modulo)) (r.dados.itens || []).forEach(p => p.acao && conta({ status: p.status, prazo: p.prazo }));
-    if (r.modulo === 'cipa' && r.dados.tipo === 'reuniao') (r.dados.deliberacoes || []).forEach(p => p.acao && conta({ status: p.status, prazo: p.prazo }));
-  });
-  const exA = [...new Set(S.registros.filter(r => r.modulo === 'extintor' && !r.excluido && empresa(r.empresa)).map(r => r.empresa))].map(emp => ({ emp, n: extLinhas(emp).filter(x => x.venc).length })).filter(x => x.n);
+  const val = alertasValidade(), venc = val.filter(x => x.st === 'vencido' && (!ehTec() || (empresa(x.empresa) || {}).tecnicoResp === S.user.id)), prox = val.filter(x => x.st === 'avencer');
   const aCipa = alertasCipa();
   const linhaVal = x => `<tr class="cl" data-emp="${esc(x.empresa)}" data-go="val"><td><b>${esc(nomeEmp(empresa(x.empresa)))}</b><br><span class="hint">${esc(x.doc.nome)}</span></td><td style="white-space:nowrap">${fmtD(x.d.vencimento)}</td><td>${tagVal(x)}</td></tr>`;
-  // Precisa de atenção: só o que está atrasado ou vence em até 7 dias. Cada linha abre a sua lista ali mesmo,
+  // Cada linha abre a sua lista ali mesmo,
   // e o que aparece aqui não se repete no resto do mural.
-  const URG = 7, urg = aV.filter(x => x.dias <= URG), prox = aV.filter(x => x.dias > URG), cAtr = aCipa.filter(x => x.atr), cProx = aCipa.filter(x => !x.atr);
-  const pl = (n, um, varios) => `${n} ${n === 1 ? um : varios}`, nAtr = Object.values(atrEmp).reduce((a, b) => a + b, 0);
+  // Precisa de atenção: cada pessoa vê só o que depende dela, mais os documentos vencidos: administrador e secretária, os de todas as empresas;
+  // a técnica, os das empresas em que ela é a responsável. O restante fica na página de cada empresa; o que ainda vai vencer, em Próximos vencimentos.
+  const URG = 7, cProx = aCipa.filter(x => !x.atr);
+  const pl = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
   const tab = l => `<table class="list"><tbody>${l}</tbody></table>`;
   const at = (cor, tag, tit, quem, corpo) => `<details><summary><span class="tag ${cor}">${tag}</span><p><b>${tit}</b>${quem ? ' · ' + quem : ''}</p><em class="i i-vai"></em></summary><div class="atc">${corpo}</div></details>`;
   const nomes = ids => { const u = [...new Set(ids)].map(id => nomeEmp(empresa(id))); return esc(u.slice(0, 3).join(', ')) + (u.length > 3 ? ` e mais ${u.length - 3}` : ''); };
   const its = perm().interno ? itensInternos().filter(x => x.st === 'vencido' || x.st === 'avencer') : [], intU = its.filter(x => x.dias <= URG), intP = its.filter(x => x.dias > URG);
   const linhaInt = (x, pre) => `<tr class="cl" data-int="${esc(x.r.id)}"><td><b>${esc(x.d.nome)}</b><br><span class="hint">${pre || ''}${esc(INT_TIPOS[x.d.tipo].um)}${x.d.detalhe ? ' · ' + esc(x.d.detalhe) : ''}</span></td><td style="white-space:nowrap">${fmtD(x.d.vencimento)}</td><td>${tagVal(x)}</td></tr>`;
-  const trM = edTr() ? trRegs('turma').filter(r => empresa(r.empresa)).map(r => ({ r, a: acaoTr(r) })).filter(x => x.a && x.a.aviso) : [], trV = perm().trei ? empsTr().flatMap(id => validTr(id).filter(x => stTr(x)[2] < 2).map(x => ({ id, x, dias: difDias(h, x.venc) }))) : [];
-  // treinamentos: vencidos e até 7 dias em Precisa de atenção (por empresa); de 8 a 60 dias em Próximos vencimentos (por empresa, curso e data)
-  const trR = [...new Set(trV.filter(t => t.dias <= URG).map(t => t.id))].map(id => { const l = trV.filter(t => t.id === id); return { id, venc: l.filter(t => t.dias < 0).length, prox: l.filter(t => t.dias >= 0 && t.dias <= URG).length }; }).sort((a, b) => b.venc - a.venc || b.prox - a.prox || nomeEmp(empresa(a.id)).localeCompare(nomeEmp(empresa(b.id)), 'pt-BR'));
-  const trP = {}; trV.filter(t => t.dias > URG).forEach(({ id, x, dias }) => { const k = id + '|' + x.cursoId + '|' + x.venc, g = trP[k] = trP[k] || { id, dias, curso: x.curso, venc: x.venc, n: 0 }; g.n += x.n != null ? x.n : x.pk ? 1 : 0; });
+  const trM = edTr() && !isAdm() ? trRegs('turma').filter(r => empresa(r.empresa)).map(r => ({ r, a: acaoTr(r) })).filter(x => x.a && x.a.aviso) : [], trV = perm().trei ? empsTr().flatMap(id => validTr(id).filter(x => stTr(x)[2] < 2).map(x => ({ id, x, dias: difDias(h, x.venc) }))) : [];
+  // treinamentos a vencer: por empresa, curso e data. Os vencidos ficam na página da empresa e em Treinamentos
+  const trP = {}; trV.filter(t => t.dias >= 0).forEach(({ id, x, dias }) => { const k = id + '|' + x.cursoId + '|' + x.venc, g = trP[k] = trP[k] || { id, dias, curso: x.curso, venc: x.venc, n: 0 }; g.n += x.n != null ? x.n : x.pk ? 1 : 0; });
   const linhaTrP = g => `<tr class="cl" data-tre="${esc(g.id)}"><td><b>${esc(nomeEmp(empresa(g.id)))}</b><br><span class="hint">Treinamento · ${esc(g.curso)}${g.n ? ' · ' + pl(g.n, 'pessoa', 'pessoas') : ''}</span></td><td style="white-space:nowrap">${fmtD(g.venc)}</td><td>${tagVal({ st: 'avencer', dias: g.dias })}</td></tr>`;
   // Próximos vencimentos: documentos, treinamentos e controle interno juntos, o que vence antes primeiro
   const proxT = [...prox.map(x => [x.dias, linhaVal(x)]), ...Object.values(trP).map(g => [g.dias, linhaTrP(g)]), ...intP.map(x => [x.dias, linhaInt(x, 'Controle interno Romseg · ')])].sort((a, b) => a[0] - b[0]).map(x => x[1]);
-  const tarM = perm().tar ? tarefas().flatMap(avisosTar) : [];
+  const tarM = perm().tar ? tarefas().flatMap(avisosTar).filter(x => !isAdm() || x.meu || x.r.dados.tecnico === S.user.id) : [];
   // solicitações: o administrador vê as que faltam alocar; os outros acompanham as próprias (pendentes e respondidas nos últimos 7 dias)
   const solP = isAdm() ? solAbertas() : [], solM = perm().sol && !isAdm() ? solTodas().filter(r => r.criadoPorId === S.user.id && (stSol(r) === 'Pendente' || (r.dados.status !== 'Cancelada' && diaLocal(r.dados.decididoEm) >= addDias(h, -7)))) : [];
   const linhaSol = r => `<tr class="cl" data-sol="${esc(r.id)}"><td><b>${esc(nomeEmp(empresa(r.empresa)))}</b><br><span class="hint">${esc(txtSol(r))}${isAdm() ? ' · ' + esc(nomeUsr(r.criadoPorId)) : ''}</span></td><td>${isAdm() ? `<span class="tag ${r.dados.data < h ? 's-nc' : 's-ab'}">${fmtD(r.dados.data).slice(0, 5)} às ${esc(r.dados.hora)}</span>` : tagSol(r)}</td></tr>`;
-  // pendências: cada técnica vê as suas; o administrador vê todas. Ações do plano aparecem só para o responsável; visitas, CIPA e ações atrasadas já têm a linha própria.
+  // pendências: cada pessoa vê as suas, inclusive o administrador; as da equipe ficam na página da empresa. Ações do plano aparecem só para o responsável; visitas, CIPA e ações atrasadas já têm a linha própria.
   const pds = podePend() ? [...new Set(S.registros.filter(r => ['inspecao', 'auditoria', 'comportamental', 'extintor', 'pendencia', 'rio', 'plano', 'cipa'].includes(r.modulo) && !r.excluido && empresa(r.empresa)).map(r => r.empresa))]
-    .flatMap(id => pendencias(id).filter(x => x.tipo === 'acao' ? x.quemId === S.user.id : ['inspecao', 'auditoria', 'pendencia'].includes(x.tipo) && (isAdm() || x.quemId === S.user.id)).map(x => Object.assign(x, { emp: id }))).sort(ordPend) : [];
+    .flatMap(id => pendencias(id).filter(x => x.tipo === 'acao' ? x.quemId === S.user.id : ['inspecao', 'auditoria', 'pendencia'].includes(x.tipo) && x.quemId === S.user.id).map(x => Object.assign(x, { emp: id }))).sort(ordPend) : [];
   // a secretária não vê as pendências dos clientes: só as ações em que ela é a responsável, que abrem ali mesmo no mural
   const minhasAc = !podePend() && !ehCliente() ? [...new Set(S.registros.filter(r => ['rio', 'auditoria', 'comportamental', 'extintor', 'plano', 'cipa'].includes(r.modulo) && !r.excluido && empresa(r.empresa)).map(r => r.empresa))]
     .flatMap(id => pendencias(id).filter(x => x.tipo === 'acao' && x.quemId === S.user.id).map(x => Object.assign(x, { emp: id }))).sort(ordPend) : [];
   const linhaCipa = x => `<tr class="cl" data-emp="${esc(x.emp)}" data-go="cipa"><td><b>${esc(nomeEmp(empresa(x.emp)))}</b><br><span class="hint">${esc(x.txt)}</span></td><td><span class="tag ${x.atr ? 's-nc' : 's-ab'}">${x.atr ? 'Atrasado' : 'Próximo'}</span></td></tr>`;
-  const rascM = isAdm() ? rascTodos() : [];
+  const rascM = isAdm() ? rascTodos().filter(x => !x.quem || mesmoNome(x.quem, S.user.nome)) : [];
   const atencao = [
     venc.length ? at('s-nc', pl(venc.length, 'vencido', 'vencidos'), 'Documentos vencidos', nomes(venc.map(x => x.empresa)), tab(venc.map(linhaVal).join(''))) : '',
-    urg.length ? at('s-ab', pl(urg.length, 'documento', 'documentos'), urg.every(x => !x.dias) ? 'Vence hoje' : `Vencem em até ${URG} dias`, nomes(urg.map(x => x.empresa)), tab(urg.map(linhaVal).join(''))) : '',
     intU.length ? at(intU.some(x => x.dias < 0) ? 's-nc' : 's-ab', pl(intU.length, 'item', 'itens'), 'Controle interno Romseg', intU.filter(x => x.dias < 0).length ? pl(intU.filter(x => x.dias < 0).length, 'vencido', 'vencidos') : `vence em até ${URG} dias`, tab(intU.map(x => linhaInt(x)).join(''))) : '',
-    blocoTec || blocoGestao ? at('s-na', pl((veGestao() ? semConf : minhasConf).length, 'visita', 'visitas'), 'Visitas sem confirmação', `a mais antiga é de ${fmtD((veGestao() ? semConf : minhasConf)[0].dados.data)}`, blocoTec || blocoGestao) : '',
+    blocoTec ? at('s-na', pl(minhasConf.length, 'visita', 'visitas'), 'Suas visitas sem confirmação', `a mais antiga é de ${fmtD(minhasConf[0].dados.data)}`, blocoTec) : '',
     solP.length ? at(solP.some(r => r.dados.data < h) ? 's-nc' : 's-ab', pl(solP.length, 'pedido', 'pedidos'), 'Solicitações para alocar', nomes(solP.map(r => r.empresa)), tab(solP.map(linhaSol).join(''))) : '',
     rascM.length ? at('s-ab', pl(rascM.length, 'RIO', 'RIOs'), 'RIOs em aberto, ainda não salvos', nomes(rascM.map(x => x.emp)), tab(rascM.map(x => `<tr class="cl" data-rm="${esc(x.id)}" data-re="${esc(x.emp)}"><td><b>${esc(nomeEmp(empresa(x.emp)))}</b><br><span class="hint">${esc(['Começado por ' + (x.quem || S.user.nome), x.d.tipoOcorr, x.d.nome].filter(Boolean).join(' · '))}</span></td><td style="white-space:nowrap">${fmtD(diaLocal(x.em))}</td><td>${TAG_RASC}</td></tr>`).join(''))) : '',
     trM.length ? at(trM.some(x => x.a.cor === 's-nc') ? 's-nc' : 's-ab', pl(trM.length, 'turma', 'turmas'), 'Treinamentos para providenciar', nomes(trM.map(x => x.r.empresa)), tab(trM.map(x => `<tr class="cl" data-trm="${esc(x.r.id)}" data-tk="${x.a.k}"><td><b>${esc(nomeEmp(empresa(x.r.empresa)))}</b><br><span class="hint">${esc(x.r.dados.curso)} · ${esc(x.a.nome)}</span></td><td><span class="tag ${x.a.cor}">${esc(x.a.txt)}</span></td></tr>`).join(''))) : '',
-    trR.length ? at(trR.some(x => x.venc) ? 's-nc' : 's-ab', pl(trR.reduce((n, x) => n + x.venc + x.prox, 0), 'treinamento', 'treinamentos'), trR.every(x => !x.prox) ? 'Treinamentos vencidos' : trR.every(x => !x.venc) ? `Treinamentos que vencem em até ${URG} dias` : `Treinamentos vencidos ou que vencem em até ${URG} dias`, nomes(trR.map(x => x.id)), tab(trR.map(x => `<tr class="cl" data-tre="${esc(x.id)}"><td><b>${esc(nomeEmp(empresa(x.id)))}</b></td><td>${x.venc ? `<span class="tag s-nc">${pl(x.venc, 'vencido', 'vencidos')}</span> ` : ''}${x.prox ? `<span class="tag s-ab">${x.prox} a vencer</span>` : ''}</td></tr>`).join(''))) : '',
     tarM.length ? at(tarM.some(x => x.cor === 's-nc') ? 's-nc' : 's-ab', pl(tarM.length, 'aviso', 'avisos'), 'Tarefas: prazos e avisos', nomes(tarM.map(x => x.r.empresa)), tab(tarM.map(x => `<tr class="cl" data-tar="${esc(x.r.id)}" data-tk="${esc(x.k)}"><td><b>${esc(nomeEmp(empresa(x.r.empresa)))}</b><br><span class="hint">${esc(MODELOS_TAR[x.r.dados.tipo].nome)} · ${esc(x.nome)}${isAdm() ? ' · ' + esc(nomeUsr(x.r.dados.tecnico)) : ''}</span></td><td><span class="tag ${x.cor}">${esc(x.txt)}</span></td></tr>`).join(''))) : '',
-    pds.length ? at(pds.some(x => x.dest) ? 's-nc' : 's-ab', pl(pds.length, 'pendência', 'pendências'), isAdm() ? 'Pendências nos clientes' : 'Suas pendências nos clientes', pds.some(x => x.dest) ? pl(pds.filter(x => x.dest).length, 'em destaque', 'em destaque') : nomes(pds.map(x => x.emp)), tab(pds.map(x => `<tr class="cl" data-abre="${esc(x.emp)}"><td><b>${esc(nomeEmp(empresa(x.emp)))}</b><br><span class="hint">${esc(x.txt)}${isAdm() ? ' · ' + esc(x.quem) : ''}</span></td><td>${tagPend(x)}</td></tr>`).join(''))) : '',
+    pds.length ? at(pds.some(x => x.dest) ? 's-nc' : 's-ab', pl(pds.length, 'pendência', 'pendências'), 'Suas pendências nos clientes', pds.some(x => x.dest) ? pl(pds.filter(x => x.dest).length, 'em destaque', 'em destaque') : nomes(pds.map(x => x.emp)), tab(pds.map(x => `<tr class="cl" data-abre="${esc(x.emp)}"><td><b>${esc(nomeEmp(empresa(x.emp)))}</b><br><span class="hint">${esc(x.txt)}</span></td><td>${tagPend(x)}</td></tr>`).join(''))) : '',
     minhasAc.length ? at(minhasAc.some(x => x.dest) ? 's-nc' : 's-ab', pl(minhasAc.length, 'ação', 'ações'), 'Suas ações nos clientes', nomes(minhasAc.map(x => x.emp)), tab(minhasAc.map((x, i) => `<tr class="cl" data-mac="${i}"><td><b>${esc(nomeEmp(empresa(x.emp)))}</b><br><span class="hint">${esc(x.txt)}</span></td><td>${tagPend(x)}</td></tr>`).join(''))) : '',
-    exA.length ? at('s-nc', pl(exA.reduce((a, x) => a + x.n, 0), 'vencido', 'vencidos'), 'Extintores e hidrantes vencidos', nomes(exA.map(x => x.emp)), tab(exA.map(x => `<tr class="cl" data-ext="${esc(x.emp)}"><td><b>${esc(nomeEmp(empresa(x.emp)))}</b></td><td><span class="tag s-nc">${pl(x.n, 'vencido', 'vencidos')}</span></td></tr>`).join(''))) : '',
-    cAtr.length ? at('s-nc', pl(cAtr.length, 'aviso', 'avisos'), 'CIPA com pendência em atraso', nomes(cAtr.map(x => x.emp)), tab(cAtr.map(linhaCipa).join(''))) : '',
-    nAtr ? at('s-nc', pl(nAtr, 'ação', 'ações'), 'Plano de ação atrasado', nomes(Object.keys(atrEmp)), tab(Object.keys(atrEmp).sort((a, b) => atrEmp[b] - atrEmp[a]).map(id => `<tr class="cl" data-emp="${esc(id)}" data-go="plano"><td>${esc(nomeEmp(empresa(id)))}</td><td><span class="tag s-nc">${atrEmp[id]} atrasada(s)</span></td></tr>`).join(''))) : ''
   ].join('');
   // semana resumida (no celular aparece só a agenda da própria pessoa)
   const segV = MW || seg, sexV = addDias(segV, 4), semV = MW ? agenda().filter(r => r.dados.data >= segV && r.dados.data <= sexV).sort((a, b) => a.dados.data.localeCompare(b.dados.data) || (a.dados.turno || '').localeCompare(b.dados.turno || '')) : sem;
@@ -5911,7 +5894,7 @@ function mural() {
    ${meusHoje.length ? `<div class="sec"><h2>Sua agenda de hoje</h2><div style="padding:4px 20px 8px">${meusHoje.map(r => { const d = r.dados; if (ehFolga(d)) return `<div class="hoje"><div><span class="tag s-na">${esc(d.turno)}</span> <b>${rotSV(d)}</b>${d.hora ? ' · ' + esc(d.hora) : ''}${d.obs ? `<br><span class="hint">${esc(d.obs)}</span>` : ''}</div></div>`; return `<div class="hoje">
      <div><b style="font-size:16px">${esc(ondeVisita(d))}</b><br><span class="hint">${esc([d.turno, d.hora, ...ativPrev(d)].filter(Boolean).join(' · '))}${d.obs ? ' — ' + esc(d.obs) : ''}</span>${podePend() ? (d.empresas || []).map(id => { const n = pendencias(id).length; return n ? `<br><span class="tag s-ab" style="margin-top:6px">${n} pendência(s) em ${esc(nomeEmp(empresa(id)))}</span>` : ''; }).join('') : ''}${resumoConf(d) ? `<br><span class="tag ${d.status === 'Não realizada' ? 's-nc' : 's-ok'}" style="white-space:normal;margin-top:6px">${esc(resumoConf(d))}</span>` : ''}</div>
      <div class="cbtns">${(d.empresas || []).map(id => `<button class="pri" data-abre="${esc(id)}">Abrir ${esc(nomeEmp(empresa(id)))}</button>`).join(' ')} <button data-cf="${esc(r.id)}">${d.status && d.status !== 'Prevista' ? 'Alterar confirmação' : 'Confirmar visita'}</button></div></div>`; }).join('')}</div></div>` : ''}
-   <section class="bloco"><h2>Precisa de atenção</h2><div class="aten">${atencao || '<p class="ok">Nada atrasado e nada vencendo nos próximos 7 dias.</p>'}</div></section>
+   <section class="bloco"><h2>Precisa de atenção</h2><p class="hint" style="margin:-4px 0 10px">Só o que depende de você e os documentos vencidos${ehTec() ? ' das suas empresas' : ''}. O restante está na página de cada empresa.</p><div class="aten">${atencao || `<p class="ok">Nada depende de você agora e nenhum documento está vencido.</p>`}</div></section>
    ${idsSem.length ? `<section class="bloco so-desk"><div class="btit"><h2>${ehTec() ? 'Seu cronograma de visitas · ' : 'Cronograma de visita técnica · '}${titSem}</h2>${navSem}</div>${ehTec() ? '<p class="hint" style="margin:-4px 0 10px">Toque na sua visita para informar se foi realizada.</p>' : ''}
     <div class="semanaw"><table class="semana ${ehTec() ? 'so1' : ''}"><thead><tr>${ehTec() ? '' : '<th scope="col">Técnica</th>'}${diasSem.map(d => `<th scope="col" class="${d.iso === h ? 'hj' : ''}">${d.n} ${d.iso.slice(8)}${d.iso === h ? ' · hoje' : ''}</th>`).join('')}</tr></thead><tbody>
     ${idsSem.map(id => `<tr>${ehTec() ? '' : `<th scope="row"><i class="pto" style="background:${corTec(id)}"></i>${esc(String(nomeUsr(id)).split(' ')[0])}</th>`}${diasSem.map(d => `<td class="${d.iso === h ? 'hj' : ''}">${celSem(id, d.iso) || (ehTec() ? '<span class="hint">Sem visita</span>' : '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>` : ''}
@@ -5933,7 +5916,6 @@ function mural() {
   if ($('#lUsr')) $('#lUsr').onclick = e => { e.preventDefault(); abrirUsuarios(); };
   if ($('#lPend')) $('#lPend').onclick = e => { e.preventDefault(); telaSync(); };
   $$('[data-abre]').forEach(b => b.onclick = () => escolher(b.dataset.abre));
-  $$('[data-ext]').forEach(b => b.onclick = async () => { await escolher(b.dataset.ext, true); XQ = ''; XF = 'venc'; extLista(); });
   $$('[data-mac]').forEach(b => b.onclick = () => acaoPend(minhasAc[+b.dataset.mac].ac, mural));
   $$('#view [data-v]').forEach(b => b.onclick = () => abrirVisita(S.registros.find(r => r.id === b.dataset.v)));
   $$('#view [data-cf]').forEach(b => b.onclick = () => confirmarVisita(S.registros.find(r => r.id === b.dataset.cf)));
