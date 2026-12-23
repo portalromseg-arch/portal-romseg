@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.66';
+const VERSAO_APP = '0.20.67';
 const VERSAO_SERVIDOR = 24;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -2982,7 +2982,7 @@ function etapa9(reus) {
     .concat(reus.filter(r => r.dados.reuTipo === 'Extraordinária' || !cal.some(c => c.data === r.dados.data)).map(r => ({ data: r.dados.data, r })))
     .sort((a, b) => (a.data || '').localeCompare(b.data || ''));
   const fr = freqCipa(d, reus);
-  return `<div class="c12"><table class="list"><thead><tr><th>Data</th><th>Reunião</th><th>Situação</th></tr></thead><tbody>
+  return `${cal.some(c => c.data) ? '<div class="c12 cbtns"><button type="button" data-doc="cartazReu"><em class="i i-imagem"></em> Cartaz com o calendário das reuniões (PDF)</button></div>' : ''}<div class="c12"><table class="list"><thead><tr><th>Data</th><th>Reunião</th><th>Situação</th></tr></thead><tbody>
     ${linhas.map(x => `<tr class="cl" ${x.r ? `data-reu="${esc(x.r.id)}"` : `data-nreu="${esc(x.data)}"`}><td style="white-space:nowrap">${fmtD(x.data)}</td><td>${x.r ? esc(x.r.dados.reuTipo || 'Ordinária') : 'Ordinária'}</td>
      <td>${x.r && x.r.dados.ata ? '<span class="tag s-ok">Ata lançada</span>' : x.data < h ? '<span class="tag s-nc">Sem ata</span>' : '<span class="tag s-pe">Prevista</span>'}</td></tr>`).join('') || '<tr><td colspan="3" class="hint">Monte o calendário na etapa Posse.</td></tr>'}</tbody></table></div>
    <div class="c12 cbtns"><button type="button" id="cExtra">+ Reunião extraordinária</button></div>
@@ -3330,6 +3330,27 @@ function docCipa(tipo, extra) {
      <p>Conforme o edital de convocação, encerrado o período de inscrição em ${fmtD(ed.inscFim) || '__/__/____'}, ficam relacionados os empregados inscritos para a eleição de ${fmtD(ed.eleicaoData) || '__/__/____'}:</p>
      <table><thead><tr><th>Nº</th><th>Nome</th><th>Função</th><th>Setor</th><th>Inscrição</th></tr></thead><tbody>${d.candidatos.slice().sort((a, b) => a.nome.localeCompare(b.nome)).map((c, i) => `<tr><td>${i + 1}</td><td>${esc(c.nome)}</td><td>${esc(c.funcao)}</td><td>${esc(c.setor)}</td><td>${fmtD(c.inscricao)}</td></tr>`).join('')}</tbody></table>
      <p style="text-align:right">${esc(ed.cidade) || ''}${ed.cidade ? ', ' : ''}${dataLonga(ed.inscFim || hoje())}.</p><div class="ass"><div>Comissão eleitoral</div></div></div>`;
+  } else if (tipo === 'cartazReu') {   // calendário das reuniões ordinárias, para afixar no quadro de avisos
+    const cal = (po.calendario || []).filter(c => dataOk(c.data)).slice().sort((a, b) => a.data.localeCompare(b.data)), n = cal.length; if (!n) return toast('Monte o calendário das reuniões na etapa Posse.');
+    nome = nomeArq('Cartaz_reunioes_CIPA', d);
+    // horário e local iguais em todas vão para a faixa de baixo; quando mudam, saem em cada data
+    const um = k => { const v = [...new Set(cal.map(c => String(c[k] || '').trim()))]; return v.length === 1 ? v[0] : null; }, hr = um('hora'), lo = um('local'), cada = hr === null || lo === null;
+    const col = n <= 4 ? 2 : n <= 12 ? 3 : 4, lin = Math.ceil(n / col), alt = Math.min(n <= 4 ? 70 : 48, Math.floor((178 - (lin - 1) * 5) / lin)), larg = Math.floor((178 - (col - 1) * 5) / col), dia = Math.max(20, Math.min(54, alt * (cada ? .82 : 1.05))), anos = [...new Set(cal.map(c => c.data.slice(0, 4)))];
+    html = `<div class="cartaz cr"><style>
+      .cartaz{width:194mm;height:279mm;font-family:"Public Sans",Arial,sans-serif;color:#16241e;background:#fff;display:flex;flex-direction:column;padding:6mm 8mm 0;overflow:hidden;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+      .cartaz *{box-sizing:border-box}.cartaz .ct{display:flex;align-items:flex-end;justify-content:space-between;gap:8mm;border-bottom:.6mm solid #007f68;padding-bottom:3mm;font-size:11pt;line-height:1.3;color:#4f5d57}.cartaz .ct b{font-size:15pt;font-weight:600;color:#16241e}.cartaz .ct span{white-space:nowrap}
+      .cartaz h1{margin:9mm 0 0;font-family:Kanit,Arial,sans-serif;font-weight:500;font-size:40pt;line-height:1.1;color:#1f4d3a}.cartaz .sb{font-size:14pt;color:#4f5d57;margin-top:1mm}
+      .cartaz .cg{flex:1;display:flex;flex-wrap:wrap;justify-content:flex-start;align-content:center;gap:5mm}
+      .cartaz .dt{width:${larg}mm;height:${alt}mm;background:#eef5f2;border-radius:4mm;text-align:center;display:flex;flex-direction:column;justify-content:center}
+      .cartaz .dt span{display:block;font-size:${col === 4 ? 11 : 13}pt;font-weight:600;color:#007f68;line-height:1.2}.cartaz .dt b{display:block;font-family:Kanit,Arial,sans-serif;font-weight:500;font-size:${dia.toFixed(0)}pt;line-height:1.08;margin-bottom:1.2mm;color:#1f4d3a}.cartaz .dt small{display:block;font-size:${col === 4 ? 10 : 11.5}pt;color:#4f5d57;line-height:1.3}
+      .cartaz .cf{background:#1f4d3a;color:#fff;border-radius:6mm;padding:7mm 10mm;display:flex;gap:10mm}.cartaz .cf>div{flex:1}.cartaz .cf>div+div{border-left:.4mm solid #4d7565;padding-left:10mm}
+      .cartaz .cf small{display:block;font-size:11pt;color:#cfe3da;margin-bottom:1mm}.cartaz .cf b{display:block;font-family:Kanit,Arial,sans-serif;font-weight:500;font-size:${String(lo || '').length > 22 ? 17 : 26}pt;line-height:1.15}
+      .cartaz .fim{display:flex;align-items:center;justify-content:space-between;gap:8mm;font-size:11pt;color:#4f5d57;padding:4mm 0 0}.cartaz .fim img{height:6.4mm}</style>
+     <div class="ct"><b>${razao}</b><span>Gestão ${esc(d.gestao)}</span></div>
+     <h1>Reuniões da CIPA</h1><div class="sb">Calendário das reuniões ordinárias de ${anos[0]}${anos.length > 1 ? ' e ' + anos[anos.length - 1] : ''}</div>
+     <div class="cg">${cal.map(c => { const [y, m, dd] = c.data.split('-').map(Number), mes = MESES_EXT[m - 1]; return `<div class="dt"><span>${mes[0].toUpperCase() + mes.slice(1)}${anos.length > 1 ? ' ' + y : ''}</span><b>${String(dd).padStart(2, '0')}</b><small>${diaSem(c.data)}${hr === null && c.hora ? ', ' + esc(c.hora) : ''}</small>${lo === null && c.local ? `<small>${esc(c.local)}</small>` : ''}</div>`; }).join('')}</div>
+     ${hr === null && lo === null ? '' : `<div class="cf">${hr === null ? '' : `<div><small>Horário</small><b>${esc(hr) || 'A definir'}</b></div>`}${lo === null ? '' : `<div><small>Local</small><b>${esc(lo) || 'A definir'}</b></div>`}</div>`}
+     <div class="fim">Viu uma situação de risco ou tem uma sugestão? Fale com um membro da CIPA.<img src="img/logo-doc.png"></div></div>`;
   } else if (tipo === 'cartaz') {
     nome = nomeArq('Cartaz_candidatos_CIPA', d);
     const cs = d.candidatos.slice().sort((a, b) => (a.apelido || a.nome).localeCompare(b.apelido || b.nome)), n = cs.length || 1, lv = ed.locais.filter(x => x.local);
