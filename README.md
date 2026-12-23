@@ -160,7 +160,7 @@ Em **Empresas › + Nova empresa** e **Editar cadastro** (só administrador). *O
 
 ## Relatório mensal de indicadores
 
-Em **Empresa › Indicadores › Relatório mensal**, só para a equipe da Romseg. Mesma diagramação do relatório mensal do Portal SMS: pirâmide, taxas de frequência, gravidade e trajeto, desvios, inspeções, capacitação com a lista de treinamentos do mês e investimento em EPI.
+Em **Empresa › Indicadores › Relatório mensal**, só para administradores. Mesma diagramação do relatório mensal do Portal SMS: pirâmide, taxas de frequência, gravidade e trajeto, desvios, inspeções, capacitação com a lista de treinamentos do mês e investimento em EPI.
 
 - Lista de treinamentos do mês: os do portal (turmas com presença confirmada e os anteriores ao portal) somados aos que a empresa informa no lançamento mensal (`treinos`). Cada um aceita uma foto, que sai no relatório, e um arquivo, listado pelo nome (servidor 26).
 - A página de EPI só sai se a empresa informou o custo em pelo menos um mês do ano.

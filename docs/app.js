@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.72';
+const VERSAO_APP = '0.20.73';
 const VERSAO_SERVIDOR = 26;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -2361,11 +2361,11 @@ function indLista() {
   const meses = Array.from({ length: 12 }, (_, i) => `${IANO}-${String(12 - i).padStart(2, '0')}`).filter(m => m <= mesLimite());
   const anos = (ehTeste() ? [-1, 0, 1, 2] : [0, 1, 2]).map(i => String(+h.slice(0, 4) - i)), minhas = (S.user.empresas || []).map(empresa).filter(Boolean);
   $('#view').innerHTML = (ehCliente() ? `<div class="cab"><div><small>Olá, ${esc(String(S.user.nome).split(' ')[0])}</small><h1>${esc(nomeEmp(e))}</h1></div></div>` : topo('Indicadores')) + `
-   <p class="hint" style="margin-top:-8px">Um lançamento por mês, com os dados do estabelecimento. Eles compõem o relatório de indicadores da empresa.</p>${!ehCliente() ? '<div class="toolbar"><button class="pri" id="iRel"><em class="i i-doc"></em> Relatório mensal</button></div>' : ''}
+   <p class="hint" style="margin-top:-8px">Um lançamento por mês, com os dados do estabelecimento. Eles compõem o relatório de indicadores da empresa.</p>${isAdm() ? '<div class="toolbar"><button class="pri" id="iRel"><em class="i i-doc"></em> Relatório mensal</button></div>' : ''}
    <div class="toolbar">${ehCliente() && minhas.length > 1 ? `<select id="iE" aria-label="Empresa">${minhas.map(x => `<option value="${esc(x.id)}" ${x.id === S.empresaId ? 'selected' : ''}>${esc(nomeEmp(x))}</option>`).join('')}</select>` : ''}<select id="iA" aria-label="Ano" style="flex:0 0 130px;min-width:0">${anos.map(a => `<option ${a === IANO ? 'selected' : ''}>${a}</option>`).join('')}</select></div>
    <div class="tiles">${meses.map(m => { const r = regs[m], f = r ? faltaInd(r.dados) : 0, d = r && r.dados, dv = desvMes(S.empresaId, m, d).tot;
      return `<button class="tile" data-mes="${m}"><div class="ic"><em class="i i-cal"></em></div><div><b>${mesExt(m)}</b><span>${r ? `${fmtN(d.horasTrab) || '—'} h trabalhadas · ${dv == null ? 'sem auditoria comportamental' : dv + ' desvio(s)'} · alterado por ${esc(r.atualizadoPor)}` : m === h.slice(0, 7) ? 'Mês em curso' : 'Nada lançado'}</span></div><span class="tag ${!r ? 's-na' : f ? 's-ab' : 's-ok'}">${!r ? 'A lançar' : f ? `Falta(m) ${f}` : 'Completo'}</span>${r && r._pendente ? '<em class="i i-relogio" title="Ainda não enviado"></em>' : ''}${SETA}</button>`; }).join('')}</div>`;
-  if (!ehCliente()) { ligaVolta(); $('#iRel').onclick = () => relMensal(); }
+  if (!ehCliente()) { ligaVolta(); if ($('#iRel')) $('#iRel').onclick = () => relMensal(); }
   if ($('#iE')) $('#iE').onchange = ev => { S.empresaId = ev.target.value; kv.set('empresa', S.empresaId); indLista(); };
   $('#iA').onchange = ev => { IANO = ev.target.value; indLista(); };
   $$('[data-mes]').forEach(b => b.onclick = () => indForm(b.dataset.mes));
@@ -2590,6 +2590,7 @@ function rpPaginas(emp, mes) {
 }
 let RELM = '';
 function relMensal(mes) {
+  if (!isAdm()) { toast('O relatório mensal é emitido só pelos administradores.', 5000); return indLista(); }
   if (ehCliente()) return indLista();
   const h = hoje().slice(0, 7), lim = mesLimite(), com = regsEmp('indicador').map(r => r.dados.mes).filter(m => m <= lim).sort(), ops = Array.from({ length: 40 }, (_, i) => new Date(Date.UTC(+lim.slice(0, 4), +lim.slice(5) - 1 - i, 1)).toISOString().slice(0, 7)).filter(m => m > addMeses(h + '-01', -24).slice(0, 7));
   RELM = mes || (ops.includes(com[com.length - 1]) ? com[com.length - 1] : addMeses(h + '-01', -1).slice(0, 7));
