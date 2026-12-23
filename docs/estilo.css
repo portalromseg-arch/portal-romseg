@@ -482,3 +482,4 @@ button.mc.s-ok{background:var(--soft);color:#0b5c49}button.mc.s-ab{background:#f
 
 /* aviso embaixo de uma data fora da NR-5 */
 input.foraNR{border-color:#d08a00;background:#fdf6e9}.sinal{margin-top:6px;padding:8px 10px;border-radius:8px;background:#fdf6e9;border:1px solid #f1dfbd;color:#7d4a00;font-size:13px;line-height:1.4}.sinal div{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.sinal.ok{background:none;border:0;padding:2px 0;color:#4f5d57}
+.tconc{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between;background:#e6f3ee;border-radius:8px;padding:12px 16px}.tconc>div:first-child{flex:1 1 300px}.tconc .cbtns{margin:0}

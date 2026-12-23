@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.43';
+const VERSAO_APP = '0.20.44';
 const VERSAO_SERVIDOR = 19;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -2274,7 +2274,7 @@ function etapasCipa(d, reus) {
   st.push(res ? 'ok' : (d.urnasAbertas ? 'and' : ed.eleicaoData && ed.eleicaoData < h ? 'atr' : ''));
   st.push(res ? 'ok' : '');
   const tr = d.treino || {}, limTr = d.primeira ? po.data && addDias(po.data, 30) : po.data || p.posse;   // antes da posse; na primeira CIPA, até 30 dias depois (NR-5, 5.7.1)
-  st.push(tr.ini && Object.values(tr.presentes || {}).some(Boolean) ? 'ok' : res && limTr && limTr < h ? 'atr' : res ? 'and' : '');
+  st.push(tr.concluidoEm ? 'ok' : res && limTr && limTr < h ? 'atr' : res ? 'and' : '');
   st.push(po.data && po.presidente && po.vice ? 'ok' : res ? (p.posse && p.posse < h ? 'atr' : 'and') : '');
   const cal = po.calendario || [], feitas = (reus || []).filter(r => r.dados.ata).length;
   st.push(!cal.length ? '' : feitas >= cal.length ? 'ok' : cal.some(c => c.data < h && !(reus || []).some(r => r.dados.data === c.data && r.dados.ata)) ? 'atr' : 'and');
@@ -2622,7 +2622,20 @@ function etapa6() {
    <div class="c12"><label class="lbl">Representantes do empregador (indicados) – ${+d.efetivos || 0} efetivo(s) e ${+d.suplentes || 0} suplente(s)</label><div id="cEmpr"></div>
     <div class="hint" id="cEmprH" style="color:#8a5a00"></div></div>
    <div class="c12"><label class="lbl">Participantes (marque quem concluiu)</label><div class="opts" id="cTpL"></div></div>
+   ${tr.concluidoEm ? (() => { const n = ms.filter(m => tr.presentes[m.nome]).length, c = cursoCipa(); return `<div class="c12 tconc"><div><b>Treinamento concluído</b> em ${fmtD(tr.fim || tr.ini)}. ${n === 1 ? '1 pessoa está' : n + ' pessoas estão'} no controle de validades e na matriz de treinamento.${c && c.dados.meses !== '' && c.dados.meses != null ? '' : ' Falta definir a validade do curso CIPA, em Treinamentos › Cursos.'}<br><span class="hint">Registrado por ${esc(tr.concluidoPor)} em ${fmtD(tr.concluidoEm)}.</span></div><div class="cbtns"><button type="button" class="sm" id="cTrV">Ver no controle</button><button type="button" class="sm" id="cTrR">Reabrir</button></div></div>`; })()
+    : `<div class="c12 cbtns"><button type="button" class="pri" id="cTrC">✓ Treinamento concluído</button><span class="hint" style="align-self:center">Lança quem está marcado no controle de validades e na matriz de treinamento.</span></div>`}
    <div class="c12 cbtns"><button type="button" data-doc="presTreino" ${ms.length ? '' : 'disabled'}><em class="i i-doc"></em> Lista de presença (PDF)</button><button type="button" data-doc="certificados" ${Object.values(tr.presentes).some(Boolean) && tr.ini ? '' : 'disabled'}><em class="i i-cap"></em> Certificados (PDF)</button></div>`;
+}
+
+/* "Treinamento concluído": a partir daí o próprio processo da CIPA alimenta o controle de validades e a matriz (ver eventosCipa) */
+async function concluiTreino(refaz) {
+  const d = PROC, tr = d.treino, ms = membrosCipa(d), ok = ms.filter(m => tr.presentes[m.nome]), falta = ms.filter(m => !tr.presentes[m.nome]), fim = tr.fim || tr.ini;
+  if (!dataOk(tr.ini) || !dataOk(fim) || fim < tr.ini) return toast('Preencha as datas do treinamento.');
+  if (!ok.length) return toast('Marque, em Participantes, quem concluiu o treinamento.', 5000);
+  if (fim > hoje()) { const m = `O treinamento só termina em ${fmtD(fim)}.`; if (!ehTeste()) return toast(m + ' Conclua depois dessa data.', 6000); if (!(await confirma(m + ' Como esta é a empresa de teste, você pode continuar a simulação.', 'Continuar simulação'))) return; }
+  if (!(await confirma(`${ok.length === 1 ? '1 pessoa vai' : ok.length + ' pessoas vão'} para o controle de validades e a matriz de treinamento, com a data de ${fmtD(fim)}.${falta.length ? ` Sem marcação, ficam de fora: ${falta.map(m => m.nome).join(', ')}.` : ''}`, 'Concluir treinamento'))) return;
+  tr.concluidoEm = hoje(); tr.concluidoPor = S.user.nome; SUJO = true; if (!(await salvaProc(true))) { tr.concluidoEm = ''; return; }
+  refaz(5); toast('Treinamento concluído. Já está no controle de validades e na matriz.', 5000);
 }
 
 /* ---------- eventos da tela do processo ---------- */
@@ -2670,13 +2683,16 @@ function ligaProc(pode, urnas, reus) {
     SUJO = true; rerender(6);
   };
   $$('#cpF [data-doc]').forEach(b => b.onclick = async () => { if (SUJO && pode && !(await salvaProc(true))) return; if (b.dataset.doc === 'estabilidade') return comunicadoEstab(d); docCipa(b.dataset.doc); });
+  if ($('#cTrC')) $('#cTrC').onclick = () => concluiTreino(rerender);
+  if ($('#cTrR')) $('#cTrR').onclick = async () => { if (!(await confirma('Reabrir o treinamento? Ele sai do controle de validades e da matriz até ser concluído de novo.', 'Reabrir'))) return; d.treino.concluidoEm = ''; d.treino.concluidoPor = ''; SUJO = true; await salvaProc(true); rerender(5); };
+  if ($('#cTrV')) $('#cTrV').onclick = () => sairTela(() => trTela(S.empresaId, 'val'));
   if ($('#cUrna')) $('#cUrna').onclick = async () => { if (SUJO && pode && !(await salvaProc(true))) return; abrirUrna($('#cUrna').dataset.u); };
   if ($('#cApurar')) $('#cApurar').onclick = () => apurar();
   if ($('#cReap')) $('#cReap').onclick = async () => { if (!(await confirma('Desfazer a apuração? A votação volta a ficar aberta para novas urnas.', 'Desfazer'))) return; d.resultado = null; d.eleicao.hIni = ''; d.eleicao.hFim = ''; SUJO = true; await salvaProc(true); rerender(3); };
   $$('#cpF [data-reu]').forEach(tr => tr.onclick = () => sairTela(() => reuniaoForm(tr.dataset.reu)));
   $$('#cpF [data-nreu]').forEach(tr => tr.onclick = () => sairTela(() => reuniaoForm(null, tr.dataset.nreu, 'Ordinária')));
   if ($('#cExtra')) $('#cExtra').onclick = () => sairTela(() => reuniaoForm(null, hoje(), 'Extraordinária'));
-  if (!pode) $$('#cpF input,#cpF textarea,#cpF select,#cpF .add,#cpF [data-del],#cpF [data-rmc],#cpF #cAddC,#cpF #cCal').forEach(x => x.disabled = true);
+  if (!pode) $$('#cpF input,#cpF textarea,#cpF select,#cpF .add,#cpF [data-del],#cpF [data-rmc],#cpF #cAddC,#cpF #cCal,#cpF #cTrC,#cpF #cTrR').forEach(x => x.disabled = true);
   const volta = () => sairTela(cipaLista);
   $('#cBack').onclick = volta; $('#cBack0').onclick = volta;
   if ($('#cSave')) $('#cSave').onclick = async () => { if (!(await salvaProc())) return; rerender(CIPA_ETAPA); const n = sinaisAbertos(d).length; if (n) toast(`Processo salvo, mas há ${n} data(s) fora do que a NR-5 pede. Veja os avisos embaixo das datas.`, 6000); };
@@ -3231,12 +3247,18 @@ function acaoTr(r) {
 const cfgTr = emp => (trRegs('cfg', emp)[0] || { dados: { k: 'cfg', modo: 'func', fora: [] } }).dados;
 const soDig = t => String(t || '').replace(/\D/g, ''), fmtCpf = t => { const n = soDig(t); return n.length === 11 ? n.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4') : String(t || '').trim(); };
 const chNome = t => norm(String(t || '')).replace(/\s+/g, ' ').trim();
-const eventosTr = emp => S.registros.filter(r => r.modulo === 'treinamento' && !r.excluido && r.empresa === emp && (r.dados.k === 'hist' || (r.dados.k === 'turma' && r.dados.presOkEm && r.dados.status !== 'Cancelada')));
+const cursoCipa = () => curso('curso-cipa') || cursos().find(c => /\bcipa\b/.test(norm(c.dados.nome)));
+const cipaTr = r => r.modulo === 'cipa' && !r.excluido && r.dados.tipo === 'processo' && (r.dados.treino || {}).concluidoEm && r.dados.resultado;
+/* treinamento da CIPA concluído no processo: entra aqui como evento calculado, sem criar outro registro */
+const eventosCipa = emp => S.registros.filter(r => r.empresa === emp && cipaTr(r)).map(r => { const d = Object.assign({ candidatos: [] }, r.dados, { posse: r.dados.posse || {} }), t = d.treino, c = cursoCipa(), f = n => ((d.candidatos || []).find(x => x.nome === n) || {}).funcao || '';
+  return { id: r.id, empresa: emp, modulo: 'treinamento', cipa: true, dados: { k: 'hist', curso: c ? c.dados.nome : 'CIPA', cursoId: c ? c.id : 'curso-cipa', data: t.ini, dataFim: t.fim || '', carga: t.carga, local: t.local, meses: '', participantes: membrosCipa(d).filter(m => (t.presentes || {})[m.nome]).map(m => ({ nome: m.nome, cpf: '', rg: '', funcao: m.rep === 'Empregados' ? f(m.nome) : '' })) } }; });
+const eventosTr = emp => S.registros.filter(r => r.modulo === 'treinamento' && !r.excluido && r.empresa === emp && (r.dados.k === 'hist' || (r.dados.k === 'turma' && r.dados.presOkEm && r.dados.status !== 'Cancelada'))).concat(eventosCipa(emp));
 /* junta turmas, lançamentos antigos e datas da matriz; guarda o resultado até os registros mudarem */
 let MEMO_TR = {}; const memoTr = () => MEMO_TR.r === S.registros ? MEMO_TR : (MEMO_TR = { r: S.registros, v: {} });
 function baseTr(emp) {
   const mm = memoTr(); if (mm.v[emp]) return mm.v[emp];
   const cfg = cfgTr(emp), mat = matTr(emp), cad = pessoasTr(emp), ev = eventosTr(emp), m = new Map(), ps = new Map(), cpfDe = {}, pres = d => (d.participantes || []).filter(p => d.k === 'hist' || p.ok), fora = new Set(cfg.fora || []);
+  const evC = ev.find(r => r.cipa); if (evC && !mat.cursos.includes(evC.dados.cursoId)) mat.cursos = mat.cursos.concat(evC.dados.cursoId);   // a coluna CIPA aparece mesmo se tiver sido tirada da matriz
   cad.concat(ev.flatMap(r => pres(r.dados))).forEach(p => { if (soDig(p.cpf).length === 11) cpfDe[chNome(p.nome)] = soDig(p.cpf); });
   const pkDe = p => soDig(p.cpf).length === 11 ? soDig(p.cpf) : cpfDe[chNome(p.nome)] || chNome(p.nome);
   const gente = (p, cargo) => { const pk = pkDe(p); let a = ps.get(pk); if (!a) ps.set(pk, a = { pk, nome: p.nome, cpf: '', cargo: '', mais: p.mais || [], pks: [] }); a.cpf = a.cpf || p.cpf || ''; a.cargo = a.cargo || cargo || ''; [pk, chNome(p.nome)].forEach(k => { if (!a.pks.includes(k)) a.pks.push(k); }); return a; };
@@ -3256,7 +3278,7 @@ function validTr(emp, comFora) {
   const or = x => x.falta ? '8' : x.venc || '9'; return l.filter(x => comFora ? fora(x) : !fora(x)).sort((a, b) => or(a).localeCompare(or(b)) || String(a.pessoa || '').localeCompare(b.pessoa || '', 'pt-BR'));
 }
 const stTr = x => { const v = x.venc; return x.falta ? ['s-nc', 'A fazer', 4] : !v ? (x.semVal ? ['s-ab', 'Definir validade', 5] : ['s-na', 'Não vence', 3]) : v < hoje() ? ['s-nc', 'Vencido', 0] : v <= addDias(hoje(), DIAS_AVISO) ? ['s-ab', v === hoje() ? 'Vence hoje' : `Vence em ${difDias(hoje(), v)} dia(s)`, 1] : ['s-ok', 'Em dia', 2]; };
-const empsTr = () => [...new Set(S.registros.filter(r => r.modulo === 'treinamento' && !r.excluido && (r.dados.k === 'hist' || r.dados.k === 'pessoas' || (r.dados.k === 'turma' && r.dados.presOkEm))).map(r => r.empresa))].filter(id => empresa(id));
+const empsTr = () => [...new Set(S.registros.filter(r => r.modulo === 'treinamento' && !r.excluido && (r.dados.k === 'hist' || r.dados.k === 'pessoas' || (r.dados.k === 'turma' && r.dados.presOkEm)) || cipaTr(r)).map(r => r.empresa))].filter(id => empresa(id));
 const resumoTr = () => empsTr().map(id => { const v = validTr(id).map(x => stTr(x)[2]), n = k => v.filter(x => x === k).length; return { id, total: v.length, venc: n(0), prox: n(1), falta: n(4) }; }).sort((a, b) => b.venc - a.venc || b.prox - a.prox || nomeEmp(empresa(a.id)).localeCompare(nomeEmp(empresa(b.id)), 'pt-BR'));
 
 /* ---------- matriz de treinamento (empresas acompanhadas por funcionário) ----------
@@ -3530,15 +3552,15 @@ function trValEmp() {
   const l = v.filter(x => (TRV.f === 'todos' || String(stTr(x)[2]) === TRV.f) && (!q || norm([x.pessoa, x.funcao, x.curso].join(' ')).includes(q)));
   $('#trC').innerHTML = `<div class="f" style="margin-bottom:16px"><label>Como acompanhar esta empresa</label><div class="opts">${[['func', 'Por funcionário'], ['curso', 'Pela última data de cada curso']].map(([k, t]) => `<label><input type="radio" name="vM" value="${k}" ${cfg.modo === k ? 'checked' : ''} ${ed ? '' : 'disabled'}>${t}</label>`).join('')}</div></div>
    <div class="toolbar"><input id="vB" placeholder="Buscar${func ? ' por nome, função ou curso' : ' curso'}…" value="${esc(TRV.q)}"><select id="vF" aria-label="Situação">${[['todos', 'Todas as situações'], ['0', 'Vencidos'], ['1', `Vencem em até ${DIAS_AVISO} dias`], ['2', 'Em dia'], ['4', 'Obrigatórios a fazer'], ['3', 'Não vencem']].map(([k, t]) => `<option value="${k}" ${TRV.f === k ? 'selected' : ''}>${t}</option>`).join('')}</select><div class="sp"></div>${v.length ? '<button id="vP"><em class="i i-doc"></em> PDF</button>' : ''}${ed ? '<button id="vH">+ Treinamento já realizado</button>' : ''}</div>
-   ${l.length ? `<div style="overflow:auto"><table class="list"><thead><tr>${func ? '<th>Funcionário</th>' : ''}<th>Treinamento</th><th class="hide-m">Realizado em</th><th>Vencimento</th><th>Situação</th></tr></thead><tbody>${l.map(x => { const s = stTr(x); return `<tr class="cl" data-x="${v.indexOf(x)}">${func ? `<td><b>${esc(x.pessoa)}</b>${x.funcao ? `<br><span class="hint">${esc(x.funcao)}</span>` : ''}</td>` : ''}<td>${func ? esc(x.curso) : `<b>${esc(x.curso)}</b>`}</td><td class="hide-m">${x.data ? fmtD(x.data) : '—'}</td><td>${x.venc ? fmtD(x.venc) : '—'}</td><td><span class="tag ${s[0]}">${s[1]}</span></td></tr>`; }).join('')}</tbody></table></div>` : `<div class="empty">${v.length ? 'Nada neste filtro.' : 'Nenhum treinamento no controle desta empresa. As turmas entram sozinhas quando as presenças são confirmadas; os treinamentos antigos entram pelo botão "+ Treinamento já realizado".'}</div>`}
+   ${l.length ? `<div style="overflow:auto"><table class="list"><thead><tr>${func ? '<th>Funcionário</th>' : ''}<th>Treinamento</th><th class="hide-m">Realizado em</th><th>Vencimento</th><th>Situação</th></tr></thead><tbody>${l.map(x => { const s = stTr(x); return `<tr class="cl" data-x="${v.indexOf(x)}">${func ? `<td><b>${esc(x.pessoa)}</b>${x.funcao ? `<br><span class="hint">${esc(x.funcao)}</span>` : ''}</td>` : ''}<td>${func ? esc(x.curso) : `<b>${esc(x.curso)}</b>`}</td><td class="hide-m">${x.data ? fmtD(x.data) : '—'}</td><td>${x.venc ? fmtD(x.venc) : '—'}</td><td><span class="tag ${s[0]}">${s[1]}</span></td></tr>`; }).join('')}</tbody></table></div>` : `<div class="empty">${v.length ? 'Nada neste filtro.' : 'Nenhum treinamento no controle desta empresa. As turmas entram sozinhas quando as presenças são confirmadas, e o treinamento da CIPA, quando é concluído no processo; os treinamentos antigos entram pelo botão "+ Treinamento já realizado".'}</div>`}
    ${fora.length ? `<details class="sec" style="margin-top:20px"><summary>Fora do acompanhamento · ${fora.length}</summary><div style="padding:0 20px 16px">${fora.map((x, i) => `<div class="tob">${esc([x.pessoa, x.curso].filter(Boolean).join(' · '))}${ed ? ` <button class="lnk" data-vv="${i}">Voltar a acompanhar</button>` : ''}</div>`).join('')}</div></details>` : ''}`;
   const salvaCfg = async m => { const r = trRegs('cfg', E)[0]; await salvarRegistro('treinamento', r ? r.id : 'trcfg-' + E, hoje(), Object.assign({ fora: [] }, cfg, { k: 'cfg' }, m), E); trValEmp(); };
   $$('input[name=vM]').forEach(x => x.onchange = () => salvaCfg({ modo: x.value })); $('#vB').oninput = e => { TRV.q = e.target.value; const p = e.target.selectionStart; trValEmp(); $('#vB').focus(); $('#vB').setSelectionRange(p, p); }; $('#vF').onchange = e => { TRV.f = e.target.value; trValEmp(); };
   if ($('#vH')) $('#vH').onclick = () => histForm(E); if ($('#vP')) $('#vP').onclick = () => pdfValid(E, l);
   $$('[data-vv]').forEach(b => b.onclick = () => { const x = fora[+b.dataset.vv]; salvaCfg({ fora: (cfg.fora || []).filter(k => k !== x.key && !(x.g ? x.g.pks : []).some(z => k === 'f:' + z || k === 'p:' + z + '|' + x.cursoId)) }); });
   $$('tr[data-x]').forEach(t => t.onclick = () => { const x = v[+t.dataset.x], h = eventosTr(E).filter(r => r.dados.cursoId === x.cursoId && (!x.pk || (r.dados.participantes || []).some(p => (r.dados.k === 'hist' || p.ok) && (chNome(p.nome) === chNome(x.pessoa) || soDig(p.cpf) === x.pk)))).slice().sort((a, b) => fimTr(b.dados).localeCompare(fimTr(a.dados)));
-    dialogo(`<h3 style="margin-top:0">${esc(x.pessoa || x.curso)}</h3>${x.pessoa ? `<p>${esc(x.curso)}${x.funcao ? ` · ${esc(x.funcao)}` : ''}</p>` : ''}<p class="hint">Histórico</p>${h.map(r => `<div class="tob"><button class="lnk" data-hh="${esc(r.id)}">${fmtD(fimTr(r.dados))}</button> ${r.dados.k === 'turma' && r.dados.certEm && x.pk && ed ? `<button class="sm" data-hr="${esc(r.id)}">Reimprimir certificado</button>` : ''}${blocoAnx(r.dados.anexos)}<span>${vencTr(r.dados) ? 'vence em ' + fmtD(vencTr(r.dados)) : 'sem vencimento'} · ${r.dados.k === 'hist' ? 'lançado como já realizado' : 'turma do portal'}</span></div>`).join('') || (x.falta ? 'Obrigatório, ainda não feito.' : `Feito em ${fmtD(x.data)}, lançado na matriz.`)}
-     ${ed ? `<p class="hint" style="margin-top:14px">Saiu da empresa ou não precisa mais?</p><div class="cbtns">${x.pk ? '<button class="sm" data-pa="f">Parar de acompanhar o funcionário</button>' : ''}<button class="sm" data-pa="k">Parar de acompanhar ${x.pk ? 'só este curso' : 'este curso'}</button></div>` : ''}<div class="dlgbar"><button id="hX">Fechar</button></div>`, fim => { $('#hX').onclick = () => fim(); $$('[data-pa]').forEach(b => b.onclick = () => { fim(); salvaCfg({ fora: (cfg.fora || []).concat(b.dataset.pa === 'f' ? 'f:' + x.pk : x.key) }); toast('Fora do acompanhamento'); }); $$('[data-hr]').forEach(b => b.onclick = () => { const t = S.registros.find(y => y.id === b.dataset.hr), p = t.dados.participantes.find(p => p.ok && (soDig(p.cpf) === x.pk || chNome(p.nome) === chNome(x.pessoa))); fim(); reimprime(t, [p]); }); $$('#dlgB [data-xb]').forEach(b => b.onclick = () => { fim(); verArquivo(b.dataset.xb, b.dataset.nm); }); $$('[data-hh]').forEach(b => b.onclick = () => { const r = S.registros.find(y => y.id === b.dataset.hh); fim(); r.dados.k === 'hist' ? histForm(E, r) : trVer(r.id); }); }); });
+    dialogo(`<h3 style="margin-top:0">${esc(x.pessoa || x.curso)}</h3>${x.pessoa ? `<p>${esc(x.curso)}${x.funcao ? ` · ${esc(x.funcao)}` : ''}</p>` : ''}<p class="hint">Histórico</p>${h.map(r => `<div class="tob"><button class="lnk" data-hh="${esc(r.id)}">${fmtD(fimTr(r.dados))}</button> ${r.dados.k === 'turma' && r.dados.certEm && x.pk && ed ? `<button class="sm" data-hr="${esc(r.id)}">Reimprimir certificado</button>` : ''}${blocoAnx(r.dados.anexos)}<span>${vencTr(r.dados) ? 'vence em ' + fmtD(vencTr(r.dados)) : 'sem vencimento'} · ${r.cipa ? 'processo da CIPA' : r.dados.k === 'hist' ? 'lançado como já realizado' : 'turma do portal'}</span></div>`).join('') || (x.falta ? 'Obrigatório, ainda não feito.' : `Feito em ${fmtD(x.data)}, lançado na matriz.`)}
+     ${ed ? `<p class="hint" style="margin-top:14px">Saiu da empresa ou não precisa mais?</p><div class="cbtns">${x.pk ? '<button class="sm" data-pa="f">Parar de acompanhar o funcionário</button>' : ''}<button class="sm" data-pa="k">Parar de acompanhar ${x.pk ? 'só este curso' : 'este curso'}</button></div>` : ''}<div class="dlgbar"><button id="hX">Fechar</button></div>`, fim => { $('#hX').onclick = () => fim(); $$('[data-pa]').forEach(b => b.onclick = () => { fim(); salvaCfg({ fora: (cfg.fora || []).concat(b.dataset.pa === 'f' ? 'f:' + x.pk : x.key) }); toast('Fora do acompanhamento'); }); $$('[data-hr]').forEach(b => b.onclick = () => { const t = S.registros.find(y => y.id === b.dataset.hr), p = t.dados.participantes.find(p => p.ok && (soDig(p.cpf) === x.pk || chNome(p.nome) === chNome(x.pessoa))); fim(); reimprime(t, [p]); }); $$('#dlgB [data-xb]').forEach(b => b.onclick = () => { fim(); verArquivo(b.dataset.xb, b.dataset.nm); }); $$('[data-hh]').forEach(b => b.onclick = () => { const r = S.registros.find(y => y.id === b.dataset.hh); fim(); if (r.modulo === 'cipa') return escolher(E, true).then(() => cipaProc(r.id, 5)); r.dados.k === 'hist' ? histForm(E, r) : trVer(r.id); }); }); });
 }
 function histForm(E, r) {
   const d = r ? r.dados : { cursoId: '', data: '', meses: '', participantes: [] }, func = cfgTr(E).modo !== 'curso', ed = edTr();
