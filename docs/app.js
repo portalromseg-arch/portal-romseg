@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.32';
+const VERSAO_APP = '0.20.33';
 const VERSAO_SERVIDOR = 19;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -2337,7 +2337,7 @@ const inp = (p, label, cls = 'c4', type = 'text', extra = '') => `<div class="f 
 const txa = (p, label, cls = 'c12', rows = 3) => `<div class="f ${cls}"><label>${label}</label><textarea data-p="${p}" rows="${rows}">${esc(getPath(PROC, p))}</textarea></div>`;
 function renderProc() {
   const d = PROC, pode = podeProc(), reus = d.id ? reunioesDe(d.id) : [], urnas = d.id ? urnasDe(d.id) : [];
-  d.urnasAbertas = urnas.some(u => u.dados.status !== 'encerrada');
+  d.urnasAbertas = urnas.some(u => u.dados.status !== 'encerrada'); sugereMesa(d);
   const et = etapasCipa(d, reus);
   if (CIPA_ETAPA == null) { const i = et.findIndex(x => x !== 'ok'); CIPA_ETAPA = i < 0 ? 6 : i; }
   const sec = (i, corpo) => `<details class="sec cet" data-et="${i}" ${CIPA_ETAPA === i ? 'open' : ''}><summary><span class="cnum ${et[i]}">${et[i] === 'ok' ? '✓' : i + 1}</span><b>${ETAPAS_CIPA[i]}</b><span class="tag ${TAG_ET[et[i]][0]}">${TAG_ET[et[i]][1]}</span></summary><div class="in">${corpo}</div></details>`;
@@ -2458,12 +2458,24 @@ function totaisUrnas(urnas) {
   urnas.forEach(u => { Object.entries(u.dados.votos || {}).forEach(([k, n]) => v[k] = (v[k] || 0) + n); (u.dados.votantes || []).forEach(x => votantes.push(x)); });
   return { votos: v, votantes };
 }
+/* mesa da eleição: vem sugerida com a comissão eleitoral (quem tem função de presidente/secretário; senão, o 1º e o 2º nomes).
+   Acompanha a comissão enquanto ninguém trocar o nome sugerido. */
+function sugereMesa(d) {
+  const el = d.eleicao; if (d.resultado || !el) return;
+  const l = (d.comissao || []).filter(c => String(c.nome || '').trim()), f = c => norm(String(c.funcao || ''));
+  const pres = l.find(c => /president/.test(f(c)) && !/vice/.test(f(c))) || l.find(c => !/secret/.test(f(c))) || l[0], sec = l.find(c => c !== pres && /secret/.test(f(c))) || l.find(c => c !== pres);
+  const sug = el.sug || {}, novo = { mesaPres: pres ? pres.nome.trim() : '', mesaSec: sec ? sec.nome.trim() : '' };
+  Object.keys(novo).forEach(k => { if (!el[k] || el[k] === sug[k]) el[k] = novo[k]; });
+  el.sug = novo;
+}
 function etapa4(urnas) {
   const d = PROC, el = d.eleicao, tv = totaisUrnas(urnas), emp = +d.empregados || 0, pct = emp ? tv.votantes.length / emp * 100 : 0;
   const minhaId = localStorage.getItem('urna:' + d.id);
   const minha = urnas.find(u => u.id === minhaId && u.dados.status !== 'encerrada');
   const todasEnc = urnas.length && urnas.every(u => u.dados.status === 'encerrada');
-  return `${inp('empregados', 'Efetivo de empregados (quórum)', 'c4', 'number')}${inp('eleicao.mesaPres', 'Presidente da mesa', 'c4')}${inp('eleicao.mesaSec', 'Secretária(o) da mesa', 'c4')}
+  return `${inp('empregados', 'Efetivo de empregados (quórum)', 'c4', 'number')}${inp('eleicao.mesaPres', 'Presidente da mesa', 'c4', 'text', 'list="lsMesa" autocomplete="off"')}${inp('eleicao.mesaSec', 'Secretária(o) da mesa', 'c4', 'text', 'list="lsMesa" autocomplete="off"')}
+   <datalist id="lsMesa">${d.comissao.filter(c => c.nome).map(c => `<option value="${esc(c.nome)}">`).join('')}</datalist>
+   ${d.resultado ? '' : `<div class="c12 hint" style="margin-top:-6px">${d.comissao.some(c => c.nome) ? 'Sugestão com os nomes da comissão eleitoral. Se for outra pessoa, é só trocar.' : 'Preencha a comissão eleitoral na etapa 1 para os nomes virem sugeridos aqui.'}</div>`}
    <div class="f c12"><label>Lista de eleitores (opcional – um nome por linha; ajuda a mesa a localizar o eleitor)</label><textarea data-p="eleitores" rows="3" placeholder="Cole aqui a lista de empregados">${esc(d.eleitores)}</textarea></div>
    <div class="c12 curnas">
     <div class="cpart"><div><b>${tv.votantes.length}</b> de ${emp || '—'} empregados votaram${emp ? ` · <b>${pct.toFixed(1).replace('.', ',')}%</b>` : ''}</div>
@@ -2556,7 +2568,9 @@ function ligaProc(pode, urnas, reus) {
   $$('#cpF [data-ck]').forEach(el => el.onchange = () => { d[el.dataset.ck] = el.checked; SUJO = true; rerender(CIPA_ETAPA); });
   $$('#cpF [data-c]').forEach(el => el.oninput = () => { const [i, k] = el.dataset.c.split('.'); d.candidatos[+i][k] = el.value; SUJO = true; if (el.type === 'date') sinaliza(pode, rerender); });
   $$('#cpF [data-tp]').forEach(el => el.onchange = () => { d.treino.presentes[el.dataset.tp] = el.checked; SUJO = true; });
-  $$('#cpF details.cet').forEach(x => x.addEventListener('toggle', () => { if (x.open) CIPA_ETAPA = +x.dataset.et; }));
+  $$('#cpF details.cet').forEach(x => x.addEventListener('toggle', () => { if (!x.open) return; CIPA_ETAPA = +x.dataset.et;
+    if (CIPA_ETAPA === 3) { sugereMesa(d); ['mesaPres', 'mesaSec'].forEach(k => { $(`#cpF [data-p="eleicao.${k}"]`).value = d.eleicao[k] || ''; }); $('#lsMesa').innerHTML = d.comissao.filter(c => c.nome).map(c => `<option value="${esc(c.nome)}">`).join(''); }   // a comissão pode ter mudado na etapa 1
+  }));
   $$('#cpF .cstep [data-go]').forEach(b => b.onclick = () => { CIPA_ETAPA = +b.dataset.go; renderProc(); const s = $(`details[data-et="${CIPA_ETAPA}"]`); if (s) s.scrollIntoView({ behavior: 'smooth' }); });
   linhasEdit($('#cCom'), d.comissao, [['nome', 'Nome'], ['funcao', 'Função']], { nome: '', funcao: '' }, '+ Membro da comissão');
   linhasEdit($('#cLoc'), d.edital.locais, [['local', 'Local (ex.: Escritório)'], ['ini', 'Início', 'time'], ['fim', 'Término', 'time']], { local: '', ini: '', fim: '' }, '+ Local/horário');
