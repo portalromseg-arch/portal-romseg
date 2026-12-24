@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.80';
+const VERSAO_APP = '0.20.81';
 const VERSAO_SERVIDOR = 28;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -298,7 +298,14 @@ async function limpaCliente() {
   await DB.limpar('usuarios'); for (const m of await DB.all('midias')) if (!fica.has(m.chave)) await DB.del('midias', m.chave);
 }
 /* Menu fixo: lateral no computador, embaixo no celular. "qual" marca a área em que a pessoa está. */
-let AREA = 'mural';
+let AREA = 'mural', DENTRO = false, MODAT = '';   // DENTRO: há uma empresa aberta; MODAT: módulo aberto, destacado no menu lateral
+/* módulos da empresa que a pessoa pode abrir, e a tela de cada um */
+const modsPode = () => MODS.filter(m => (m.id !== 'tarefa' || perm().tar) && (m.id !== 'treinamento' || perm().trei));
+const abreMod = k => ({ plano, rio: () => { RQ = ''; rioLista(); }, validade: validades, inspecao: inspLista, cipa: cipaLista, auditoria: compLista, extintor: () => { XF = XQ = ''; extLista(); }, indicador: indLista, tarefa: () => tarLista(S.empresaId), treinamento: () => trTela(S.empresaId) })[k]();
+const MOD_CURTO = { rio: 'Acidentes (RIO)', inspecao: 'Inspeções', validade: 'Validades', plano: 'Plano de ação' };
+function modAt(k) { if (ehCliente()) return; MODAT = k; DENTRO = true; menu('empresa'); }
+const subMenu = () => { const e = AREA === 'empresa' && DENTRO && !ehCliente() && empresa(S.empresaId); if (!e) return '';
+  return `<div class="subm" role="group" aria-label="Módulos de ${esc(nomeEmp(e))}"><button class="sme${MODAT ? '' : ' on'}" data-sub="" ${MODAT ? '' : 'aria-current="page"'}>${esc(nomeEmp(e))}</button>${modsPode().map(m => [m, MOD_CURTO[m.id] || m.nome]).sort((a, b) => a[1].localeCompare(b[1], 'pt-BR')).map(([m, n]) => `<button class="${m.id === MODAT ? 'on' : ''}" ${m.id === MODAT ? 'aria-current="page"' : ''} data-sub="${m.id}">${esc(n)}</button>`).join('')}</div>`; };
 function menu(qual) {
   if (qual) AREA = qual;
   document.body.classList.remove('entrada');
@@ -306,7 +313,8 @@ function menu(qual) {
     ['check', 'Tarefas', perm().tar, ehTec() ? '' : 'so-d'], ['cap', 'Treinamentos', perm().trei && !ehTec(), 'so-d'], ['escudo', 'Controle interno', perm().interno, 'so-d'], ['ajuste', 'Administração', isAdm(), 'so-d'], ['mais', 'Mais', 1, 'so-m']].filter(x => x[2]);
   const mob = ehCliente() ? AREA : AREA === 'ajuste' || AREA === 'escudo' || (AREA === 'check' && !ehTec()) || AREA === 'cap' ? 'mais' : AREA, pend = isAdm() ? pendUsr() : 0, nSol = isAdm() ? solAbertas().length : 0;
   $('#menuI').classList.toggle('dois', itens.length === 2); $('#menuI').style.setProperty('--n', itens.filter(x => !/so-d/.test(x[3])).length);
-  $('#menuI').innerHTML = itens.map(([k, l, , c]) => `<button class="${c} ${k === AREA || (k === 'mais' && k === mob) ? 'on' : k === mob ? 'on-m' : ''}" ${k === AREA ? 'aria-current="page"' : ''} data-ir="${k}"><em class="i i-${k}"></em><span>${l}</span>${pend && (k === 'ajuste' || k === 'mais') ? `<span class="n">${pend}</span>` : ''}${nSol && k === 'cal' ? `<span class="n">${nSol}</span>` : ''}</button>`).join('');
+  $('#menuI').innerHTML = itens.map(([k, l, , c]) => `<button class="${c} ${k === AREA || (k === 'mais' && k === mob) ? 'on' : k === mob ? 'on-m' : ''}" ${k === AREA ? 'aria-current="page"' : ''} data-ir="${k}"><em class="i i-${k}"></em><span>${l}</span>${pend && (k === 'ajuste' || k === 'mais') ? `<span class="n">${pend}</span>` : ''}${nSol && k === 'cal' ? `<span class="n">${nSol}</span>` : ''}</button>${k === 'empresa' ? subMenu() : ''}`).join('');
+  $$('#menuI [data-sub]').forEach(b => b.onclick = () => sairTela(() => b.dataset.sub ? abreMod(b.dataset.sub) : home()));
   $('#topoNome').textContent = (S.user || {}).nome || '';
   $('#bQuem').innerHTML = `<b>${esc((S.user || {}).nome)}</b><span>${esc((S.user || {}).perfil)}</span>`;
   const ir = { mural: () => { MW = ''; mural(); }, empresa: telaEmpresas, cal: () => { CW = segunda(hoje()); cronograma(); }, graf: indLista, auditoria: compLista, extintor: () => { XF = XQ = ''; extLista(); }, ajuste: administracao, escudo: interno, check: () => tarLista(''), cap: () => trTela(''), mais: telaMais };
@@ -441,7 +449,7 @@ async function sair() {
 let BUSCA = '';
 async function telaEmpresas() {
   if (S.token && ehCliente()) return indLista();
-  VIEW = telaEmpresas; SUJO = false; menu('empresa');
+  VIEW = telaEmpresas; SUJO = false; DENTRO = false; menu('empresa');
   $('#empTopo').textContent = 'Escolha a empresa';
   const rec = ((await kv.get('recentes')) || []).map(empresa).filter(Boolean);
   const q = norm(BUSCA).trim(), qd = q.replace(/\D/g, '');
@@ -479,7 +487,7 @@ function servicosEmp() {
 }
 function empresasTodas() {
   if (ehCliente()) return indLista();
-  VIEW = empresasTodas; menu('empresa'); $('#empTopo').textContent = 'Todas as empresas';
+  VIEW = empresasTodas; DENTRO = false; menu('empresa'); $('#empTopo').textContent = 'Todas as empresas';
   const adm = isAdm(), sv = servicosEmp(), q = norm(TE.q).trim(), nd = '—nd', atual = e => Object.assign({ tipoCliente: tipoCli(e), periodicidade: e.periodicidade || '' }, TEA[e.id]);
   const sug = S.empresas.filter(e => !e.tipoCliente && tipoCli(e) && !TEA[e.id]);
   const l = S.empresas.filter(e => { const a = { t: tipoCli(e), p: e.periodicidade || '' };   // filtra pelo que está salvo: a linha não some enquanto é ajustada
@@ -576,7 +584,7 @@ function empresaForm(e, ficar) {
   });
 }
 async function escolher(id, semAbrir) {
-  S.empresaId = id; BUSCA = ''; menu('empresa');
+  S.empresaId = id; BUSCA = ''; DENTRO = true; MODAT = ''; menu('empresa');
   await kv.set('empresa', id);
   const rec = ((await kv.get('recentes')) || []).filter(x => x !== id); rec.unshift(id);
   await kv.set('recentes', rec.slice(0, 8));
@@ -588,12 +596,11 @@ const MODS = [
   { id: 'rio', ic: 'rio', nome: 'Investigação de acidentes (RIO)', desc: 'Acidentes, incidentes e desvios críticos', ok: true },
   { id: 'cipa', ic: 'cipa', nome: 'Processo da CIPA', desc: 'Eleição eletrônica, posse, reuniões e treinamento', ok: true },
   { id: 'inspecao', ic: 'inspecao', nome: 'Inspeções (check lists)', desc: 'Posto, GRO e auditoria geral por NR, com gráfico e PDF', ok: true },
-  { id: 'auditoria', ic: 'auditoria', nome: 'Patrulha', desc: 'Ocorrências com foto, relatório para o cliente e plano de ação', ok: true },
-  { id: 'comportamental', ic: 'user', nome: 'Auditoria comportamental', desc: 'Observação das pessoas no trabalho; os desvios vão para os indicadores', ok: true },
+  { id: 'auditoria', ic: 'auditoria', nome: 'Auditorias de segurança', desc: 'Auditoria comportamental e patrulha, com relatório e plano de ação', ok: true },
   { id: 'extintor', ic: 'extintor', nome: 'Extintores e hidrantes', desc: 'Opcional: cadastro, validades e inspeção mensal', ok: true },
   { id: 'validade', ic: 'cal', nome: 'Controle de validades', desc: 'PGR, PCMSO, laudos, AVCB, brigada', ok: true },
   { id: 'plano', ic: 'plano', nome: 'Plano de ação integrado', desc: 'Todas as ações da empresa', ok: true },
-  { id: 'treinamento', ic: 'cap', nome: 'Treinamentos', desc: 'Turmas, certificados e controle de validade', ok: true },
+  { id: 'treinamento', ic: 'cap', nome: 'Treinamentos da empresa', desc: 'Matriz e validades dos funcionários', ok: true },
   { id: 'tarefa', ic: 'check', nome: 'Tarefas (PGR)', desc: 'Etapas, prazos, formulários e aprovação', ok: true },
   { id: 'indicador', ic: 'graf', nome: 'Indicadores', desc: 'Dados mensais da empresa e relatório em PDF', ok: true }
 ].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));   // sempre em ordem alfabética
@@ -610,7 +617,7 @@ let HQ = '', HQE = '';   // quadro aberto na página da empresa e de qual empres
 function home() {
   if (S.token && ehCliente()) return indLista();
   if (!S.empresaId || !empresa(S.empresaId)) return telaEmpresas();
-  VIEW = home; SUJO = false; menu('empresa');
+  VIEW = home; SUJO = false; DENTRO = true; MODAT = ''; menu('empresa');
   const e = empresa(S.empresaId);
   $('#empTopo').textContent = nomeEmp(e);
   const rios = regsEmp('rio'), rasc = rascTodos(e.id), riosAb = rasc.length, riosAc = rios.filter(r => rioSt(r.dados) === 'ac');
@@ -620,7 +627,7 @@ function home() {
   const solEmp = perm().sol ? solTodas().filter(r => r.empresa === e.id && (stSol(r) === 'Pendente' || (r.dados.status !== 'Cancelada' && r.dados.data >= addDias(hoje(), -30)))) : [], solP = solEmp.filter(r => stSol(r) === 'Pendente');
   const exL = extLinhas(S.empresaId), exVe = exL.filter(x => x.venc), exA = exL.filter(x => x.av && !x.venc), exV = exVe.length;
   const val = validadesDe(S.empresaId), vv = val.filter(x => x.st === 'vencido'), va = val.filter(x => x.st === 'avencer');
-  const cipaN = alertasCipa().filter(x => x.emp === e.id && x.atr).length, trN = perm().trei ? validTr(e.id).filter(x => stTr(x)[2] === 0).length : 0, tuN = perm().trei ? trRegs('turma', e.id).map(acaoTr).filter(a => a && a.aviso).length : 0;
+  const cipaN = alertasCipa().filter(x => x.emp === e.id && x.atr).length, trN = perm().trei ? validTr(e.id).filter(x => stTr(x)[2] === 0).length : 0;
   // quadros do topo: tocar abre a lista ali mesmo, e cada linha abre o item
   if (HQE !== e.id) { HQ = ''; HQE = e.id; }
   // executante da solicitação: quem foi escalado no cronograma; antes de alocar, ainda não existe
@@ -647,7 +654,7 @@ function home() {
    ${conflitos ? `<div class="erro"><em class="i i-alerta"></em> ${conflitos} alteração(ões) não puderam ser enviadas. <a href="#" id="lPend">Ver detalhes</a></div>` : ''}
    ${quadroVisitas(e)}
    <div class="grp">Módulos</div>
-   <div class="tiles">${MODS.filter(m => (m.id !== 'tarefa' || perm().tar) && (m.id !== 'treinamento' || perm().trei)).map(m => `<button class="tile ${m.ok ? '' : 'off'}" data-m="${m.id}"><div class="ic"><em class="i i-${m.ic}"></em></div><div><b>${esc(m.nome)}</b><span>${esc(m.desc)}</span></div>${m.id === 'plano' && atr ? `<i class="badge">${atr} atrasada(s)</i>` : m.id === 'cipa' && cipaN ? `<i class="badge">${cipaN} em atraso</i>` : m.id === 'treinamento' && (trN || tuN) ? `<span style="display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end">${trN ? `<i class="badge">${trN} vencido(s)</i>` : ''}${tuN ? `<span class="tag s-ab">${tuN} a preparar</span>` : ''}</span>` : m.id === 'extintor' && exV ? `<i class="badge">${exV} vencido(s)</i>` : m.id === 'validade' && vv.length ? `<i class="badge">${vv.length} vencido(s)</i>` : m.id === 'rio' && riosAb ? `<span class="tag s-ab">${riosAb} em aberto</span>` : m.id === 'rio' && riosAc.length ? `<span class="tag s-pe">${riosAc.length} com ação em aberto</span>` : ''}${m.ok ? SETA : '<span class="hint">Em construção</span>'}</button>`).join('')}</div>`;
+   <div class="tiles">${modsPode().map(m => `<button class="tile ${m.ok ? '' : 'off'}" data-m="${m.id}"><div class="ic"><em class="i i-${m.ic}"></em></div><div><b>${esc(m.nome)}</b><span>${esc(m.desc)}</span></div>${m.id === 'plano' && atr ? `<i class="badge">${atr} atrasada(s)</i>` : m.id === 'cipa' && cipaN ? `<i class="badge">${cipaN} em atraso</i>` : m.id === 'treinamento' && trN ? `<i class="badge">${trN} vencido(s)</i>` : m.id === 'extintor' && exV ? `<i class="badge">${exV} vencido(s)</i>` : m.id === 'validade' && vv.length ? `<i class="badge">${vv.length} vencido(s)</i>` : m.id === 'rio' && riosAb ? `<span class="tag s-ab">${riosAb} em aberto</span>` : m.id === 'rio' && riosAc.length ? `<span class="tag s-pe">${riosAc.length} com ação em aberto</span>` : ''}${m.ok ? SETA : '<span class="hint">Em construção</span>'}</button>`).join('')}</div>`;
   $$('#view [data-sol]').forEach(t => t.onclick = () => solDet(S.registros.find(r => r.id === t.dataset.sol)));
   const abreQ = k => { const y = window.scrollY; HQ = k; home(); window.scrollTo(0, y); };
   $$('#view [data-q]').forEach(b => b.onclick = () => { const k = b.dataset.q; abreQ(HQ === k ? '' : k); const f = $(`[data-q="${k}"]`); if (f) f.focus({ preventScroll: true }); });
@@ -662,8 +669,7 @@ function home() {
   if ($('#bCfgV')) $('#bCfgV').onclick = () => contratoForm(e);
   $$('#qVis [data-v]').forEach(b => b.onclick = () => abrirVisita(S.registros.find(r => r.id === b.dataset.v)));
   if ($('#lPend')) $('#lPend').onclick = ev => { ev.preventDefault(); telaSync(); };
-  const M = { plano: plano, rio: () => { RQ = ''; rioLista(); }, validade: validades, inspecao: inspLista, cipa: cipaLista, auditoria: audLista, comportamental: compLista, extintor: () => { XF = XQ = ''; extLista(); }, indicador: indLista, tarefa: () => tarLista(S.empresaId), treinamento: () => trTela(S.empresaId) };
-  $$('[data-m]').forEach(b => b.onclick = () => M[b.dataset.m] ? M[b.dataset.m]() : toast('Este módulo ainda está em construção.'));
+  $$('[data-m]').forEach(b => b.onclick = () => abreMod(b.dataset.m));
   window.scrollTo(0, 0);
 }
 function topo(t) { return `<div class="ttl"><button id="bVolta"><em class="i i-volta"></em> Voltar</button><h2>${esc(t)}</h2></div>`; }
@@ -671,7 +677,7 @@ async function sairTela(fn) {
   if (SUJO && rioNaoSalvo()) { let ok = false; try { ok = await guardaRasc(); } catch (e) { } if (ok) { SUJO = false; enviaRasc().catch(() => { }); toast('RIO não salvo: ficou em aberto para você continuar neste aparelho.', 5000); return fn(); } }
   if (SUJO && !(await confirma('Há alterações não salvas. Sair mesmo assim?', 'Sair'))) return; SUJO = false; fn(); }
 function ligaVolta(fn) { const b = $('#bVolta'); if (b) b.onclick = () => sairTela(fn || home); }
-function tituloReg(r) { if (!r) return ''; const d = r.dados || {}; return r.modulo === 'extintor' ? (d.k === 'insp' ? 'Inspeção de extintores – ' + mesExt(d.mes) : extNome(d) + ' – ' + (d.local || '')) : r.modulo === 'comportamental' ? 'Auditoria comportamental – ' + fmtD(d.data) + ' – ' + (d.setor || '') : r.modulo === 'riorasc' ? 'RIO em aberto (não salvo)' : r.modulo === 'servico' ? 'Serviço – ' + fmtD(d.data) + ' – ' + nomeEmp(empresa(d.empresa)) : r.modulo === 'agenda' ? 'Cronograma – ' + fmtD(d.data) + ' – ' + ondeVisita(d) : r.modulo === 'treinamento' ? 'Treinamento – ' + (d.curso || d.nome || 'acompanhamento') : r.modulo === 'tarefa' ? 'Tarefa – ' + ((MODELOS_TAR[d.tipo] || {}).nome || '') : r.modulo === 'pgrcampo' ? 'PGR – campo: ' + (d.setor || '') + ' / ' + (d.funcao || '') : r.modulo === 'pgrcliente' ? 'PGR – formulário do cliente' : r.modulo === 'solicitacao' ? 'Solicitação – ' + d.tipo + ' em ' + fmtD(d.data) : r.modulo === 'pendencia' ? 'Pendência – ' + String(d.texto || '').slice(0, 60) : r.modulo === 'interno' ? 'Controle interno – ' + (d.nome || '') : r.modulo === 'indicador' ? 'Dados mensais – ' + mesExt(d.mes) : r.modulo === 'auditoria' ? 'Patrulha – ' + fmtD(d.data) : r.modulo === 'validade' ? 'Validade – ' + (d.doc || '') : r.modulo === 'cipa' ? (d.tipo === 'reuniao' ? 'CIPA – reunião ' + fmtD(d.data) : d.tipo === 'urna' ? 'CIPA – ' + (d.nome || 'urna') : 'CIPA – Gestão ' + (d.gestao || '')) : r.modulo === 'inspecao' ? 'Inspeção – ' + fmtD(d.data) + ' – ' + ((CHECKLISTS[d.modelo] || {}).nome || '') : r.modulo === 'rio' ? 'RIO ' + numStr(d) + ' – ' + (d.tipoOcorr || '') + (d.local ? ' – ' + d.local : '') : d.acao || d.titulo || d.descricao || r.modulo; }
+function tituloReg(r) { if (!r) return ''; const d = r.dados || {}; return r.modulo === 'extintor' ? (d.k === 'insp' ? 'Inspeção de extintores – ' + mesExt(d.mes) : extNome(d) + ' – ' + (d.local || '')) : r.modulo === 'comportamental' ? 'Auditoria comportamental – ' + fmtD(d.data) + ' – ' + (d.setor || '') : r.modulo === 'riorasc' ? 'RIO em aberto (não salvo)' : r.modulo === 'servico' ? 'Serviço – ' + fmtD(d.data) + ' – ' + nomeEmp(empresa(d.empresa)) : r.modulo === 'agenda' ? 'Cronograma – ' + fmtD(d.data) + ' – ' + ondeVisita(d) : r.modulo === 'treinamento' ? 'Treinamento – ' + (d.curso || d.nome || 'acompanhamento') : r.modulo === 'tarefa' ? 'Tarefa – ' + ((MODELOS_TAR[d.tipo] || {}).nome || '') : r.modulo === 'pgrcampo' ? 'PGR – campo: ' + (d.setor || '') + ' / ' + (d.funcao || '') : r.modulo === 'pgrcliente' ? 'PGR – formulário do cliente' : r.modulo === 'solicitacao' ? 'Solicitação – ' + d.tipo + ' em ' + fmtD(d.data) : r.modulo === 'pendencia' ? 'Pendência – ' + String(d.texto || '').slice(0, 60) : r.modulo === 'interno' ? 'Controle interno – ' + (d.nome || '') : r.modulo === 'indicador' ? 'Dados mensais – ' + mesExt(d.mes) : r.modulo === 'auditoria' ? 'Patrulha – ' + fmtD(d.data) : r.modulo === 'validade' ? 'Validade – ' + (d.doc || '') : r.modulo === 'cipa' ? (d.tipo === 'reuniao' ? 'CIPA – reunião ' + fmtD(d.data) : d.tipo === 'urna' ? 'CIPA – ' + (d.nome || 'urna') : d.tipo === 'cipistas' ? 'CIPA – lista de cipistas atuais' : 'CIPA – Gestão ' + (d.gestao || '')) : r.modulo === 'inspecao' ? 'Inspeção – ' + fmtD(d.data) + ' – ' + ((CHECKLISTS[d.modelo] || {}).nome || '') : r.modulo === 'rio' ? 'RIO ' + numStr(d) + ' – ' + (d.tipoOcorr || '') + (d.local ? ' – ' + d.local : '') : d.acao || d.titulo || d.descricao || r.modulo; }
 
 /* ===================== PLANO DE AÇÃO INTEGRADO ===================== */
 const ST_PLANO = ['Aberta', 'Em andamento', 'Concluída'];
@@ -719,7 +725,7 @@ function abreAcao(id, i, volta) {
   r.modulo === 'rio' ? acaoRio(r, +i) : r.modulo === 'auditoria' ? acaoAud(r, +i) : planoForm(r, volta);
 }
 function plano() {
-  VIEW = plano; SUJO = false;
+  VIEW = plano; SUJO = false; modAt('plano');
   const q = norm(PQ);
   const todas = acoesIntegradas();
   const lista = todas.filter(x => {
@@ -954,7 +960,7 @@ const linRasc = x => `<tr class="cl" data-rasc="${esc(x.id)}"><td><b>RIO não sa
 let RF = { q: '', tipo: '', st: '' }, CUR = null, RQ = '';   // RQ: quadro de ações aberto na página do RIO
 
 function rioLista() {
-  VIEW = rioLista; SUJO = false; CUR = null;
+  VIEW = rioLista; SUJO = false; modAt('rio'); CUR = null;
   const rios = regsEmp('rio'), rasc = rascTodos(S.empresaId);
   const cnt = t => rios.filter(r => r.dados.tipoOcorr === t).length;
   const acts = rios.flatMap(r => rioPlano(r.dados).filter(a => a.status !== 'Concluída')), late = acts.filter(a => a.termino && a.termino < hoje()).length;
@@ -1557,7 +1563,7 @@ const nivelPct = p => p == null ? '' : p >= 90 ? 'Bom · 90% ou mais' : p >= 70 
 let INS = null;
 
 function inspLista() {
-  VIEW = inspLista; SUJO = false; INS = null;
+  VIEW = inspLista; SUJO = false; modAt('inspecao'); INS = null;
   const regs = regsEmp('inspecao').sort((a, b) => (b.dados.data || '').localeCompare(a.dados.data || '') || (b.criado || '').localeCompare(a.criado || ''));
   const fin = regs.filter(r => r.dados.status === 'Finalizada'), pcts = fin.map(r => calcInsp(r.dados).pct).filter(p => p != null);
   const media = pcts.length ? pcts.reduce((a, b) => a + b, 0) / pcts.length : null;
@@ -1858,23 +1864,24 @@ let AUD = null;
 const novaOc = () => ({ id: uid(), local: '', desc: '', acao: '', resp: '', prazo: '', status: 'Aberta', foto: null });
 const tagAc = p => p.status === 'Concluída' ? ['s-ok', 'Concluída'] : atrasada(p) ? ['s-nc', 'Atrasada'] : p.status === 'Em andamento' ? ['s-pe', 'Em andamento'] : ['s-ab', 'Aberta'];
 const podeAud = () => !AUD.id || (ehCliente() ? (AUD._reg || {}).criadoPorId === S.user.id : false) || podeEditar({ criadoPor: (AUD._reg || {}).criadoPor, criadoPorId: (AUD._reg || {}).criadoPorId });
-/* no perfil do cliente, "Auditorias" junta a auditoria comportamental e a patrulha */
-function cabAudCli(qual) {
+/* "Auditorias de segurança" junta a auditoria comportamental e a patrulha, em abas */
+const abasAud = qual => `<div class="abas" role="tablist">${[['comp', 'Comportamental'], ['pat', 'Patrulha']].map(([k, t]) => `<button role="tab" aria-selected="${k === qual}" class="${k === qual ? 'on' : ''}" data-aba="${k}">${t}</button>`).join('')}</div>`;
+function cabAud(qual) {
+  if (!ehCliente()) return topo('Auditorias de segurança') + abasAud(qual);
   const minhas = (S.user.empresas || []).map(empresa).filter(Boolean);
-  return `<div class="cab"><div><small>${esc(nomeEmp(empresa(S.empresaId)))}</small><h1>Auditorias</h1></div>${minhas.length > 1 ? `<div class="cbtns"><select id="iE" aria-label="Empresa">${minhas.map(x => `<option value="${esc(x.id)}" ${x.id === S.empresaId ? 'selected' : ''}>${esc(nomeEmp(x))}</option>`).join('')}</select></div>` : ''}</div>
-   <div class="abas" role="tablist">${[['comp', 'Comportamental'], ['pat', 'Patrulha']].map(([k, t]) => `<button role="tab" aria-selected="${k === qual}" class="${k === qual ? 'on' : ''}" data-aba="${k}">${t}</button>`).join('')}</div>`;
+  return `<div class="cab"><div><small>${esc(nomeEmp(empresa(S.empresaId)))}</small><h1>Auditorias de segurança</h1></div>${minhas.length > 1 ? `<div class="cbtns"><select id="iE" aria-label="Empresa">${minhas.map(x => `<option value="${esc(x.id)}" ${x.id === S.empresaId ? 'selected' : ''}>${esc(nomeEmp(x))}</option>`).join('')}</select></div>` : ''}</div>${abasAud(qual)}`;
 }
-function ligaAudCli(volta) {
-  $$('[data-aba]').forEach(b => b.onclick = () => b.dataset.aba === 'pat' ? audLista() : compLista());
+function ligaAud(volta) {
+  $$('[data-aba]').forEach(b => b.onclick = () => b.dataset.aba === 'pat' ? audLista() : compLista()); if (!ehCliente()) return ligaVolta();
   if ($('#iE')) $('#iE').onchange = ev => { S.empresaId = ev.target.value; kv.set('empresa', S.empresaId); volta(); };
 }
 const patVelho = () => { if (!ehCliente() || !(S.versaoServ && S.versaoServ < 26)) return false; toast('A patrulha ainda está sendo liberada. Tente mais tarde.', 6000); return true; };
 function audLista() {
-  VIEW = audLista; SUJO = false; AUD = null;
+  VIEW = audLista; SUJO = false; modAt('auditoria'); AUD = null;
   if (ehCliente()) { menu('auditoria'); $('#empTopo').textContent = nomeEmp(empresa(S.empresaId)); }
   const regs = regsEmp('auditoria').sort((a, b) => (b.dados.data || '').localeCompare(a.dados.data || '') || (b.criado || '').localeCompare(a.criado || ''));
   const oc = regs.flatMap(r => r.dados.itens || []), ab = oc.filter(p => p.acao && p.status !== 'Concluída');
-  $('#view').innerHTML = (ehCliente() ? cabAudCli('pat') : topo('Patrulha')) + `
+  $('#view').innerHTML = cabAud('pat') + `
    <div class="cards"><div class="card"><b>${regs.length}</b><span>Patrulhas</span></div><div class="card"><b>${oc.length}</b><span>Ocorrências</span></div>
     <div class="card"><b>${ab.length}</b><span>Ações em aberto</span></div><div class="card ${ab.some(atrasada) ? 'alert' : ''}"><b>${ab.filter(atrasada).length}</b><span>Ações atrasadas</span></div></div>
    <div class="toolbar"><div style="flex:1"></div>${perm().lancar || ehCliente() ? '<button class="pri" id="bNova">+ Nova patrulha</button>' : ''}</div>
@@ -1884,7 +1891,7 @@ function audLista() {
       <td>${n}${n ? ` <span class="hint">· ${c} concluída(s)</span>` : ''}</td><td><span class="tag ${d.status === 'Finalizada' ? 's-ok' : 's-ab'}">${d.status === 'Finalizada' ? 'Finalizada' : 'Em andamento'}</span></td>
       <td><button class="sm" data-pdf="${esc(r.id)}" title="Baixar PDF" aria-label="Baixar PDF"><em class="i i-doc"></em></button></td></tr>`; }).join('')}
    </tbody></table></div>` : '<div class="empty">Nenhuma patrulha registrada para esta empresa.</div>'}`;
-  if (ehCliente()) ligaAudCli(audLista); else ligaVolta();
+  ligaAud(audLista);
   if ($('#bNova')) $('#bNova').onclick = () => { if (!patVelho()) audForm(); };
   $$('tr[data-id]').forEach(tr => tr.onclick = () => audForm(tr.dataset.id));
   $$('[data-pdf]').forEach(b => b.onclick = async e => { e.stopPropagation(); pdfAud(await carregaAud(b.dataset.pdf)); });
@@ -2038,12 +2045,12 @@ const novoDesv = () => ({ id: uid(), cod: '', qtd: '1', desc: '', resolvido: '',
 const podeComp = () => !CMP.id || (ehCliente() ? (CMP._reg || {}).criadoPorId === S.user.id : podeEditar(CMP._reg || {}));
 function compLista() {
   if (ehCliente()) { const m = S.user.empresas || []; if (!m.includes(S.empresaId)) S.empresaId = m.find(empresa) || m[0] || ''; }
-  VIEW = compLista; SUJO = false; CMP = null; menu(ehCliente() ? 'auditoria' : 'empresa');
+  VIEW = compLista; SUJO = false; modAt('auditoria'); CMP = null; menu(ehCliente() ? 'auditoria' : 'empresa');
   const e = empresa(S.empresaId); $('#empTopo').textContent = nomeEmp(e);
   if (!e) { $('#view').innerHTML = '<div class="empty">Os dados da sua empresa ainda não chegaram a este aparelho. Conecte-se à internet e aguarde a sincronização.</div>'; return; }
   const regs = regsEmp('comportamental').sort((a, b) => (b.dados.data + (b.dados.hora || '')).localeCompare(a.dados.data + (a.dados.hora || '')) || (b.criado || '').localeCompare(a.criado || ''));
   const tot = regs.reduce((a, r) => a + compTot(r.dados), 0), its = regs.flatMap(r => r.dados.itens || []), trat = its.reduce((a, x) => a + (compTrat(x) ? +x.qtd || 0 : 0), 0), atr = its.filter(x => x.resolvido === 'Não' && atrasada(x)).length;
-  $('#view').innerHTML = (ehCliente() ? cabAudCli('comp') : topo('Auditoria comportamental')) + `
+  $('#view').innerHTML = cabAud('comp') + `
    <div class="cards"><div class="card"><b>${regs.length}</b><span>Auditorias</span></div><div class="card"><b>${fmtN(regs.reduce((a, r) => a + (+r.dados.pessoas || 0), 0))}</b><span>Pessoas observadas</span></div>
     <div class="card"><b>${fmtN(tot)}</b><span>Desvios</span></div><div class="card ${atr ? 'alert' : ''}"><b>${tot ? Math.round(trat / tot * 100) + '%' : '—'}</b><span>Tratados${atr ? ` · ${atr} ${atr === 1 ? 'ação atrasada' : 'ações atrasadas'}` : ''}</span></div></div>
    <div class="toolbar"><div style="flex:1"></div><button class="pri" id="bNova">+ Nova auditoria</button></div>
@@ -2052,7 +2059,7 @@ function compLista() {
       return `<tr class="cl" data-id="${esc(r.id)}"><td style="white-space:nowrap">${fmtD(d.data)}${d.hora ? ` <span class="hint">${esc(d.hora)}</span>` : ''}${r._pendente ? ' <span class="tag s-na" title="Ainda não enviada ao servidor"><em class="i i-relogio"></em></span>' : ''}</td><td>${esc(d.setor)}</td><td class="hide-m">${esc(d.auditor) || '—'}</td><td class="hide-m">${fmtN(d.pessoas)}</td>
       <td>${n ? `${fmtN(n)} <span class="tag ${ab ? 's-ab' : 's-ok'}">${ab ? `${fmtN(ab)} a tratar` : 'Tratados'}</span>` : '<span class="tag s-ok">Sem desvio</span>'}</td><td><button class="sm" data-pdf="${esc(r.id)}" title="Baixar PDF" aria-label="Baixar PDF"><em class="i i-doc"></em></button></td></tr>`; }).join('')}
    </tbody></table></div>` : '<div class="empty">Nenhuma auditoria comportamental registrada para esta empresa.</div>'}`;
-  if (ehCliente()) ligaAudCli(compLista); else ligaVolta();
+  ligaAud(compLista);
   $('#bNova').onclick = () => { if (!compVelho()) compForm(); };
   $$('tr[data-id]').forEach(tr => tr.onclick = () => compForm(tr.dataset.id));
   $$('[data-pdf]').forEach(b => b.onclick = async ev => { ev.stopPropagation(); pdfComp(await carregaComp(b.dataset.pdf)); });
@@ -2188,7 +2195,7 @@ const extTagI = y => !y ? '' : y.x.nl === 'Retirado para recarga' ? '<span class
 let XF = '', XQ = '';
 function extLista() {
   if (ehCliente()) { const m = S.user.empresas || []; if (!m.includes(S.empresaId) || !extUsa(S.empresaId)) S.empresaId = m.find(x => empresa(x) && extUsa(x)) || S.empresaId; if (!extUsa(S.empresaId)) return indLista(); }
-  VIEW = extLista; SUJO = false; menu(ehCliente() ? 'extintor' : 'empresa');
+  VIEW = extLista; SUJO = false; modAt('extintor'); menu(ehCliente() ? 'extintor' : 'empresa');
   const e = empresa(S.empresaId), minhas = (S.user.empresas || []).map(empresa).filter(x => x && extUsa(x.id)); $('#empTopo').textContent = nomeEmp(e);
   const todas = extLinhas(S.empresaId), at = todas.filter(x => !x.d.baixado), q = norm(XQ), mm = mesExt(hoje().slice(0, 7)).split(' ')[0].toLowerCase();
   const F = { '': ['Todos', x => !x.d.baixado], falta: [`Falta inspecionar em ${mm}`, x => !x.d.baixado && !x.feita], venc: ['Vencidos ou a vencer', x => x.venc || x.av], nc: ['Com não conformidade', x => !x.d.baixado && x.ab], bx: ['Baixados', x => x.d.baixado] };
@@ -2358,7 +2365,7 @@ let IANO = '';
 const mesLimite = () => ehTeste() ? +hoje().slice(0, 4) + 1 + '-12' : hoje().slice(0, 7);
 function indLista() {
   if (ehCliente()) { const m = S.user.empresas || []; if (!m.includes(S.empresaId)) S.empresaId = m.find(empresa) || m[0] || ''; }
-  VIEW = indLista; SUJO = false; menu(ehCliente() ? 'graf' : 'empresa');
+  VIEW = indLista; SUJO = false; modAt('indicador'); menu(ehCliente() ? 'graf' : 'empresa');
   const e = empresa(S.empresaId), h = hoje(); IANO = IANO || h.slice(0, 4); if (IANO > mesLimite().slice(0, 4)) IANO = h.slice(0, 4); $('#empTopo').textContent = nomeEmp(e);
   if (!e) { $('#view').innerHTML = '<div class="empty">Os dados da sua empresa ainda não chegaram a este aparelho. Conecte-se à internet e aguarde a sincronização.</div>'; return; }
   const regs = {}; regsEmp('indicador').forEach(r => { regs[r.dados.mes] = r; });
@@ -2843,8 +2850,60 @@ function estaveisCipa(empId) {
       if (!a || (x.ate || '9') > (a.ate || '9')) eleitos[k] = Object.assign(x, a && a.ini && (!x.ini || a.ini < x.ini) ? { ini: a.ini } : {}); };
     res.efetivos.forEach((id, i) => poe(id, `${i + 1}º Efetivo eleito`)); res.suplentes.forEach((id, i) => poe(id, `${i + 1}º Suplente eleito`));
   });
+  const man = cipReg(empId); if (man) { const p = man.dados.posse, fim = fimMand(p), ate = addMeses(fim, 12); if (ate >= h) man.dados.l.filter(x => x.rep === 'Empregados').forEach(x => { const k = normNome(x.nome); if (!eleitos[k] || (eleitos[k].ate || '9') < ate) eleitos[k] = { nome: x.nome, funcao: x.funcao || '', gestao: gestaoDe(p), ini: '', cond: x.tipo + ' eleito', fim, ate }; }); }
   const sup = x => /Suplente/.test(x.cond) ? 1 : 0;
   return { eleitos: Object.values(eleitos).sort((a, b) => (b.gestao || '').localeCompare(a.gestao || '') || sup(a) - sup(b) || a.cond.localeCompare(b.cond, 'pt-BR', { numeric: true })), inscritos };
+}
+/* ---------- cipistas atuais ----------
+   Vêm do processo da CIPA (eleitos e indicados, enquanto o mandato vale). Para a empresa que fez a eleição antes do portal, vêm da lista informada
+   em "Listar cipistas atuais": um registro por empresa, cipistas-<empresa>, com { tipo: 'cipistas', posse, treino, l: [{ nome, funcao, rep, tipo, cargo, fez }] }.
+   São eles, e só eles, que precisam do treinamento de CIPA na matriz (baseTr). */
+const cipReg = emp => S.registros.find(r => r.id === 'cipistas-' + emp && r.modulo === 'cipa' && !r.excluido);
+const fimMand = posse => addDias(addMeses(posse, 12), -1);
+function cipistasDe(emp) {
+  const h = hoje(), m = new Map(), man = cipReg(emp), poe = (x, de) => { const k = chNome(x.nome); if (k && !m.has(k)) m.set(k, Object.assign({}, x, de)); };
+  const ps = S.registros.filter(r => r.modulo === 'cipa' && !r.excluido && r.empresa === emp && (r.dados.tipo || 'processo') === 'processo' && r.dados.resultado).sort((a, b) => ((b.dados.posse || {}).data || '9').localeCompare((a.dados.posse || {}).data || '9'));
+  ps.forEach(r => { const d = Object.assign({ candidatos: [] }, r.dados, { posse: r.dados.posse || {} }), pz = prazoEstab(d); if (pz && pz.fim < h) return;
+    membrosCipa(d).forEach(x => poe(Object.assign({ funcao: x.rep === 'Empregados' ? (d.candidatos.find(c => c.nome === x.nome) || {}).funcao || '' : '' }, x), { gestao: d.gestao, fim: pz ? pz.fim : '', proc: r.id })); });
+  // a lista informada vale até o fim do mandato dela ou até a posse de uma gestão feita no portal
+  const vale = man && fimMand(man.dados.posse) >= h && !ps.some(r => { const p = (r.dados.posse || {}).data; return p && p > man.dados.posse && p <= h; });
+  if (vale) man.dados.l.forEach(x => poe(x, { gestao: gestaoDe(man.dados.posse), fim: fimMand(man.dados.posse), lista: true }));
+  return { m, l: [...m.values()], vale: !!vale, proc: ps.some(r => (r.dados.posse || {}).data && prazoEstab(r.dados).fim >= h) };
+}
+const gestaoDe = posse => posse.slice(0, 4) + '/' + (+posse.slice(0, 4) + 1);
+function blocoCipistas() {
+  const c = cipistasDe(S.empresaId), man = cipReg(S.empresaId), pode = !c.proc && (man ? podeEditar(man) : perm().lancar), bot = pode ? `<button class="${c.l.length ? '' : 'pri'}" id="bCip"><em class="i i-cipa"></em> ${c.vale ? 'Alterar a lista' : 'Listar cipistas atuais'}</button>` : '';
+  if (!c.l.length) return `<div class="aviso" style="margin-top:20px"><b>${man ? 'O mandato dos cipistas informados já terminou.' : 'Esta empresa já tem CIPA, com a eleição feita antes do portal?'}</b> Liste os cipistas atuais: são eles que vão aparecer com o treinamento de CIPA obrigatório na matriz.${bot ? `<div style="margin-top:12px">${bot}</div>` : ''}</div>`;
+  return `<div class="grp">Cipistas atuais</div><div style="overflow:auto"><table class="list"><thead><tr><th>Nome</th><th>Representação</th><th class="hide-m">Mandato até</th></tr></thead><tbody>${c.l.map(x => `<tr><td><b>${esc(x.nome)}</b>${x.funcao ? `<br><span class="hint">${esc(x.funcao)}</span>` : ''}</td><td>${repMembro(x)}<br><span class="hint">Gestão ${esc(x.gestao)}${x.lista ? ' · informado na lista' : ''}</span></td><td class="hide-m">${fmtD(x.fim) || 'A definir na posse'}</td></tr>`).join('')}</tbody></table></div>
+   <div class="toolbar" style="margin-top:12px">${bot}<span class="hint">Só eles precisam do treinamento de CIPA na matriz.</span></div>`;
+}
+/* janela para informar a CIPA de quem fez a eleição antes do portal */
+function cipistasForm(emp, volta) {
+  const r = cipReg(emp), cc = cursoCipa(), b = perm().trei ? baseTr(emp) : null, venc = vencCipa(emp), gente = new Map((b ? b.pessoas.filter(p => !b.foraP(p)) : funLista(emp)).map(p => [chNome(p.nome), p]));
+  const TP = [['Empregados', 'Efetivo', 'Eleito · Efetivo'], ['Empregados', 'Suplente', 'Eleito · Suplente'], ['Empregador', 'Efetivo', 'Indicado · Efetivo'], ['Empregador', 'Suplente', 'Indicado · Suplente']], novo = (nome = '', funcao = '') => ({ nome, funcao, rep: 'Empregados', tipo: 'Efetivo', cargo: '', fez: true });
+  const d = r ? JSON.parse(JSON.stringify(r.dados)) : { posse: venc ? addMeses(addDias(venc, 1), -12) : '', treino: '', l: b && cc ? b.pessoas.filter(p => !b.foraP(p) && (p.mais || []).includes(cc.id)).map(p => novo(p.nome, p.cargo)) : [] };
+  if (!d.l.length) d.l = [novo(), novo()];
+  dialogo(`<h3 style="margin-top:0">Listar cipistas atuais</h3><p class="hint">${esc(nomeEmp(empresa(emp)))}. Para a eleição feita antes do portal. Inclua os eleitos e os indicados pela empresa, efetivos e suplentes.</p>
+   <div class="duo"><div class="f"><label for="cP">Data da posse *</label><input type="date" id="cP" value="${esc(d.posse)}"><span class="hint" id="cPf"></span></div><div class="f"><label for="cT">Término do treinamento de CIPA</label><input type="date" id="cT" max="${hoje()}" value="${esc(d.treino)}"><span class="hint">Em branco se ainda não fizeram.</span></div></div>
+   <datalist id="cNl">${[...gente.values()].map(p => `<option value="${esc(p.nome)}">`).join('')}</datalist><div id="cL"></div><button type="button" class="sm" id="cA" style="margin-top:12px">+ Incluir cipista</button>
+   <div class="dlgbar"><button id="cX">Cancelar</button><button class="pri" id="cO">Salvar lista</button></div>`, fim => {
+    const fimT = () => { const v = $('#cP').value; $('#cPf').textContent = v ? `Mandato até ${fmtD(fimMand(v))}` : venc ? '' : 'O mandato é de 1 ano.'; }, temT = () => !!$('#cT').value;
+    const des = () => { $('#cL').innerHTML = d.l.map((x, i) => `<div class="cipl"><div class="f"><label for="cN${i}">Nome completo</label><input id="cN${i}" data-c="${i}.nome" list="cNl" autocomplete="off" maxlength="100" value="${esc(x.nome)}"></div><div class="duo"><div class="f"><label for="cR${i}">Representação</label><select id="cR${i}" data-c="${i}.r">${TP.map(([a, t, n], k) => `<option value="${k}" ${x.rep === a && x.tipo === t ? 'selected' : ''}>${n}</option>`).join('')}</select></div><div class="f"><label for="cC${i}">Cargo na CIPA</label><select id="cC${i}" data-c="${i}.cargo">${['', 'Presidente', 'Vice-presidente'].map(c => `<option value="${c}" ${x.cargo === c ? 'selected' : ''}>${c || 'Membro'}</option>`).join('')}</select></div></div>
+       <div class="cipr"><label class="hint" ${temT() ? '' : 'hidden'}><input type="checkbox" data-c="${i}.fez" ${x.fez ? 'checked' : ''}> Fez o treinamento</label><button type="button" class="lnk dan" data-cx="${i}">Remover</button></div></div>`).join('');
+      $$('#cL [data-c]').forEach(el => el.oninput = el.onchange = () => { const [i, k] = el.dataset.c.split('.'), x = d.l[+i]; if (k === 'r') [x.rep, x.tipo] = TP[+el.value]; else if (k === 'fez') x.fez = el.checked; else x[k] = el.value; if (k === 'nome') { const p = gente.get(chNome(el.value)); x.funcao = p ? p.cargo || '' : ''; } });
+      $$('#cL [data-cx]').forEach(el => el.onclick = () => { d.l.splice(+el.dataset.cx, 1); des(); }); };
+    des(); fimT(); $('#cP').onchange = fimT; $('#cT').onchange = des; $('#cA').onclick = () => { d.l.push(novo()); des(); $('#cN' + (d.l.length - 1)).focus(); }; $('#cX').onclick = () => fim();
+    $('#cO').onclick = async () => {
+      const posse = $('#cP').value, treino = $('#cT').value, l = d.l.map(x => ({ nome: String(x.nome).replace(/\s+/g, ' ').trim(), funcao: x.funcao || '', rep: x.rep, tipo: x.tipo, cargo: x.cargo || '', fez: !!(treino && x.fez) })).filter(x => x.nome);
+      if (!dataOk(posse)) return toast('Informe a data da posse.'); if (posse > hoje()) return toast('A posse não pode ser futura. Para a próxima gestão, use "Novo processo eleitoral".', 5000); if (fimMand(posse) < hoje()) return toast(`Esse mandato terminou em ${fmtD(fimMand(posse))}. Confira a data da posse.`, 6000);
+      if (treino && (!dataOk(treino) || treino > hoje())) return toast('A data do treinamento não pode ser futura.'); if (!l.length) return toast('Inclua pelo menos um cipista.');
+      const rep = l.find((x, i) => l.findIndex(y => chNome(y.nome) === chNome(x.nome)) !== i); if (rep) return toast(`${rep.nome} está repetido(a) na lista.`, 4000);
+      for (const [c, q, t] of [['Presidente', 'Empregador', 'indicado pela empresa'], ['Vice-presidente', 'Empregados', 'eleito pelos empregados']]) { const y = l.filter(x => x.cargo === c); if (y.length > 1) return toast(`Há mais de um ${c.toLowerCase()}.`); if (y.length && y[0].rep !== q) return toast(`Pela NR-5, o ${c.toLowerCase()} é ${t}. Confira a representação de ${y[0].nome}.`, 6000); }
+      const sem = gente.size ? l.filter(x => !gente.has(chNome(x.nome))) : [];
+      fim(); if (sem.length && !(await confirma(`${sem.map(x => x.nome).join(', ')}: ${sem.length === 1 ? 'este nome não está' : 'estes nomes não estão'} na matriz desta empresa. Confira se ${sem.length === 1 ? 'foi escrito' : 'foram escritos'} igual à lista de funcionários. Salvar assim mesmo?`, 'Salvar assim'))) { d.l = l; d.posse = posse; d.treino = treino; return cipistasForm(emp, volta); }
+      await salvarRegistro('cipa', 'cipistas-' + emp, posse, { tipo: 'cipistas', posse, treino, l }, emp); toast('Lista de cipistas salva'); volta();
+    };
+  });
 }
 const txtAte = x => x.ate ? fmtD(x.ate) : '1 ano após o fim do mandato (informe a data da posse)';
 function blocoEstab() {
@@ -2879,7 +2938,7 @@ const TAG_ET = { ok: ['s-ok', 'Concluída'], and: ['s-pe', 'Em andamento'], atr:
 
 /* ---------- lista de gestões ---------- */
 function cipaLista() {
-  VIEW = cipaLista; SUJO = false; PROC = null;
+  VIEW = cipaLista; SUJO = false; modAt('cipa'); PROC = null;
   const ps = cipaRegs('processo').sort((a, b) => (b.dados.gestao || '').localeCompare(a.dados.gestao || '') || (b.criado || '').localeCompare(a.criado || ''));
   $('#view').innerHTML = topo('Processo da CIPA') + `
    <div class="toolbar"><div style="flex:1" class="hint">Processo eleitoral, posse, reuniões e treinamento conforme a NR-5.</div>${perm().lancar ? '<button class="pri" id="bNovo">+ Novo processo eleitoral</button>' : ''}</div>
@@ -2887,8 +2946,8 @@ function cipaLista() {
      return `<button class="tile solto" data-p="${esc(r.id)}"><div class="ic"><em class="i i-cipa"></em></div><div style="flex:1"><b>CIPA – Gestão ${esc(d.gestao)}</b>
       <span>${feitas} de ${ETAPAS_CIPA.length} etapas concluídas${d.resultado ? ' · ' + d.resultado.efetivos.length + ' efetivo(s) eleito(s)' : ''}${d.posse && d.posse.data ? ' · posse em ' + fmtD(d.posse.data) : ''}</span>
       <div class="cbar">${et.map(x => `<i class="${x}"></i>`).join('')}</div></div>${atr ? `<i class="badge">${atr} etapa(s) atrasada(s)</i>` : ''}${SETA}</button>`; }).join('')
-    : '<div class="empty">Nenhum processo da CIPA para esta empresa.</div>'}${blocoEstab()}`;
-  ligaVolta(); ligaEstab();
+    : '<div class="empty">Nenhum processo da CIPA para esta empresa.</div>'}${blocoCipistas()}${blocoEstab()}`;
+  ligaVolta(); ligaEstab(); if ($('#bCip')) $('#bCip').onclick = () => cipistasForm(S.empresaId, cipaLista);
   if ($('#bNovo')) $('#bNovo').onclick = () => cipaProc(null);
   $$('[data-p]').forEach(b => b.onclick = () => cipaProc(b.dataset.p));
   window.scrollTo(0, 0);
@@ -2907,7 +2966,7 @@ async function cipaProc(id, etapa) {
   VIEW = null;
   PROC = id ? await carregaProc(id) : procBlank(); PROC.mandatoFim = comMandato(PROC, S.empresaId).mandatoFim;
   // quem constitui a comissão eleitoral é o presidente e o vice da CIPA em exercício: sugere os da gestão anterior lançada no portal
-  if (!PROC.primeira && !PROC.resultado && !PROC.comEl.pres && !PROC.comEl.vice) { const g = cipaRegs('processo').filter(x => x.id !== PROC.id && x.dados.resultado && (x.dados.posse || {}).data).sort((a, b) => b.dados.posse.data.localeCompare(a.dados.posse.data))[0]; if (g) { PROC.comEl.pres = g.dados.posse.presidente || ''; PROC.comEl.vice = g.dados.posse.vice || ''; } }
+  if (!PROC.primeira && !PROC.resultado && !PROC.comEl.pres && !PROC.comEl.vice) { const g = cipaRegs('processo').filter(x => x.id !== PROC.id && x.dados.resultado && (x.dados.posse || {}).data).sort((a, b) => b.dados.posse.data.localeCompare(a.dados.posse.data))[0]; if (g) { PROC.comEl.pres = g.dados.posse.presidente || ''; PROC.comEl.vice = g.dados.posse.vice || ''; } else cipistasDe(S.empresaId).l.filter(x => x.lista).forEach(x => { if (x.cargo === 'Presidente') PROC.comEl.pres = x.nome; if (x.cargo === 'Vice-presidente') PROC.comEl.vice = x.nome; }); }
   CIPA_ETAPA = etapa != null ? etapa : null;
   SUJO = false; renderProc();
 }
@@ -3797,7 +3856,7 @@ function alertasValidade() {
 }
 
 function validades() {
-  VIEW = validades; SUJO = false;
+  VIEW = validades; SUJO = false; modAt('validade');
   const v = validadesDe(S.empresaId);
   $('#view').innerHTML = topo('Controle de validades') + `
    <p class="hint" style="margin-top:-6px">${esc(nomeEmp(empresa(S.empresaId)))} · alerta a partir de ${DIAS_AVISO} dias antes do vencimento (CIPA: ${DIAS_CIPA} dias). Toque no documento para registrar uma emissão.</p>
@@ -3948,14 +4007,16 @@ const cipaTr = r => r.modulo === 'cipa' && !r.excluido && r.dados.tipo === 'proc
 /* treinamento da CIPA concluído no processo: entra aqui como evento calculado, sem criar outro registro */
 const eventosCipa = emp => S.registros.filter(r => r.empresa === emp && cipaTr(r)).map(r => { const d = Object.assign({ candidatos: [] }, r.dados, { posse: r.dados.posse || {} }), t = d.treino, c = cursoCipa(), f = n => ((d.candidatos || []).find(x => x.nome === n) || {}).funcao || '';
   return { id: r.id, empresa: emp, modulo: 'treinamento', cipa: true, dados: { k: 'hist', curso: c ? c.dados.nome : 'CIPA', cursoId: c ? c.id : 'curso-cipa', data: t.ini, dataFim: t.fim || '', carga: t.carga, local: t.local, meses: '', participantes: membrosCipa(d).filter(m => (t.presentes || {})[m.nome]).map(m => ({ nome: m.nome, cpf: '', rg: '', funcao: m.rep === 'Empregados' ? f(m.nome) : '' })) } }; });
-const eventosTr = emp => S.registros.filter(r => r.modulo === 'treinamento' && !r.excluido && r.empresa === emp && (r.dados.k === 'hist' || (r.dados.k === 'turma' && r.dados.presOkEm && r.dados.status !== 'Cancelada'))).concat(eventosCipa(emp));
+/* treinamento informado na lista de cipistas atuais (eleição feita antes do portal) */
+const eventosCipistas = emp => { const r = cipReg(emp), c = cursoCipa(), l = r && r.dados.treino ? r.dados.l.filter(x => x.fez) : []; return l.length ? [{ id: r.id, empresa: emp, modulo: 'treinamento', dados: { k: 'hist', curso: c ? c.dados.nome : 'CIPA', cursoId: c ? c.id : 'curso-cipa', data: r.dados.treino, dataFim: '', carga: '', local: '', meses: '', participantes: l.map(x => ({ nome: x.nome, cpf: '', rg: '', funcao: x.funcao })) } }] : []; };
+const eventosTr = emp => S.registros.filter(r => r.modulo === 'treinamento' && !r.excluido && r.empresa === emp && (r.dados.k === 'hist' || (r.dados.k === 'turma' && r.dados.presOkEm && r.dados.status !== 'Cancelada'))).concat(eventosCipa(emp), eventosCipistas(emp));
 /* junta turmas, lançamentos antigos e datas da matriz; guarda o resultado até os registros mudarem */
 let MEMO_TR = {}; const memoTr = () => MEMO_TR.r === S.registros ? MEMO_TR : (MEMO_TR = { r: S.registros, v: {} });
 function baseTr(emp) {
   const mm = memoTr(); if (mm.v[emp]) return mm.v[emp];
-  const cad = pessoasTr(emp); { const ix = new Map(cad.map(p => [chNome(p.nome), p])); funLista(emp).forEach(f => { let p = ix.get(chNome(f.nome)); if (!p) { p = { nome: f.nome, cpf: '', mais: [], d: {} }; cad.push(p); ix.set(chNome(f.nome), p); } p.cargo = f.cargo; p.matr = f.matr; }); }   // a lista enviada pela empresa inclui quem falta e vale para a função
+  const cad = pessoasTr(emp), cip = cipistasDe(emp), idCip = (cursoCipa() || {}).id; { const ix = new Map(cad.map(p => [chNome(p.nome), p])); funLista(emp).forEach(f => { let p = ix.get(chNome(f.nome)); if (!p) { p = { nome: f.nome, cpf: '', mais: [], d: {} }; cad.push(p); ix.set(chNome(f.nome), p); } p.cargo = f.cargo; p.matr = f.matr; }); cip.l.forEach(x => { if (!ix.has(chNome(x.nome))) { const p = { nome: x.nome, cpf: '', cargo: x.funcao || '', mais: [], d: {} }; cad.push(p); ix.set(chNome(x.nome), p); } }); }   // a lista enviada pela empresa inclui quem falta e vale para a função
   const cfg = cfgTr(emp), mat = matTr(emp), ev = eventosTr(emp), m = new Map(), ps = new Map(), cpfDe = {}, pres = d => (d.participantes || []).filter(p => d.k === 'hist' || p.ok), fora = new Set(cfg.fora || []);
-  const evC = ev.find(r => r.cipa); if (evC && !mat.cursos.includes(evC.dados.cursoId)) mat.cursos = mat.cursos.concat(evC.dados.cursoId);   // a coluna CIPA aparece mesmo se tiver sido tirada da matriz
+  if (idCip && !mat.cursos.includes(idCip) && (cip.l.length || ev.some(r => r.cipa))) mat.cursos = mat.cursos.concat(idCip);   // a coluna CIPA aparece mesmo se tiver sido tirada da matriz
   cad.concat(ev.flatMap(r => pres(r.dados))).forEach(p => { if (soDig(p.cpf).length === 11) cpfDe[chNome(p.nome)] = soDig(p.cpf); });
   const pkDe = p => soDig(p.cpf).length === 11 ? soDig(p.cpf) : cpfDe[chNome(p.nome)] || chNome(p.nome);
   const gente = (p, cargo) => { const pk = pkDe(p); let a = ps.get(pk); if (!a) ps.set(pk, a = { pk, nome: p.nome, cpf: '', cargo: '', matr: '', mais: p.mais || [], pks: [] }); a.matr = a.matr || p.matr || ''; a.cpf = a.cpf || p.cpf || ''; a.cargo = a.cargo || cargo || ''; [pk, chNome(p.nome)].forEach(k => { if (!a.pks.includes(k)) a.pks.push(k); }); return a; };
@@ -3967,17 +4028,19 @@ function baseTr(emp) {
     l.forEach(p => { const a = gente(p, p.funcao); poe('p:' + a.pk + '|' + d.cursoId, Object.assign({}, x, { pessoa: a.nome, pk: a.pk, g: a })); }); });
   // quem estava na lista da empresa e saiu dela passa para Desligados sozinho, com o histórico guardado; se voltar à lista, volta para a matriz
   const naL = new Set(funLista(emp).map(f => chNome(f.nome))), foi = new Set(funMeses(emp).flatMap(x => x.dados.sai || []).map(x => chNome(x[1]))), saiuL = p => p.pks.some(k => foi.has(k)) && !p.pks.some(k => naL.has(k));
-  const obrig = (p, c) => mat.cursos.includes(c) && (mat.todos.includes(c) || ((mat.cargos[chNome(p.cargo)] || {}).c || []).includes(c) || (p.mais || []).includes(c));
-  return mm.v[emp] = { cfg, mat, m, fora, obrig, pessoas: [...ps.values()], saiuL, foraP: p => p.pks.some(k => fora.has('f:' + k)) || saiuL(p), foraC: (p, c) => p.pks.some(k => fora.has('p:' + k + '|' + c)) };
+  // CIPA: obrigatório só para os cipistas atuais. Para os demais, um treinamento antigo fica no histórico, sem contar nem avisar
+  const ehCip = p => p.pks.some(k => cip.m.has(k)), foraCip = (p, c) => !!cip.l.length && c === idCip && !ehCip(p);
+  const obrig = (p, c) => mat.cursos.includes(c) && (c === idCip ? ehCip(p) : mat.todos.includes(c) || ((mat.cargos[chNome(p.cargo)] || {}).c || []).includes(c) || (p.mais || []).includes(c));
+  return mm.v[emp] = { cfg, mat, m, fora, obrig, cip, idCip, foraCip, pessoas: [...ps.values()], saiuL, foraP: p => p.pks.some(k => fora.has('f:' + k)) || saiuL(p), foraC: (p, c) => p.pks.some(k => fora.has('p:' + k + '|' + c)) };
 }
 function validTr(emp, comFora) {
   const b = baseTr(emp), l = [...b.m.values()].map(x => x.g ? Object.assign({}, x, { funcao: x.g.cargo }) : x);
   if (b.cfg.modo !== 'curso') b.pessoas.forEach(p => b.mat.cursos.forEach(c => { const key = 'p:' + p.pk + '|' + c; if (curso(c) && b.obrig(p, c) && !b.m.has(key)) l.push({ key, falta: true, pessoa: p.nome, pk: p.pk, g: p, funcao: p.cargo, curso: curso(c).dados.nome, cursoId: c, data: '', venc: '' }); }));
-  const fora = x => b.fora.has(x.key) || (x.g && (b.foraP(x.g) || b.foraC(x.g, x.cursoId)));
+  const fora = x => b.fora.has(x.key) || (x.g && (b.foraP(x.g) || b.foraC(x.g, x.cursoId) || b.foraCip(x.g, x.cursoId)));
   const or = x => x.falta ? '8' : x.venc || '9'; return l.filter(x => comFora ? fora(x) : !fora(x)).sort((a, b) => or(a).localeCompare(or(b)) || String(a.pessoa || '').localeCompare(b.pessoa || '', 'pt-BR'));
 }
 const stTr = x => { const v = x.venc; return x.falta ? ['s-nc', 'A fazer', 4] : !v ? (x.semVal ? ['s-ab', 'Definir validade', 5] : ['s-na', 'Não vence', 3]) : v < hoje() ? ['s-nc', 'Vencido', 0] : v <= addDias(hoje(), DIAS_AVISO) ? ['s-ab', v === hoje() ? 'Vence hoje' : `Vence em ${difDias(hoje(), v)} dia(s)`, 1] : ['s-ok', 'Em dia', 2]; };
-const empsTr = () => [...new Set(S.registros.filter(r => r.modulo === 'treinamento' && !r.excluido && (r.dados.k === 'hist' || r.dados.k === 'pessoas' || (r.dados.k === 'turma' && r.dados.presOkEm)) || cipaTr(r) || (r.modulo === 'funcionarios' && !r.excluido && (r.dados.l || []).length)).map(r => r.empresa))].filter(id => empresa(id));
+const empsTr = () => [...new Set(S.registros.filter(r => r.modulo === 'treinamento' && !r.excluido && (r.dados.k === 'hist' || r.dados.k === 'pessoas' || (r.dados.k === 'turma' && r.dados.presOkEm)) || cipaTr(r) || (r.modulo === 'cipa' && !r.excluido && r.dados.tipo === 'cipistas') || (r.modulo === 'funcionarios' && !r.excluido && (r.dados.l || []).length)).map(r => r.empresa))].filter(id => empresa(id));
 const resumoTr = () => empsTr().map(id => { const v = validTr(id).map(x => stTr(x)[2]), n = k => v.filter(x => x === k).length; return { id, total: v.length, venc: n(0), prox: n(1), falta: n(4) }; }).sort((a, b) => b.venc - a.venc || b.prox - a.prox || nomeEmp(empresa(a.id)).localeCompare(nomeEmp(empresa(b.id)), 'pt-BR'));
 
 /* ---------- matriz de treinamento (empresas acompanhadas por funcionário) ----------
@@ -4009,7 +4072,7 @@ const htmlDeslig = l => l.length ? `<details class="sec" style="margin-top:20px"
 const deslDet = p => dialogo(`<h3 style="margin-top:0">${esc(p.nome)}</h3><p><span class="tag s-na">Desligado</span>${p.mes ? ` Saiu na lista de ${mesExt(p.mes).toLowerCase()}.` : ''}</p><p class="hint">${esc([p.matr && 'Matrícula ' + p.matr, p.cargo].filter(Boolean).join(' · '))}</p><div style="max-height:45vh;overflow:auto">${p.tr.length ? p.tr.map(x => `<div style="padding:8px 0;border-top:1px solid var(--bd)"><b>${esc(x.curso)}</b><br><span class="hint">Realizado em ${fmtD(x.data) || '—'}${x.venc ? `, validade até ${fmtD(x.venc)}` : ''}</span></div>`).join('') : '<p class="hint">Nenhum treinamento registrado.</p>'}</div><div class="dlgbar"><button id="hX">Fechar</button></div>`, fim => { $('#hX').onclick = () => fim(); });
 function linhasMat(E) {
   const b = baseTr(E), cs = b.mat.cursos.map(curso).filter(Boolean);
-  const l = b.pessoas.filter(p => !b.foraP(p)).map(p => ({ p, cel: cs.map(c => { const x = b.m.get('p:' + p.pk + '|' + c.id), ob = b.obrig(p, c.id), na = b.foraC(p, c.id); return { c, x, ob, na, s: na ? ['s-na', 'Não se aplica', 9] : x ? stTr(x) : ob ? stTr({ falta: true }) : null }; }) })).sort((a, b) => a.p.nome.localeCompare(b.p.nome, 'pt-BR'));
+  const l = b.pessoas.filter(p => !b.foraP(p)).map(p => ({ p, cel: cs.map(c => { const x = b.m.get('p:' + p.pk + '|' + c.id), ob = b.obrig(p, c.id), na = b.foraC(p, c.id); return { c, x, ob, na, s: na ? ['s-na', 'Não se aplica', 9] : x && b.foraCip(p, c.id) ? ['s-na', 'Não é cipista', 9] : x ? stTr(x) : ob ? stTr({ falta: true }) : null }; }) })).sort((a, b) => a.p.nome.localeCompare(b.p.nome, 'pt-BR'));
   return { b, cs, l };
 }
 const semValidade = cs => cs.filter(c => c.dados.meses === '' || c.dados.meses == null);
@@ -4018,6 +4081,7 @@ function trMatriz() {
   const f = l.filter(x => (!q || norm(x.p.nome + ' ' + x.p.cargo).includes(q)) && (!TRM.cargo || x.p.cargo === TRM.cargo) && (!TRM.st || x.cel.some(c => c.s && String(c.s[2]) === TRM.st)));
   $('#trC').innerHTML = `<div class="cards"><div class="card"><b>${l.length}</b><span>Funcionários</span></div><div class="card ${n(0) ? 'alert' : ''}"><b>${n(0)}</b><span>Vencidos</span></div><div class="card"><b>${n(1)}</b><span>Vencem em até ${DIAS_AVISO} dias</span></div><div class="card ${n(4) ? 'alert' : ''}"><b>${n(4)}</b><span>Obrigatórios a fazer</span></div></div>
    ${ed && sv.length ? `<div class="aviso">Falta definir a validade de: <b>${sv.map(c => esc(c.dados.nome)).join(', ')}</b>. Sem isso o portal não avisa o vencimento. <a href="#" id="mV">Definir agora</a></div>` : ''}${ed && l.length && semDef ? '<div class="aviso">Informe quais treinamentos são obrigatórios em <b>Obrigatórios por cargo</b>. Até lá, o quadro mostra só o que já foi feito.</div>' : ''}
+   ${l.length && !b.cip.l.length && cs.some(c => c.id === b.idCip) ? `<div class="aviso">Os cipistas atuais desta empresa não foram informados, por isso o treinamento de CIPA não aparece como obrigatório para ninguém. ${perm().lancar ? '<a href="#" id="mCi">Listar cipistas atuais</a>' : ''}</div>` : ''}
    ${(i => { if (!i) return ''; const { sai, volta } = funConfere(E); return `<p class="hint" style="margin:0 0 12px">Lista da empresa: ${i.n} funcionário(s), atualizada em ${fmtD(i.em)}.</p>${sai.length + volta.length ? `<div class="aviso">${sai.length ? `<b>${sai.length} pessoa(s)</b> da matriz não está(ão) na lista enviada pela empresa. ` : ''}${volta.length ? `<b>${volta.length} pessoa(s)</b> da lista está(ão) como saída na matriz. ` : ''}${ed ? '<a href="#" id="mF">Conferir</a>' : ''}</div>` : ''}`; })(funInfo(E))}
    ${ed ? `<div class="toolbar"><button class="pri" id="mP">+ Funcionário</button><label class="btn">Importar planilha<input type="file" id="mI" accept=".xlsx,.xls,.csv" hidden></label><button id="mO">Obrigatórios por cargo</button><button id="mC">Incluir ou tirar cursos</button></div>` : ''}
    <div class="toolbar"><input id="mQ" placeholder="Buscar por nome ou cargo…" value="${esc(TRM.q)}"><select id="mG" aria-label="Cargo"><option value="">Todos os cargos</option>${cargos.map(c => `<option ${TRM.cargo === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select><select id="mS" aria-label="Situação">${[['', 'Todas as situações'], ['0', 'Com vencido'], ['1', `Vencendo em até ${DIAS_AVISO} dias`], ['4', 'Com obrigatório a fazer']].map(([k, t]) => `<option value="${k}" ${TRM.st === k ? 'selected' : ''}>${t}</option>`).join('')}</select><div class="sp"></div><button id="mD"><em class="i i-doc"></em> PDF</button><button id="mX">Planilha</button></div>
@@ -4026,6 +4090,7 @@ function trMatriz() {
   const re = trMatriz; $('#mQ').oninput = e => { TRM.q = e.target.value; const p = e.target.selectionStart; re(); $('#mQ').focus(); $('#mQ').setSelectionRange(p, p); }; $('#mG').onchange = e => { TRM.cargo = e.target.value; re(); }; $('#mS').onchange = e => { TRM.st = e.target.value; re(); };
   $$('[data-mp]').forEach(x => x.onclick = () => pessoaForm(E, l[+x.dataset.mp].p)); $$('[data-mc]').forEach(x => x.onclick = () => { const [i, j] = x.dataset.mc.split('.'); celForm(E, l[+i].p, l[+i].cel[+j]); });
   $('#mD').onclick = () => f.length ? pdfMatriz(E, cs, f) : toast('Nada para imprimir.'); $('#mX').onclick = () => xlsMatriz(E, cs, l);
+  if ($('#mCi')) $('#mCi').onclick = e => { e.preventDefault(); const r = cipReg(E); if (r && !podeEditar(r)) return toast('A lista foi feita por outra pessoa. Peça ao administrador para alterar.', 5000); cipistasForm(E, reMat); };
   if ($('#mF')) $('#mF').onclick = e => { e.preventDefault(); funDif(E); };
   if (!ed) return; $('#mP').onclick = () => pessoaForm(E); $('#mO').onclick = () => cargosMat(E); $('#mC').onclick = () => cursosMat(E); if ($('#mV')) $('#mV').onclick = e => { e.preventDefault(); validadesMat(cs); };
   $('#mI').onchange = async e => { const a = e.target.files[0]; e.target.value = ''; if (a) importaMat(E, a, cs); };
@@ -4035,12 +4100,12 @@ const salvaFora = (E, muda) => { const r = trRegs('cfg', E)[0], c = cfgTr(E); re
 function pessoaForm(E, p) {
   const b = baseTr(E), ed = edTr(), cad = p && pessoasTr(E).find(x => mesmaPessoa(x, p)), cs = b.mat.cursos.map(curso).filter(Boolean), cargos = [...new Set(b.pessoas.map(x => x.cargo).concat(Object.values(b.mat.cargos).map(x => x.nome)).filter(Boolean))], temEv = p && [...b.m.values()].some(x => x.pk === p.pk && !x.manual), mais = (cad || {}).mais || [];
   dialogo(`<h3 style="margin-top:0">${p ? 'Funcionário' : 'Novo funcionário'}</h3><div class="in2"><div class="f"><label>Nome completo *</label><input id="fN" value="${esc((p || {}).nome)}"></div><div class="duo"><div class="f"><label>Cargo *</label><input id="fC" list="fL" autocomplete="off" value="${esc((p || {}).cargo)}" ${p && p.matr ? 'readonly title="Vem da lista enviada pela empresa"' : ''}><datalist id="fL">${cargos.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div><div class="f"><label>CPF</label><input id="fP" inputmode="numeric" value="${esc((p || {}).cpf)}"></div></div>
-    <div class="f"><label>Treinamentos obrigatórios só para esta pessoa</label><div class="opts">${cs.map(c => `<label><input type="checkbox" name="fM" value="${esc(c.id)}" ${mais.includes(c.id) ? 'checked' : ''}>${esc(c.dados.nome)}</label>`).join('')}</div>${p && p.matr ? `<span class="hint">Matrícula ${esc(p.matr)}. A função vem da lista enviada pela empresa.</span>` : ''}<span class="hint">Ex.: membro da CIPA ou brigadista. Os do cargo já valem para todos do cargo.</span></div></div>
+    <div class="f"><label>Treinamentos obrigatórios só para esta pessoa</label><div class="opts">${cs.filter(c => c.id !== b.idCip).map(c => `<label><input type="checkbox" name="fM" value="${esc(c.id)}" ${mais.includes(c.id) ? 'checked' : ''}>${esc(c.dados.nome)}</label>`).join('')}</div>${p && p.matr ? `<span class="hint">Matrícula ${esc(p.matr)}. A função vem da lista enviada pela empresa.</span>` : ''}<span class="hint">Ex.: brigadista. Os do cargo já valem para todos do cargo. O de CIPA vem sozinho para os cipistas, pelo Processo da CIPA.</span></div></div>
    <div class="dlgbar">${p && ed ? `<button class="dan" id="fS">Saiu da empresa</button>${cad && !temEv && !p.matr ? '<button class="dan" id="fE">Excluir</button>' : ''}<div style="flex:1"></div>` : ''}<button id="fX">Fechar</button>${ed ? '<button class="pri" id="fO">Salvar</button>' : ''}</div>`, fim => {
     $('#fX').onclick = () => fim(); if (!ed) $$('#dlgB input').forEach(x => x.disabled = true);
     if ($('#fS')) $('#fS').onclick = async () => { fim(); if (!(await confirma(`${p.nome} sai da matriz e dos avisos. O histórico fica guardado e dá para voltar em Validades.`, 'Confirmar saída'))) return; await salvaFora(E, l => l.concat('f:' + p.pk)); toast('Funcionário fora do acompanhamento'); reMat(); };
     if ($('#fE')) $('#fE').onclick = async () => { fim(); if (!(await confirma('Excluir este funcionário e as datas lançadas nele?', 'Excluir'))) return; await gravaPessoas(E, l => l.splice(l.findIndex(x => mesmaPessoa(x, p)), 1)); reMat(); };
-    if ($('#fO')) $('#fO').onclick = async () => { const n = { nome: $('#fN').value.replace(/\s+/g, ' ').trim(), cargo: $('#fC').value.replace(/\s+/g, ' ').trim(), cpf: fmtCpf($('#fP').value) }, ms = $$('input[name=fM]:checked').map(x => x.value); if (!n.nome) return toast('Informe o nome.'); if (!n.cargo) return toast('Informe o cargo.'); if (n.cpf && !cpfVale(n.cpf)) return toast('CPF inválido. Confira o número.');
+    if ($('#fO')) $('#fO').onclick = async () => { const n = { nome: $('#fN').value.replace(/\s+/g, ' ').trim(), cargo: $('#fC').value.replace(/\s+/g, ' ').trim(), cpf: fmtCpf($('#fP').value) }, ms = $$('input[name=fM]:checked').map(x => x.value).concat(mais.filter(c => c === b.idCip)); if (!n.nome) return toast('Informe o nome.'); if (!n.cargo) return toast('Informe o cargo.'); if (n.cpf && !cpfVale(n.cpf)) return toast('CPF inválido. Confira o número.');
       if (b.pessoas.some(x => mesmaPessoa(x, n) && (!p || x.pk !== p.pk))) return toast('Este funcionário já está na matriz.', 4000); if (temEv && chNome(n.nome) !== chNome(p.nome) && !soDig(p.cpf)) return toast('Este nome já tem treinamento registrado sem CPF. Informe primeiro o CPF e salve; depois corrija o nome.', 7000);
       await gravaPessoas(E, l => { const a = achaPessoa(l, p || n); Object.assign(a, n, { mais: ms }); }); fim(); toast('Funcionário salvo'); reMat(); };
   });
@@ -4048,7 +4113,7 @@ function pessoaForm(E, p) {
 function celForm(E, p, { c, x, ob, na, s }) {
   const ed = edTr(), cad = pessoasTr(E).find(y => mesmaPessoa(y, p)) || { d: {}, mais: [] }, dm = (cad.d || {})[c.id] || '', b = baseTr(E), cargo = b.obrig(Object.assign({}, p, { mais: [] }), c.id);
   dialogo(`<h3 style="margin-top:0">${esc(c.dados.nome)}</h3><p>${esc(p.nome)}${p.cargo ? ' · ' + esc(p.cargo) : ''}</p><p>${s ? `<span class="tag ${s[0]}">${esc(s[1])}</span>` : '<span class="hint">Não obrigatório</span>'}${x ? ` Realizado em <b>${fmtD(x.data)}</b>${x.venc ? `, vence em <b>${fmtD(x.venc)}</b>` : ''}${x.manual ? '' : ' (turma ou lançamento)'}` : ''}</p>
-   ${ed ? `<div class="f"><label>Data do último treinamento</label><input type="date" id="kD" max="${hoje()}" value="${esc(dm)}"><span class="hint">Use para treinamentos feitos fora do portal. Se houver turma mais nova, vale a mais nova.</span></div><div class="opts" style="margin-top:14px">${cargo ? '' : `<label><input type="checkbox" id="kM" ${(cad.mais || []).includes(c.id) ? 'checked' : ''}>Obrigatório para esta pessoa</label>`}<label><input type="checkbox" id="kN" ${na ? 'checked' : ''}>Não se aplica a esta pessoa</label></div>` : ''}
+   ${ed ? `<div class="f"><label>Data do último treinamento</label><input type="date" id="kD" max="${hoje()}" value="${esc(dm)}"><span class="hint">Use para treinamentos feitos fora do portal. Se houver turma mais nova, vale a mais nova.</span></div><div class="opts" style="margin-top:14px">${c.id === b.idCip ? `<span class="hint" style="flex-basis:100%">${cargo ? 'Obrigatório por ser cipista.' : 'Obrigatório só para os cipistas atuais, que vêm do Processo da CIPA.'}</span>` : cargo ? '' : `<label><input type="checkbox" id="kM" ${(cad.mais || []).includes(c.id) ? 'checked' : ''}>Obrigatório para esta pessoa</label>`}<label><input type="checkbox" id="kN" ${na ? 'checked' : ''}>Não se aplica a esta pessoa</label></div>` : ''}
    <div class="dlgbar"><button id="kX">Fechar</button>${ed ? '<button class="pri" id="kO">Salvar</button>' : ''}</div>`, fim => {
     $('#kX').onclick = () => fim(); if ($('#kO')) $('#kO').onclick = async () => { const v = $('#kD').value, m = $('#kM') && $('#kM').checked, n = $('#kN').checked; if (v > hoje()) return toast('A data não pode ser futura. Informe quando o treinamento foi feito, não o vencimento.', 5000);
       await gravaPessoas(E, l => { const a = achaPessoa(l, p); if (v) a.d[c.id] = v; else delete a.d[c.id]; if ($('#kM')) a.mais = a.mais.filter(y => y !== c.id).concat(m ? [c.id] : []); });
@@ -4056,9 +4121,9 @@ function celForm(E, p, { c, x, ob, na, s }) {
   });
 }
 function cargosMat(E) {
-  const b = baseTr(E), cs = b.mat.cursos.map(curso).filter(Boolean), m = new Map(Object.entries(b.mat.cargos).map(([k, v]) => [k, v.nome])); b.pessoas.forEach(p => { if (p.cargo && !m.has(chNome(p.cargo))) m.set(chNome(p.cargo), p.cargo); }); VIEW = null; SUJO = false;
+  const b = baseTr(E), cs = b.mat.cursos.map(curso).filter(c => c && c.id !== b.idCip), m = new Map(Object.entries(b.mat.cargos).map(([k, v]) => [k, v.nome])); b.pessoas.forEach(p => { if (p.cargo && !m.has(chNome(p.cargo))) m.set(chNome(p.cargo), p.cargo); }); VIEW = null; SUJO = false;
   const linhas = [...m.entries()].sort((a, b) => a[1].localeCompare(b[1], 'pt-BR')), ck = (k, c, on) => `<td><input type="checkbox" data-g="${esc(k)}" value="${esc(c.id)}" ${on ? 'checked' : ''} aria-label="${esc(c.dados.nome)}"></td>`;
-  $('#view').innerHTML = topo('Obrigatórios por cargo') + `<p class="hint" style="margin-top:-8px">Marque o que cada cargo precisa ter. A primeira linha vale para todos. CIPA e Brigada, que são de algumas pessoas, você marca no nome do funcionário.</p><div class="matw"><table class="mat cg"><thead><tr><th scope="col">Cargo</th>${cs.map(c => `<th scope="col">${esc(c.dados.nome)}</th>`).join('')}</tr></thead><tbody><tr class="tds"><th scope="row">Todos os cargos</th>${cs.map(c => ck('*', c, b.mat.todos.includes(c.id))).join('')}</tr>${linhas.map(([k, n]) => `<tr><th scope="row">${esc(n)}</th>${cs.map(c => ck(k, c, ((b.mat.cargos[k] || {}).c || []).includes(c.id))).join('')}</tr>`).join('')}</tbody></table></div>${linhas.length ? '' : '<p class="hint">Os cargos aparecem aqui conforme você inclui os funcionários.</p>'}
+  $('#view').innerHTML = topo('Obrigatórios por cargo') + `<p class="hint" style="margin-top:-8px">Marque o que cada cargo precisa ter. A primeira linha vale para todos. Brigada, que é de algumas pessoas, você marca no nome do funcionário. CIPA não entra aqui: vale sozinha para os cipistas do Processo da CIPA.</p><div class="matw"><table class="mat cg"><thead><tr><th scope="col">Cargo</th>${cs.map(c => `<th scope="col">${esc(c.dados.nome)}</th>`).join('')}</tr></thead><tbody><tr class="tds"><th scope="row">Todos os cargos</th>${cs.map(c => ck('*', c, b.mat.todos.includes(c.id))).join('')}</tr>${linhas.map(([k, n]) => `<tr><th scope="row">${esc(n)}</th>${cs.map(c => ck(k, c, ((b.mat.cargos[k] || {}).c || []).includes(c.id))).join('')}</tr>`).join('')}</tbody></table></div>${linhas.length ? '' : '<p class="hint">Os cargos aparecem aqui conforme você inclui os funcionários.</p>'}
    <div class="formbar"><div style="flex:1"></div><button id="gV">Voltar</button><button class="pri" id="gS">Salvar</button></div>`;
   const volta = () => trTela(E, 'mat'); ligaVolta(volta); $('#gV').onclick = () => sairTela(volta); $$('[data-g]').forEach(x => x.onchange = () => { SUJO = true; });
   $('#gS').onclick = async () => { const g = k => $$('[data-g]').filter(x => x.dataset.g === k && x.checked).map(x => x.value), cg = {}; linhas.forEach(([k, n]) => { cg[k] = { nome: n, c: g(k) }; }); await salvaMat(E, { todos: g('*'), cargos: cg }); SUJO = false; toast('Obrigatórios salvos'); volta(); }; window.scrollTo(0, 0);
@@ -4100,22 +4165,23 @@ const pdfMatriz = (E, cs, l) => { const cor = { 's-nc': '#f9d9d6', 's-ab': '#fde
 
 /* ---------- telas ---------- */
 let TRV = { emp: '', aba: 'turma', st: 'Em andamento', q: '', f: 'todos', k: '' };
+/* Dentro da empresa: matriz e validades dos funcionários dela. Turmas, cursos e instrutores são do módulo geral, no menu Treinamentos */
 function trTela(emp, aba) {
   if (!perm().trei) return toast('Atualize o servidor (Código.gs) para usar os treinamentos.', 5000);
   if (typeof emp === 'string') { if (emp !== TRV.emp) TRV.q = ''; TRV.emp = emp; } if (aba) TRV.aba = aba;
-  const E = TRV.emp, abas = [['turma', 'Turmas']].concat(E && cfgTr(E).modo !== 'curso' ? [['mat', 'Matriz']] : [], [['val', 'Validades']]).concat(!E && edTr() ? [['curso', 'Cursos'], ['instr', 'Instrutores']] : []); if (!abas.some(x => x[0] === TRV.aba)) TRV.aba = 'turma';
-  VIEW = trTela; SUJO = false; menu(E ? 'empresa' : 'cap'); $('#empTopo').textContent = E ? nomeEmp(empresa(E)) : 'Treinamentos';
-  $('#view').innerHTML = (E ? topo('Treinamentos') : `<div class="cab"><div><small>Da proposta ao certificado</small><h1>Treinamentos</h1></div>${edTr() ? '<button class="pri" id="trN">+ Proposta aprovada</button>' : ''}</div>`) + `<div class="abas">${abas.map(([k, t]) => `<button class="${TRV.aba === k ? 'on' : ''}" data-ta="${k}">${t}</button>`).join('')}</div><div id="trC"></div>`;
+  const E = TRV.emp, abas = E ? (cfgTr(E).modo !== 'curso' ? [['mat', 'Matriz']] : []).concat([['val', 'Validades']]) : [['turma', 'Turmas']].concat(edTr() ? [['curso', 'Cursos'], ['instr', 'Instrutores']] : [], [['val', 'Vencimentos por empresa']]); if (!abas.some(x => x[0] === TRV.aba)) TRV.aba = abas[0][0];
+  VIEW = trTela; SUJO = false; if (E) modAt('treinamento'); else menu('cap'); $('#empTopo').textContent = E ? nomeEmp(empresa(E)) : 'Treinamentos';
+  $('#view').innerHTML = (E ? topo('Treinamentos da empresa') : `<div class="cab"><div><small>Da proposta ao certificado</small><h1>Treinamentos</h1></div>${edTr() ? '<button class="pri" id="trN">+ Proposta aprovada</button>' : ''}</div>`) + `<div class="abas">${abas.map(([k, t]) => `<button class="${TRV.aba === k ? 'on' : ''}" data-ta="${k}">${t}</button>`).join('')}</div><div id="trC"></div>`;
   if (E) ligaVolta(); if ($('#trN')) $('#trN').onclick = () => trNova('');
   $$('[data-ta]').forEach(b => b.onclick = () => trTela(undefined, b.dataset.ta)); ({ turma: trTurmas, mat: trMatriz, val: E ? trValEmp : trValGeral, curso: trCursos, instr: trInstr })[TRV.aba](); window.scrollTo(0, 0);
 }
 function trTurmas() {
   const E = TRV.emp, l = trRegs('turma', E).filter(r => empresa(r.empresa) && (TRV.st === 'todas' || r.dados.status === TRV.st) && (!TRV.tq || norm([nomeEmp(empresa(r.empresa)), r.dados.curso].concat((r.dados.participantes || []).map(p => p.nome)).join(' ')).includes(norm(TRV.tq)))).sort((a, b) => TRV.st === 'Em andamento' ? (a.dados.data || a.dados.sug || '9').localeCompare(b.dados.data || b.dados.sug || '9') : (b.dados.data || '').localeCompare(a.dados.data || ''));
-  $('#trC').innerHTML = `<div class="toolbar"><input id="trQ" placeholder="Buscar por empresa, curso ou participante…" value="${esc(TRV.tq || '')}"><select id="trS" aria-label="Situação">${['Em andamento', 'Concluída', 'Cancelada', 'todas'].map(x => `<option value="${x}" ${TRV.st === x ? 'selected' : ''}>${x === 'todas' ? 'Todas as situações' : x}</option>`).join('')}</select>${E && edTr() ? '<div class="sp"></div><button class="pri" id="trN2">+ Proposta aprovada</button>' : ''}</div>
+  $('#trC').innerHTML = `<div class="toolbar"><input id="trQ" placeholder="Buscar por empresa, curso ou participante…" value="${esc(TRV.tq || '')}"><select id="trS" aria-label="Situação">${['Em andamento', 'Concluída', 'Cancelada', 'todas'].map(x => `<option value="${x}" ${TRV.st === x ? 'selected' : ''}>${x === 'todas' ? 'Todas as situações' : x}</option>`).join('')}</select></div>
    ${l.length ? l.map(r => { const d = r.dados, a = acaoTr(r); return `<button class="tile solto" data-t="${esc(r.id)}"><div class="ic"><em class="i i-cap"></em></div><div><b>${esc(d.curso)}${E ? '' : ' · ' + esc(nomeEmp(empresa(r.empresa)))}</b><span>${d.data ? fmtD(d.data) + (d.hora ? ' às ' + d.hora : '') : 'Data a confirmar'} · ${esc(nomeInstr(d))}${(d.participantes || []).length ? ` · ${d.participantes.length} participante(s)` : ''}${r._pendente ? ' · aguardando envio' : ''}</span>${a ? `<span><b class="prox">${esc(a.nome)}</b></span>` : ''}
      <div class="cbar">${etapasTr(d).map(x => `<i class="${x.fim ? 'ok' : a && x.k === a.k ? 'and' : ''}"></i>`).join('')}</div></div>${a ? `<span class="tag ${a.cor}">${esc(a.txt)}</span>` : `<span class="tag ${d.status === 'Concluída' ? 's-ok' : 's-na'}">${esc(d.status)}</span>`}${SETA}</button>`; }).join('') : '<div class="empty">Nenhuma turma neste filtro.</div>'}`;
   $('#trQ').oninput = e => { TRV.tq = e.target.value; const p = e.target.selectionStart; trTurmas(); $('#trQ').focus(); $('#trQ').setSelectionRange(p, p); };
-  $('#trS').onchange = e => { TRV.st = e.target.value; trTurmas(); }; $$('#trC [data-t]').forEach(b => b.onclick = () => trVer(b.dataset.t)); if ($('#trN2')) $('#trN2').onclick = () => trNova(E);
+  $('#trS').onchange = e => { TRV.st = e.target.value; trTurmas(); }; $$('#trC [data-t]').forEach(b => b.onclick = () => trVer(b.dataset.t));
 }
 const opCurso = s => '<option value="">Escolha</option>' + cursos().map(c => `<option value="${esc(c.id)}" ${c.id === s ? 'selected' : ''}>${esc(c.dados.nome)}</option>`).join('');
 const opInstr = s => '<option value="">Escolha</option>' + instrutores().map(c => `<option value="${esc(c.id)}" ${c.id === s ? 'selected' : ''}>${esc(c.dados.nome)}</option>`).join('');
@@ -4137,7 +4203,7 @@ function trNova(emp) {
 function trVer(id) {
   const r = S.registros.find(x => x.id === id && !x.excluido); if (!r) return trTela();
   if (S.empresaId !== r.empresa) { S.empresaId = r.empresa; kv.set('empresa', r.empresa); }
-  VIEW = () => trVer(id); SUJO = false; menu(TRV.emp ? 'empresa' : 'cap'); $('#empTopo').textContent = nomeEmp(empresa(r.empresa));
+  VIEW = () => trVer(id); SUJO = false; if (TRV.emp) modAt('treinamento'); else menu('cap'); $('#empTopo').textContent = nomeEmp(empresa(r.empresa));
   const d = r.dados, on = d.status !== 'Cancelada' && edTr(), et = etapasTr(d), a = acaoTr(r), ps = d.participantes || [], sol = S.registros.find(x => x.id === d.sol && !x.excluido), pr = ps.filter(p => p.ok), aus = ps.filter(p => !p.ok);
   if (TRV.id !== id) { TRV.id = id; TRV.k = TRV.ir || (a ? a.k : ''); } TRV.ir = '';
   const corpo = {
@@ -4264,14 +4330,14 @@ function trValEmp() {
   $('#trC').innerHTML = `<div class="f" style="margin-bottom:16px"><label>Como acompanhar esta empresa</label><div class="opts">${[['func', 'Por funcionário'], ['curso', 'Pela última data de cada curso']].map(([k, t]) => `<label><input type="radio" name="vM" value="${k}" ${cfg.modo === k ? 'checked' : ''} ${ed ? '' : 'disabled'}>${t}</label>`).join('')}</div></div>
    <div class="toolbar"><input id="vB" placeholder="Buscar${func ? ' por nome, função ou curso' : ' curso'}…" value="${esc(TRV.q)}"><select id="vF" aria-label="Situação">${[['todos', 'Todas as situações'], ['0', 'Vencidos'], ['1', `Vencem em até ${DIAS_AVISO} dias`], ['2', 'Em dia'], ['4', 'Obrigatórios a fazer'], ['3', 'Não vencem']].map(([k, t]) => `<option value="${k}" ${TRV.f === k ? 'selected' : ''}>${t}</option>`).join('')}</select><div class="sp"></div>${v.length ? '<button id="vP"><em class="i i-doc"></em> PDF</button>' : ''}${ed ? '<button id="vH">+ Treinamento já realizado</button>' : ''}</div>
    ${l.length ? `<div style="overflow:auto"><table class="list"><thead><tr>${func ? '<th>Funcionário</th>' : ''}<th>Treinamento</th><th class="hide-m">Realizado em</th><th>Vencimento</th><th>Situação</th></tr></thead><tbody>${l.map(x => { const s = stTr(x); return `<tr class="cl" data-x="${v.indexOf(x)}">${func ? `<td><b>${esc(x.pessoa)}</b>${x.funcao ? `<br><span class="hint">${esc(x.funcao)}</span>` : ''}</td>` : ''}<td>${func ? esc(x.curso) : `<b>${esc(x.curso)}</b>`}</td><td class="hide-m">${x.data ? fmtD(x.data) : '—'}</td><td>${x.venc ? fmtD(x.venc) : '—'}</td><td><span class="tag ${s[0]}">${s[1]}</span></td></tr>`; }).join('')}</tbody></table></div>` : `<div class="empty">${v.length ? 'Nada neste filtro.' : 'Nenhum treinamento no controle desta empresa. As turmas entram sozinhas quando as presenças são confirmadas, e o treinamento da CIPA, quando é concluído no processo; os treinamentos antigos entram pelo botão "+ Treinamento já realizado".'}</div>`}
-   ${fora.length ? `<details class="sec" style="margin-top:20px"><summary>Fora do acompanhamento · ${fora.length}</summary><div style="padding:0 20px 16px">${fora.map((x, i) => `<div class="tob">${esc([x.pessoa, x.curso].filter(Boolean).join(' · '))}${x.g && baseTr(E).saiuL(x.g) ? ' <span class="tag s-na">Desligado</span>' : ed ? ` <button class="lnk" data-vv="${i}">Voltar a acompanhar</button>` : ''}</div>`).join('')}</div></details>` : ''}`;
+   ${fora.length ? `<details class="sec" style="margin-top:20px"><summary>Fora do acompanhamento · ${fora.length}</summary><div style="padding:0 20px 16px">${fora.map((x, i) => `<div class="tob">${esc([x.pessoa, x.curso].filter(Boolean).join(' · '))}${x.g && baseTr(E).saiuL(x.g) ? ' <span class="tag s-na">Desligado</span>' : x.g && baseTr(E).foraCip(x.g, x.cursoId) ? ' <span class="tag s-na">Não é cipista</span>' : ed ? ` <button class="lnk" data-vv="${i}">Voltar a acompanhar</button>` : ''}</div>`).join('')}</div></details>` : ''}`;
   const salvaCfg = async m => { const r = trRegs('cfg', E)[0]; await salvarRegistro('treinamento', r ? r.id : 'trcfg-' + E, hoje(), Object.assign({ fora: [] }, cfg, { k: 'cfg' }, m), E); trValEmp(); };
   $$('input[name=vM]').forEach(x => x.onchange = () => salvaCfg({ modo: x.value })); $('#vB').oninput = e => { TRV.q = e.target.value; const p = e.target.selectionStart; trValEmp(); $('#vB').focus(); $('#vB').setSelectionRange(p, p); }; $('#vF').onchange = e => { TRV.f = e.target.value; trValEmp(); };
   if ($('#vH')) $('#vH').onclick = () => histForm(E); if ($('#vP')) $('#vP').onclick = () => pdfValid(E, l);
   $$('[data-vv]').forEach(b => b.onclick = () => { const x = fora[+b.dataset.vv]; salvaCfg({ fora: (cfg.fora || []).filter(k => k !== x.key && !(x.g ? x.g.pks : []).some(z => k === 'f:' + z || k === 'p:' + z + '|' + x.cursoId)) }); });
   $$('tr[data-x]').forEach(t => t.onclick = () => { const x = v[+t.dataset.x], h = eventosTr(E).filter(r => r.dados.cursoId === x.cursoId && (!x.pk || (r.dados.participantes || []).some(p => (r.dados.k === 'hist' || p.ok) && (chNome(p.nome) === chNome(x.pessoa) || soDig(p.cpf) === x.pk)))).slice().sort((a, b) => fimTr(b.dados).localeCompare(fimTr(a.dados)));
-    dialogo(`<h3 style="margin-top:0">${esc(x.pessoa || x.curso)}</h3>${x.pessoa ? `<p>${esc(x.curso)}${x.funcao ? ` · ${esc(x.funcao)}` : ''}</p>` : ''}<p class="hint">Histórico</p>${h.map(r => `<div class="tob"><button class="lnk" data-hh="${esc(r.id)}">${fmtD(fimTr(r.dados))}</button> ${r.dados.k === 'turma' && r.dados.certEm && x.pk && ed ? `<button class="sm" data-hr="${esc(r.id)}">Reimprimir certificado</button>` : ''}${blocoAnx(r.dados.anexos)}<span>${vencTr(r.dados) ? 'vence em ' + fmtD(vencTr(r.dados)) : 'sem vencimento'} · ${r.cipa ? 'processo da CIPA' : r.dados.k === 'hist' ? 'lançado como já realizado' : 'turma do portal'}</span></div>`).join('') || (x.falta ? 'Obrigatório, ainda não feito.' : `Feito em ${fmtD(x.data)}, lançado na matriz.`)}
-     ${ed ? `<p class="hint" style="margin-top:14px">Saiu da empresa ou não precisa mais?</p><div class="cbtns">${x.pk ? '<button class="sm" data-pa="f">Parar de acompanhar o funcionário</button>' : ''}<button class="sm" data-pa="k">Parar de acompanhar ${x.pk ? 'só este curso' : 'este curso'}</button></div>` : ''}<div class="dlgbar"><button id="hX">Fechar</button></div>`, fim => { $('#hX').onclick = () => fim(); $$('[data-pa]').forEach(b => b.onclick = () => { fim(); salvaCfg({ fora: (cfg.fora || []).concat(b.dataset.pa === 'f' ? 'f:' + x.pk : x.key) }); toast('Fora do acompanhamento'); }); $$('[data-hr]').forEach(b => b.onclick = () => { const t = S.registros.find(y => y.id === b.dataset.hr), p = t.dados.participantes.find(p => p.ok && (soDig(p.cpf) === x.pk || chNome(p.nome) === chNome(x.pessoa))); fim(); reimprime(t, [p]); }); $$('#dlgB [data-xb]').forEach(b => b.onclick = () => { fim(); verArquivo(b.dataset.xb, b.dataset.nm); }); $$('[data-hh]').forEach(b => b.onclick = () => { const r = S.registros.find(y => y.id === b.dataset.hh); fim(); if (r.modulo === 'cipa') return escolher(E, true).then(() => cipaProc(r.id, 5)); r.dados.k === 'hist' ? histForm(E, r) : trVer(r.id); }); }); });
+    dialogo(`<h3 style="margin-top:0">${esc(x.pessoa || x.curso)}</h3>${x.pessoa ? `<p>${esc(x.curso)}${x.funcao ? ` · ${esc(x.funcao)}` : ''}</p>` : ''}<p class="hint">Histórico</p>${h.map(r => `<div class="tob"><button class="lnk" data-hh="${esc(r.id)}">${fmtD(fimTr(r.dados))}</button> ${r.dados.k === 'turma' && r.dados.certEm && x.pk && ed ? `<button class="sm" data-hr="${esc(r.id)}">Reimprimir certificado</button>` : ''}${blocoAnx(r.dados.anexos)}<span>${vencTr(r.dados) ? 'vence em ' + fmtD(vencTr(r.dados)) : 'sem vencimento'} · ${r.cipa ? 'processo da CIPA' : /^cipistas-/.test(r.id) ? 'lista de cipistas atuais' : r.dados.k === 'hist' ? 'lançado como já realizado' : 'turma do portal'}</span></div>`).join('') || (x.falta ? 'Obrigatório, ainda não feito.' : `Feito em ${fmtD(x.data)}, lançado na matriz.`)}
+     ${ed ? `<p class="hint" style="margin-top:14px">Saiu da empresa ou não precisa mais?</p><div class="cbtns">${x.pk ? '<button class="sm" data-pa="f">Parar de acompanhar o funcionário</button>' : ''}<button class="sm" data-pa="k">Parar de acompanhar ${x.pk ? 'só este curso' : 'este curso'}</button></div>` : ''}<div class="dlgbar"><button id="hX">Fechar</button></div>`, fim => { $('#hX').onclick = () => fim(); $$('[data-pa]').forEach(b => b.onclick = () => { fim(); salvaCfg({ fora: (cfg.fora || []).concat(b.dataset.pa === 'f' ? 'f:' + x.pk : x.key) }); toast('Fora do acompanhamento'); }); $$('[data-hr]').forEach(b => b.onclick = () => { const t = S.registros.find(y => y.id === b.dataset.hr), p = t.dados.participantes.find(p => p.ok && (soDig(p.cpf) === x.pk || chNome(p.nome) === chNome(x.pessoa))); fim(); reimprime(t, [p]); }); $$('#dlgB [data-xb]').forEach(b => b.onclick = () => { fim(); verArquivo(b.dataset.xb, b.dataset.nm); }); $$('[data-hh]').forEach(b => b.onclick = () => { const r = S.registros.find(y => y.id === b.dataset.hh); fim(); if (r.modulo === 'cipa') return escolher(E, true).then(() => r.dados.tipo === 'cipistas' ? cipaLista() : cipaProc(r.id, 5)); r.dados.k === 'hist' ? histForm(E, r) : trVer(r.id); }); }); });
 }
 function histForm(E, r) {
   const d = r ? r.dados : { cursoId: '', data: '', meses: '', participantes: [] }, func = cfgTr(E).modo !== 'curso', ed = edTr();
@@ -4498,7 +4564,7 @@ let TARF = { st: 'Em andamento', q: 'todas' }, TARE = '';
 function tarLista(emp) {
   if (!perm().tar) return toast('Atualize o servidor (Código.gs) para usar as tarefas.', 5000);
   if (emp !== undefined && typeof emp === 'string') TARE = emp;
-  VIEW = tarLista; SUJO = false; menu(TARE ? 'empresa' : 'check'); $('#empTopo').textContent = TARE ? nomeEmp(empresa(TARE)) : 'Tarefas';
+  VIEW = tarLista; SUJO = false; if (TARE) modAt('tarefa'); else menu('check'); $('#empTopo').textContent = TARE ? nomeEmp(empresa(TARE)) : 'Tarefas';
   const todas = tarefas(TARE).filter(r => TARF.q === 'todas' || r.dados.tecnico === S.user.id), and = todas.filter(r => r.dados.status === 'Em andamento');
   const atual = r => etapasTar(r).find(x => !x.fim), l = todas.filter(r => TARF.st === 'todas' || r.dados.status === TARF.st).sort((a, b) => ((atual(a) || {}).prazo || '9').localeCompare((atual(b) || {}).prazo || '9'));
   const n = f => and.filter(r => { const a = atual(r); return a && f(a); }).length;
@@ -4535,7 +4601,7 @@ let TABERTA = null;
 function tarVer(id) {
   const r = S.registros.find(x => x.id === id && !x.excluido); if (!r) return tarLista('');
   if (S.empresaId !== r.empresa) { S.empresaId = r.empresa; kv.set('empresa', r.empresa); }
-  VIEW = () => tarVer(id); SUJO = false; menu(TARE ? 'empresa' : 'check'); $('#empTopo').textContent = nomeEmp(empresa(r.empresa));
+  VIEW = () => tarVer(id); SUJO = false; if (TARE) modAt('tarefa'); else menu('check'); $('#empTopo').textContent = nomeEmp(empresa(r.empresa));
   const d = r.dados, m = MODELOS_TAR[d.tipo], et = etapasTar(r), a = et.find(x => !x.fim), c = formCli(id), cps = camposPgr(id), on = d.status === 'Em andamento', adm = isAdm(), edt = edTar(), okPs = adm || !edt;
   const pds = S.registros.filter(x => x.modulo === 'pendencia' && !x.excluido && x.dados.tarefa === id), final = et[et.length - 1], h = hoje();
   if (!TABERTA || TABERTA.id !== id) TABERTA = { id, k: a ? a.k : '' };

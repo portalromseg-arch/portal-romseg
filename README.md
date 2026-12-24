@@ -88,6 +88,8 @@ As regras ficam em `PERM`, no início do `Codigo.gs`.
 
 ## Módulos
 
+No computador, com uma empresa aberta, os módulos dela aparecem também no menu lateral, abaixo de Empresas (`subMenu`, `modAt`). *Auditorias de segurança* junta a auditoria comportamental e a patrulha, em abas (`cabAud`).
+
 - [x] Base: login, perfis, escolha da empresa, sincronização, importação de empresas
 - [x] Plano de ação integrado
 - [x] Investigação de acidentes (RIO) – offline, com fotos, corpo humano, assinaturas, relatório e PDF
@@ -207,6 +209,8 @@ Menu **Tarefas** (administrador, técnicos e secretária; `PERM.tar`). A secret�
 
 Módulo `treinamento` (`PERM.trei`): administrador e secretária lançam, técnicos consultam, clientes não recebem. Tipos de registro em `dados.k`: `turma`, `hist` (feito antes do portal), `cfg` (acompanhamento da empresa), `curso` e `instrutor` (empresa `*`).
 
+- **Dois módulos**: *Treinamentos* (menu, só administrador e secretária) tem turmas, cursos, instrutores e os vencimentos por empresa; *Treinamentos da empresa*, dentro de cada empresa, tem só a matriz e as validades dela.
+- **CIPA na matriz**: obrigatória só para os cipistas atuais (`cipistasDe`), que vêm do processo da CIPA ou, se a eleição foi feita antes do portal, da lista informada em Processo da CIPA › *Listar cipistas atuais* (registro `cipistas-<empresa>`, módulo `cipa`). Não se marca à mão nem por cargo. Quem não é cipista e tem treinamento antigo aparece como "Não é cipista", sem contar nem avisar. Os eleitos da lista entram também na estabilidade.
 - **Fluxo da turma**: proposta aprovada, data e instrutor, lista de participantes, lista de presença, confirmação das presenças e certificados. O mural mostra a próxima providência (`acaoTr`). A confirmação da data gera uma solicitação para o administrador alocar no cronograma.
 - **Certificado**: modelo único desenhado em `geraCert`, frente e verso por participante, usado nas turmas (`pdfCert`) e na CIPA (`certCipa`). Letras em `fontes/*.ttf`. A assinatura do instrutor é buscada no servidor a cada emissão (`assinaturaInstrutor`), só para administrador e secretária, só para turma com data confirmada, sem ficar guardada no aparelho; cada uso vai para o log. Instrutor com usuário no portal usa a assinatura que ele mesmo cadastrou; os demais, a cadastrada em Instrutores. Dados do instrutor ficam só no banco, nunca no repositório.
 - **Validade**: por funcionário ou pela última data de cada curso, escolhida por empresa. Só entram os presentes confirmados. Alerta com `DIAS_AVISO` dias.
