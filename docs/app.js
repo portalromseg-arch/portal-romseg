@@ -3,8 +3,8 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.22.0';
-const VERSAO_SERVIDOR = 35;   // versão do Codigo.gs que este app espera
+const VERSAO_APP = '0.22.1';
+const VERSAO_SERVIDOR = 36;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -720,7 +720,7 @@ function ddsRel() {
     $('#rI').onclick = async () => {
       const l = sel(), de = $('#rD').value, ate = $('#rA').value, img = $('#rF1').checked; if (!l.length) return; fim();
       const e = empresa(S.empresaId), per = `${fmtD(de)} a ${fmtD(ate)}`, W = r => r.dados.anexos || [], q = (r, k) => W(r).filter(a => a.k === k), pg = [];
-      const kpi = (v, t) => `<div class="rpK"><b style="color:${RP.nav}">${v}</b><span>${t}</span></div>`, tx = r => [q(r, 'foto').length ? (n => `${n} ${n === 1 ? 'foto' : 'fotos'}`)(q(r, 'foto').length) : '', q(r, 'lista').length ? 'lista de presença' : ''].filter(Boolean).join(' e ');
+      const kpi = (v, t) => `<div class="rpK"><b style="color:${RP.nav}">${v}</b><span>${t}</span></div>`, tx = r => [q(r, 'foto').length ? (n => `${n} ${n === 1 ? 'foto' : 'fotos'}`)(q(r, 'foto').length) : '', q(r, 'lista').length ? 'lista de presença' : ''].filter(Boolean).join(' e ') || 'Sem anexo';
       const g = rpGrupos(l, r => 14 + 16 * Math.max(Math.ceil(r.dados.tema.length / 36), 2), 760, 850);
       g.forEach((x, i) => pg.push(['Relatório de DDS e campanhas', i ? 'Continuação' : `Período de ${per}`, `${i ? '' : `<div class="rpKp">${kpi(soDds(l).length, 'DDS realizados')}${kpi(soCamp(l).length, 'Campanhas realizadas')}${kpi(new Set(l.map(r => norm(r.dados.tema).replace(/\s+/g, ' ').trim())).size, 'Temas trabalhados')}${kpi(l.filter(r => q(r, 'lista').length).length, 'Com lista de presença')}</div>`}<table class="rpTb rpEs"><tr><th style="width:80px">Data</th><th style="width:80px">Tipo</th><th>Tema</th><th style="width:150px">Registrado por</th><th style="width:140px">Anexos</th></tr>${x.map(r => `<tr><td>${fmtD(r.dados.data)}</td><td>${ddsTipo(r)}</td><td>${esc(r.dados.tema)}</td><td>${esc(nomeUsr(r.criadoPorId))}</td><td>${tx(r)}</td></tr>`).join('')}</table>`]));
       let falta = 0, pdfs = 0;
@@ -741,11 +741,11 @@ function ddsForm(r, pre) {
   const d = r ? r.dados : Object.assign({ data: hoje(), tema: '', tipo: 'DDS' }, pre ? { data: pre.data, anexos: pre.anexos } : {}), volta = () => pre ? VIEW && VIEW() : ddsLista(), pode = r ? podeEditar(r) : perm().lancar, dis = pode ? '' : 'disabled', emp0 = r ? r.empresa : pre ? pre.emps[0] : S.empresaId, varias = !!pre && pre.emps.length > 1;
   const temas = [...new Set(S.registros.filter(x => x.modulo === 'dds' && !x.excluido).map(x => x.dados.tema))].sort((a, b) => a.localeCompare(b, 'pt-BR')).slice(0, 200);
   const bloco = (k, t) => `<div class="f" style="margin-top:14px"><label>${t}</label><div id="dA_${k}"></div>${pode ? `<div class="cbtns" style="margin-top:6px"><label class="btn sm"><em class="i i-camera"></em> Tirar foto<input type="file" accept="image/*" capture="environment" data-da="${k}" hidden></label><label class="btn sm"><em class="i i-clipe"></em> Anexar imagem ou PDF<input type="file" accept="image/*,.pdf,application/pdf" multiple data-da="${k}" hidden></label></div>` : ''}</div>`;
-  dialogo(`<h3 style="margin-top:0">${r ? ddsTipo(r) : 'Registrar DDS ou campanha'}</h3>${pre ? '<p>Você marcou DDS na visita. Confira os dados, escreva o tema e anexe a foto ou a lista de presença.</p>' : ''}${varias ? `<div class="f" style="margin-bottom:14px"><label for="dE">Empresa *</label><select id="dE">${pre.emps.map(x => `<option value="${esc(x)}">${esc(nomeEmp(empresa(x)))}</option>`).join('')}</select></div>` : `<p class="hint">${esc(nomeEmp(empresa(emp0)))}${r ? ` · registrado por ${esc(nomeUsr(r.criadoPorId))}` : ''}</p>`}
+  dialogo(`<h3 style="margin-top:0">${r ? ddsTipo(r) : 'Registrar DDS ou campanha'}</h3>${pre ? '<p>Você marcou DDS na visita. Confira os dados e escreva o tema.</p>' : ''}${varias ? `<div class="f" style="margin-bottom:14px"><label for="dE">Empresa *</label><select id="dE">${pre.emps.map(x => `<option value="${esc(x)}">${esc(nomeEmp(empresa(x)))}</option>`).join('')}</select></div>` : `<p class="hint">${esc(nomeEmp(empresa(emp0)))}${r ? ` · registrado por ${esc(nomeUsr(r.criadoPorId))}` : ''}</p>`}
    <div class="f"><label>Tipo *</label><div class="opts">${['DDS', 'Campanha'].map(t => `<label><input type="radio" name="dP" value="${t}" ${(d.tipo || 'DDS') === t ? 'checked' : ''} ${dis}>${t}</label>`).join('')}</div></div>
    <div class="in2" style="margin-top:14px"><div class="f"><label for="dD">Data em que foi realizado *</label><input type="date" id="dD" max="${hoje()}" value="${esc(d.data)}" ${dis}></div>
    <div class="f"><label for="dT">Tema *</label><input id="dT" maxlength="150" list="dTl" autocomplete="off" value="${esc(d.tema)}" placeholder="Ex.: Uso correto do cinto de segurança" ${dis}><datalist id="dTl">${temas.map(t => `<option value="${esc(t)}">`).join('')}</datalist></div></div>
-   ${bloco('foto', 'Fotos')}${bloco('lista', 'Lista de presença')}${pode ? '<p class="hint" style="margin-bottom:0">Anexe a foto, a lista de presença ou as duas.</p>' : ''}
+   ${bloco('foto', 'Fotos (opcional)')}${bloco('lista', 'Lista de presença (opcional)')}${pode ? '<p class="hint" style="margin-bottom:0">A foto e a lista de presença são opcionais.</p>' : ''}
    <div class="dlgbar">${r && perm().excluir ? '<button class="dan" id="dX">Excluir</button><div style="flex:1"></div>' : ''}<button id="dF">${pre ? 'Registrar depois' : pode ? 'Cancelar' : 'Fechar'}</button>${pode ? '<button class="pri" id="dS">Salvar</button>' : ''}</div>`, fim => {
     let anx = (d.anexos || []).slice();
     const mostra = () => ['foto', 'lista'].forEach(k => { const l = anx.filter(a => a.k === k), cx = $('#dA_' + k); cx.innerHTML = l.length ? anexosVis({ anexos: l }, pode) : pode ? '' : '<span class="hint">Sem arquivo.</span>';
@@ -762,7 +762,7 @@ function ddsForm(r, pre) {
     if ($('#dS')) $('#dS').onclick = async () => {
       const emp = varias ? $('#dE').value : emp0, tipo = $('input[name=dP]:checked').value, data = $('#dD').value, tema = $('#dT').value.trim().replace(/\s+/g, ' ');
       if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return toast('Informe a data em que foi realizado.'); if (data > hoje()) return toast('A data não pode ser depois de hoje.');
-      if (!tema) return toast('Escreva o tema.'); if (!anx.length) return toast('Anexe a foto ou a lista de presença.');
+      if (!tema) return toast('Escreva o tema.'); if (!anx.length && S.versaoServ < 36) return toast('Para salvar sem anexo, atualize antes o servidor (Código.gs, versão 36).', 6000);   // o servidor 35 recusa registro sem anexo
       $('#dS').disabled = true;
       try {
         const anexos = []; for (const a of anx) anexos.push(a._b64 ? { k: a.k, chave: await guardarMidia(a._b64, a.mime, 'dds:' + emp, `${tipo} ${data} - ${a.nome}`), nome: a.nome, mime: a.mime, por: S.user.nome, em: hoje() } : a);
