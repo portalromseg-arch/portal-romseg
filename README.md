@@ -197,13 +197,16 @@ Aviso no topo da tela da empresa com o que ficou começado e não terminado. O p
 
 Em **Cronograma › Solicitações** ou na tela da empresa (as técnicas, só na tela da empresa), a equipe pede visita, treinamento, levantamento de PGR ou medições, com data e horário sugeridos. Só o administrador aloca (cria a visita no cronograma) ou recusa com motivo; quem pediu acompanha no mural. Se a visita alocada for excluída do cronograma, a solicitação volta para a fila.
 
-## Tarefas por etapas (PGR)
+## Processos por etapas (PGR)
 
-Menu **Tarefas** (administrador, técnicos e secretária; `PERM.tar`). A secretária (`tar: 'psico'`) acompanha tudo, dá o ok no questionário psicossocial com a data de conclusão, comenta, anexa e recebe só as pendências ligadas a tarefas. Etapas do PGR: visita técnica, formulário do cliente, questionário psicossocial, elaboração e aprovação. O prazo de cada etapa conta a partir do fim da anterior (`MODELOS_TAR` no `app.js`, `TAREFAS` no `Codigo.gs`). O mural avisa quando faltam até 3 dias (`AVISO_TAR`), quando atrasa e quando há documento para aprovar. Só o administrador aprova, devolve, cancela e exclui. Cada etapa tem observações, anexos (até 10 MB, guardados no Drive) e pendências.
+Menu **Processos** (no código, módulo `tarefa`; administrador, técnicos e secretária; `PERM.tar`). O administrador cria o processo e escolhe, em cada etapa, **a pessoa** responsável, de qualquer perfil (`etapas[k].resp`); só ele troca o responsável, cancela, reabre e exclui. Quem conclui a etapa é o responsável dela ou o administrador (regra em `salvarTarefa_`, servidor 29); os demais acrescentam observações e anexos. O mural avisa só o responsável da etapa atual. O prazo de cada etapa conta a partir do fim da anterior; trocar o responsável ou o prazo fica registrado nas observações. Processo é o trabalho por etapas; pendência é só o que travou ou falta resolver em uma etapa.
+
+- **PGR**: tipo padrão, com etapas fixas (`MODELOS_TAR`, `TAREFAS`): visita técnica, formulário do cliente, questionário psicossocial, elaboração e aprovação.
+- **Outros tipos** (`tiposProc`, só o administrador): nome e de 1 a 20 etapas, com prazo e responsável sugeridos. Ficam em registros com `k: 'modelo'`, empresa `*`; cada processo guarda uma cópia (`dados.modelo`), então mudar o tipo não altera os já criados. Concluir a última etapa encerra o processo.
 
 - **Check list de campo** (`pgrcampo`): uma ficha por setor/função, assinada com o dedo pelo técnico que a fez (`assin`; se outra pessoa alterar a ficha, a assinatura cai). Agentes físicos, químicos, biológicos, ergonômicos, psicossociais e de acidente (`AG_PGR`), escritos pelo técnico na visita, cada um com fonte, medidas de controle, 1 foto, tempo de exposição e necessidade de medição. Funciona sem internet e gera PDF no modelo da Romseg.
 - **Elaboração**: o técnico informa as datas de início e término.
-- **Avisos no mural**: formulário recebido do cliente, questionário aguardando o ok, documento para aprovar, tarefa direcionada à pessoa e prazos.
+- **Avisos no mural**: formulário recebido do cliente, questionário aguardando o ok, documento para aprovar, pendência em nome da pessoa e prazos da etapa dela.
 - **Link do cliente** (`formulario.html#código`): sem senha, vale só para uma tarefa e para de funcionar quando ela é encerrada ou quando se gera outro link. Depois de enviado, o link não mostra mais os dados. O rascunho fica no servidor, nada no aparelho do cliente.
 - **Questionário psicossocial**: por enquanto, o técnico informa o link do questionário e o cliente avisa quando todos responderem; a etapa só conclui com o ok da secretária ou do administrador.
 

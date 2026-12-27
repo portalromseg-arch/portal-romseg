@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 28;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 29;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 30;              // sem usar por 30 dias, precisa entrar de novo; cada uso renova
 const TENTATIVAS = 5, MIN_BLOQUEIO = 15;   // senha errada: 5 tentativas e o usuário fica 15 minutos bloqueado
@@ -44,8 +44,8 @@ const PERFIS = ['Administrador', 'Técnico', 'Secretária', 'Cliente'];
    editar: true = qualquer registro | 'proprios' = só os que ele criou
    interno: controle de validades da própria Romseg (ASO, equipamentos, contratos, treinamentos); os técnicos nem recebem esses dados
    trei: treinamentos (turmas, participantes, validades); os técnicos só consultam
-   tar: 'psico' = a secretária acompanha as tarefas, dá o ok no questionário psicossocial, comenta, anexa e recebe só as pendências ligadas a tarefas
-   tar: tarefas por etapas (PGR), com o formulário de campo e o que o cliente responde pelo link
+   tar: 'psico' = a secretária acompanha os processos, conclui as etapas em que é a responsável, comenta, anexa e recebe só as pendências ligadas a tarefas
+   tar: processos por etapas (PGR e os tipos criados pelo administrador), com o formulário de campo e o que o cliente responde pelo link
    sol: pede visita, treinamento, PGR ou medição; quem aloca no cronograma (ou recusa) é o administrador
    pend: pendências deixadas nos clientes (administrador e técnicos; a secretária não recebe)
    Cliente: pessoa da empresa atendida. Só enxerga a(s) empresa(s) dela e só lança os dados mensais de indicadores.
@@ -69,6 +69,11 @@ function podeVer_(u, modulo, dados) {
   return !!(dados && dados.tarefa);
 }
 const TAREFAS = { pgr: ['visita', 'formcli', 'psico', 'elab', 'aprov'] };
+/* etapas de um processo: as do PGR são fixas; as dos outros tipos vêm gravadas no próprio processo (dados.modelo) */
+const etapasProc_ = d => TAREFAS[d.tipo] || (d.tipo === 'mod' && d.modelo && Array.isArray(d.modelo.etapas) ? d.modelo.etapas.map(x => String((x || {}).k)) : null);
+/* responsável por uma etapa. Processo antigo, sem o campo: o técnico; no questionário, a secretária; na aprovação, o administrador */
+const respEtapa_ = (d, k, u) => { const q = ((d.etapas || {})[k] || {}).resp; return q ? q === u.id : k === 'psico' ? PERM[u.perfil].tar === 'psico' : k === 'aprov' ? false : d.tecnico === u.id; };
+const respNoProc_ = (todos, id, ks, u) => { const t = todos.find(x => x.id === String(id) && x.modulo === 'tarefa' && x.excluido !== 'Sim'); try { const d = JSON.parse(t.json); return ks.some(k => respEtapa_(d, k, u)); } catch (e) { return false; } };
 
 /* ===================== INSTALAÇÃO ===================== */
 function instalar() {
@@ -110,7 +115,7 @@ function limparLancamentosDeTeste() {
   lock_(() => {
     const p = PropertiesService.getScriptProperties(), quando = agora_();
     const regs = rows_('Registros'), mids = rows_('Midias');
-    const fica = regs.filter(r => r.modulo === 'agenda' || r.modulo === 'servico' || r.modulo === 'interno' || (r.modulo === 'treinamento' && r.empresa === '*')), ficaM = mids.filter(m => /^(assinatura|contrato)/.test(m.registro));
+    const fica = regs.filter(r => r.modulo === 'agenda' || r.modulo === 'servico' || r.modulo === 'interno' || ((r.modulo === 'treinamento' || r.modulo === 'tarefa') && r.empresa === '*')), ficaM = mids.filter(m => /^(assinatura|contrato)/.test(m.registro));
     // 1. cópia de segurança: se falhar aqui, nada é apagado
     const pasta = pastaRaiz_().createFolder('Backup antes da limpeza ' + quando.slice(0, 16).replace('T', ' ').replace(':', 'h'));
     const copia = db_().copy('Portal ROMSEG – Banco de dados (backup ' + quando.slice(0, 10) + ')');
@@ -559,11 +564,11 @@ function salvarRegistro_(u, o, todos) {
   const perm = PERM[u.perfil];
   if (ehCliente_(u) && ['indicador', 'comportamental', 'extintor', 'auditoria', 'funcionarios'].indexOf(o.modulo) < 0) throw Error('Sem permissão.');
   if (!podeVer_(u, o.modulo, o.dados)) throw Error('Sem permissão.');
-  if ((o.modulo === 'pgrcampo' || o.modulo === 'pgrcliente') && perm.tar !== true) throw Error('Sem permissão.');
+  if ((o.modulo === 'pgrcampo' || o.modulo === 'pgrcliente') && perm.tar !== true && !(perm.tar && respNoProc_(todos, (o.dados || {}).tarefa, o.modulo === 'pgrcampo' ? ['visita'] : ['formcli', 'elab'], u))) throw Error('Sem permissão.');
   if (!/^[\w-]{8,80}$/.test(String(o.id || ''))) throw Error('Identificador inválido.');
   if (MODULOS.indexOf(o.modulo) < 0) throw Error('Módulo inválido.');
   if (!o.empresa) throw Error('Registro sem empresa.');
-  if (o.empresa === '*' && ['agenda', 'servico', 'interno', 'treinamento'].indexOf(o.modulo) < 0) throw Error('Registro sem empresa.');
+  if (o.empresa === '*' && ['agenda', 'servico', 'interno', 'treinamento', 'tarefa'].indexOf(o.modulo) < 0) throw Error('Registro sem empresa.');
   const ex = todos.find(x => x.id === o.id);
   if (ex && (ex.modulo !== o.modulo || (o.modulo !== 'agenda' && ex.empresa !== String(o.empresa)))) throw Error('Identificador já usado em outro registro.');
   if (ex && !podeVer_(u, ex.modulo, ex.json)) throw Error('Sem permissão.');
@@ -844,39 +849,66 @@ function assinaturaComunicado(token, a) {
   return Utilities.base64Encode(blobMidia_(m).getBytes());
 }
 
-/* ===================== TAREFAS (PGR) =====================
-   A equipe toca as etapas; aprovar, concluir ou cancelar a tarefa é só do administrador. */
+/* ===================== PROCESSOS (módulo tarefa) =====================
+   O administrador cria o processo, escolhe o responsável de cada etapa, cancela e reabre. Quem conclui a etapa é o responsável
+   dela, seja qual for o perfil, ou o administrador. Os demais só acrescentam observações e anexos. */
 function salvarTarefa_(u, o, ex, todos) {
-  const adm = PERM[u.perfil].admin, sec = PERM[u.perfil].tar === 'psico'; let d = o.dados || {}, ant = {};
-  if (sec && !ex) throw Error('Sem permissão para criar tarefas.');
+  const adm = PERM[u.perfil].admin, tec = PERM[u.perfil].tar === true, d0 = o.dados || {}; let d = d0, ant = {};
+  if (d0.k === 'modelo' || o.empresa === '*') return salvarModeloProc_(u, o, ex, todos);
+  if (!ex && !adm) throw Error('Só o administrador cria processos.');
   if (ex && (o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
   if (ex) { try { ant = JSON.parse(ex.json || '{}'); } catch (e) { } }
-  if (sec) {   // a secretária só muda o questionário psicossocial e acrescenta observações e anexos
-    const env = d.etapas || {}, novo = (a, b) => (a || []).concat((Array.isArray(b) ? b : []).slice((a || []).length));
-    d = JSON.parse(JSON.stringify(ant)); d.psicoLink = String((o.dados || {}).psicoLink || '');
-    TAREFAS[d.tipo].forEach(k => { const e = env[k] || {}; d.etapas[k].obs = novo(d.etapas[k].obs, e.obs); d.etapas[k].anexos = novo(d.etapas[k].anexos, e.anexos); });
-    d.etapas.psico.fim = (env.psico || {}).fim || '';
+  if (ex && (ant.k === 'modelo' || ant.tipo !== d.tipo)) throw Error('Tipo de processo inválido.');
+  const ks = etapasProc_(ex ? ant : d); if (!ks) throw Error('Tipo de processo inválido.');
+  const env = d0.etapas || {}, st = ant.status || 'Em andamento', ult = ks[ks.length - 1];
+  if (!adm) {   // parte do que está gravado e aceita só o que esta pessoa pode mudar
+    if (st !== 'Em andamento') throw Error('Este processo já foi encerrado.');
+    const novo = (a, b) => (a || []).concat((Array.isArray(b) ? b : []).slice((a || []).length)), meu = k => respEtapa_(ant, k, u), algum = ks.some(meu), nao = () => { throw Error('Só o responsável pela etapa, ou o administrador, pode concluir.'); };
+    d = JSON.parse(JSON.stringify(ant));
+    if (ant.tipo === 'pgr') { d.psicoLink = String(d0.psicoLink || ''); if (tec || meu('formcli')) d.token = d0.token; }
+    ks.forEach(k => { const e = env[k] || {}, x = d.etapas[k];
+      x.obs = novo(x.obs, e.obs); x.anexos = tec && Array.isArray(e.anexos) ? e.anexos : novo(x.anexos, e.anexos); if (tec && e.dias != null) x.dias = e.dias;
+      const muda = (e.fim || '') !== (x.fim || '') || (e.ini || '') !== (x.ini || ''), dev = k === 'elab' && ant.tipo === 'pgr' && !e.fim && (e.ini || '') === (x.ini || '') && meu('aprov');   // dev: devolvido por quem aprova
+      if (muda) { if (!meu(k) && !dev) nao(); x.fim = e.fim || ''; if (e.ini != null || x.ini) x.ini = e.ini || ''; x.por = x.fim ? u.nome : ''; }
+      if (k === 'aprov' && (e.enviada || '') !== (x.enviada || '')) { if (!algum) nao(); x.enviada = e.enviada || ''; x.enviadaPor = x.enviada ? u.nome : ''; } });
+    d.status = d0.status === 'Concluída' && d.etapas[ult].fim && meu(ult) ? 'Concluída' : st;
   }
-  if (!TAREFAS[d.tipo]) throw Error('Tipo de tarefa inválido.');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d.inicio || '')) throw Error('Data de início inválida.');
-  if (!/^[A-Za-z0-9]{40,80}$/.test(d.token || '')) throw Error('Código do link inválido.');
+  if (d.tipo === 'pgr' && !/^[A-Za-z0-9]{40,80}$/.test(d.token || '')) throw Error('Código do link inválido.');
   if (d.psicoLink && !/^https:\/\/[^\s"'<>]{4,500}$/.test(d.psicoLink)) throw Error('O link do questionário precisa começar com https://');
-  const et = d.etapas || {}; TAREFAS[d.tipo].forEach(k => { if (!et[k] || !/^\d{1,3}$/.test(String(et[k].dias))) throw Error('Informe o prazo de cada etapa.'); });
-  TAREFAS[d.tipo].forEach(k => [et[k].ini, et[k].fim].forEach(x => { if (x && !/^\d{4}-\d{2}-\d{2}$/.test(x)) throw Error('Data inválida em uma das etapas.'); }));
-  if (et.elab.ini && et.elab.fim && et.elab.fim < et.elab.ini) throw Error('O término da elaboração não pode ser antes do início.');
-  const psAnt = ((ant.etapas || {}).psico || {}).fim || '';
-  if ((et.psico.fim || '') !== psAnt) { if (!adm && !sec) throw Error('Quem dá o ok no questionário psicossocial é a secretária ou o administrador.'); et.psico.por = et.psico.fim ? u.nome : ''; }
-  const fimAnt = ((ant.etapas || {}).aprov || {}).fim || '', fim = et.aprov.fim || '', st = ant.status || 'Em andamento';
-  if (!adm) {
-    if (st !== 'Em andamento') throw Error('Esta tarefa já foi encerrada.');
-    if (fim !== fimAnt || d.status !== st) throw Error('Só o administrador aprova ou encerra a tarefa.');
-  }
+  if (d.tipo === 'mod') { if (ex) d.modelo = ant.modelo; else validaModelo_(d.modelo); }
+  const et = d.etapas || {}, eq = {}; if (adm) rows_('Usuarios').forEach(x => { if (PERM[x.perfil] && PERM[x.perfil].tar) eq[x.id] = 1; });
+  ks.forEach(k => {
+    if (!et[k] || !/^\d{1,3}$/.test(String(et[k].dias))) throw Error('Informe o prazo de cada etapa.');
+    [et[k].ini, et[k].fim].forEach(x => { if (x && !/^\d{4}-\d{2}-\d{2}$/.test(x)) throw Error('Data inválida em uma das etapas.'); });
+    if (et[k].ini && et[k].fim && et[k].fim < et[k].ini) throw Error('O término da etapa não pode ser antes do início.');
+    if (adm && et[k].resp && !eq[et[k].resp]) throw Error('Responsável inválido em uma das etapas.');
+    if (d.tipo === 'mod' && !ex && !et[k].resp) throw Error('Escolha o responsável de cada etapa.');
+    if (adm && (et[k].fim || '') !== (((ant.etapas || {})[k] || {}).fim || '')) et[k].por = et[k].fim ? u.nome : '';
+  });
   if (['Em andamento', 'Concluída', 'Cancelada'].indexOf(d.status) < 0) throw Error('Situação inválida.');
-  if (fim && !fimAnt) et.aprov.por = u.nome;
   const json = JSON.stringify(d);
   if (json.length > 45000) throw Error('Registro grande demais. Reduza os textos.');
   const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, criadoPorId: u.id, excluido: '' };
   r.empresa = String(o.empresa); r.modulo = 'tarefa'; r.data = d.inicio; r.json = json; r.atualizado = agora_(); r.atualizadoPor = u.login;
+  if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
+  return { obj: regPub_(r) };
+}
+/* Tipos de processo criados pelo administrador (dados.k = 'modelo', empresa '*'). Mudar um tipo não altera os processos já criados */
+function validaModelo_(m) {
+  const e = m && m.etapas, v = {};
+  if (!m || !String(m.nome || '').trim() || String(m.nome).length > 80) throw Error('Informe o nome do processo.');
+  if (!Array.isArray(e) || !e.length || e.length > 20) throw Error('Inclua de 1 a 20 etapas.');
+  e.forEach(x => { if (!x || !/^[a-z0-9]{2,30}$/.test(x.k || '') || v[x.k] || !String(x.nome || '').trim() || String(x.nome).length > 120) throw Error('Confira o nome de cada etapa.'); v[x.k] = 1; });
+}
+function salvarModeloProc_(u, o, ex, todos) {
+  if (!PERM[u.perfil].admin) throw Error('Só o administrador cria tipos de processo.');
+  const d = o.dados || {}; if (d.k !== 'modelo' || o.empresa !== '*') throw Error('Tipo de processo inválido.');
+  if (ex && (o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
+  validaModelo_(d); if (d.etapas.some(x => !/^[1-9]\d{0,2}$/.test(String(x.dias)))) throw Error('Informe o prazo de cada etapa.');
+  const json = JSON.stringify({ k: 'modelo', nome: String(d.nome).trim(), etapas: d.etapas.map(x => ({ k: x.k, nome: String(x.nome).trim(), dias: +x.dias, resp: String(x.resp || '') })) });
+  const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, criadoPorId: u.id, excluido: '' };
+  r.empresa = '*'; r.modulo = 'tarefa'; r.data = String(o.data || '').slice(0, 10); r.json = json; r.atualizado = agora_(); r.atualizadoPor = u.login;
   if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
   return { obj: regPub_(r) };
 }
@@ -926,16 +958,17 @@ function baixarAnexo(token, chave) {
   return { mime: m.mime, b64: Utilities.base64Encode(b.getBytes()) };
 }
 function pastaValidades_(e) { return subPasta_(subPasta_(pastaMidias_(), limpaNome_((e.fantasia || e.razao || 'Sem empresa') + (e.codigo ? ' (cód. ' + e.codigo + ')' : ''))), 'Validades'); }
+const nomePastaProc_ = t => { if (t.modulo === 'treinamento') return 'Treinamento'; try { const d = JSON.parse(t.json); return d.tipo === 'mod' ? limpaNome_(d.modelo.nome).slice(0, 40).trim() : 'PGR'; } catch (e) { return 'PGR'; } };
 function pastaTarefa_(t) {
   const e = rows_('Empresas').find(x => x.id === t.empresa) || {};
-  return subPasta_(subPasta_(pastaMidias_(), limpaNome_((e.fantasia || e.razao || 'Sem empresa') + (e.codigo ? ' (cód. ' + e.codigo + ')' : ''))), (t.modulo === 'treinamento' ? 'Treinamento ' : 'PGR ') + t.data + ' (' + String(t.id).slice(-4) + ')');
+  return subPasta_(subPasta_(pastaMidias_(), limpaNome_((e.fantasia || e.razao || 'Sem empresa') + (e.codigo ? ' (cód. ' + e.codigo + ')' : ''))), nomePastaProc_(t) + ' ' + t.data + ' (' + String(t.id).slice(-4) + ')');
 }
 
 /* ---------- formulário do cliente, aberto pelo link ---------- */
 const CAMPOS_FORM_ = ['razao', 'cnpj', 'endereco', 'cep', 'telefone', 'email', 'cidade', 'uf', 'responsavel', 'cpf', 'cargo'];
 function tarefaDoLink_(t) {
   t = String(t || ''); let r = null, d = {};
-  if (/^[A-Za-z0-9]{40,80}$/.test(t)) r = rows_('Registros').find(x => { if (x.modulo !== 'tarefa' || x.excluido === 'Sim' || x.json.indexOf(t) < 0) return false; try { d = JSON.parse(x.json); } catch (e) { return false; } return d.token === t; });
+  if (/^[A-Za-z0-9]{40,80}$/.test(t)) r = rows_('Registros').find(x => { if (x.modulo !== 'tarefa' || x.excluido === 'Sim' || x.json.indexOf(t) < 0) return false; try { d = JSON.parse(x.json); } catch (e) { return false; } return d.tipo === 'pgr' && d.token === t; });
   if (!r) { Utilities.sleep(600); throw Error('Link inválido ou encerrado. Peça um novo link à Romseg.'); }
   if (d.status !== 'Em andamento') throw Error('Este formulário já foi encerrado. Fale com a Romseg.');
   return { r: r, d: d };
