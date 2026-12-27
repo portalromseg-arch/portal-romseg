@@ -498,3 +498,17 @@ input.foraNR{border-color:#d08a00;background:#fdf6e9}.sinal{margin-top:6px;paddi
 .oc{display:grid;grid-template-columns:minmax(0,1fr) 110px minmax(0,1.3fr);gap:8px 16px;align-items:start;padding:10px 0;border-bottom:1px solid #edf1ef}.oc:last-child{border-bottom:0}.och{padding:0 0 6px;font-size:13px;color:#46554f}.ocn{padding-top:9px;font-weight:600}.ocn small{display:block;font-weight:400;font-size:12px;color:var(--mut)}.oc .ocm{display:none;font-size:13px;font-weight:400;color:#46554f}.ocs{padding-top:11px}.ocl{display:flex;gap:8px;align-items:center;margin-bottom:6px}.ocl:last-child{margin-bottom:0}.ocl input{flex:1;min-width:0}.ocl .ocq{flex:0 0 68px}.oc input:disabled{background:#f3f6f5}
 @media (max-width:720px){.och{display:none}.oc{grid-template-columns:96px minmax(0,1fr)}.ocn{grid-column:1/-1;padding-top:0}.oc .ocm{display:block;margin:0}.ocs{padding-top:32px}.ocl{flex-wrap:wrap}.ocl input:first-child{flex:1 1 100%}}
 .ocn .ocr{color:#8a5a00;font-weight:600}
+
+/* questionário psicossocial (página do funcionário) */
+.psq main{max-width:560px}.psq h1{outline:none}.psq small{color:var(--mut)}.psq .psq1{font-size:24px;min-height:88px;margin:8px 0 14px}.psq .f{margin:18px 0 0}.psq .f>label{display:block;font-weight:600;margin-bottom:6px;text-transform:none;font-size:15px;color:var(--ink)}.psq select+input{margin-top:8px}
+.psa{background:var(--soft);border-radius:10px;padding:14px 16px;line-height:1.5}
+.pso{display:grid;gap:8px}.pso button{justify-content:flex-start;text-align:left;padding:13px 16px;font-size:16px;width:100%}.pso.gr button{padding:17px 16px;font-size:18px}.pso button[aria-pressed=true]{background:var(--gd);border-color:var(--gd);color:#fff;font-weight:600}
+.psb{display:block;width:100%;margin-top:22px;padding:15px;font-size:17px;font-weight:600;background:var(--gd);border-color:var(--gd);color:#fff;text-align:center;justify-content:center}.psb:hover{background:var(--gd);color:#fff}
+.psn{display:block;margin:18px auto 0;background:none;border:0;text-decoration:underline;color:var(--mut)}.psn[aria-pressed=true]{font-weight:600;color:var(--ink)}.psv{display:flex;justify-content:space-between;margin-top:22px}.psv button{background:none;border:0;font-weight:600;color:var(--gd)}
+.psp{height:8px;border-radius:4px;background:#e1e8e4;overflow:hidden;margin-bottom:12px}.psp i{display:block;height:8px;background:var(--g)}
+/* entrevista e resultado psicossocial no portal */
+.enver{background:var(--soft);border-radius:10px;padding:12px 16px;margin:12px 0 4px;font-size:14px;line-height:1.5}.enck{display:flex;gap:10px;align-items:flex-start;padding:8px 0;font-size:15px;line-height:1.35;font-weight:400;text-transform:none;color:var(--ink);cursor:pointer}.enck input{flex:none;width:20px;height:20px;margin:0}.enck.nh{border-top:1px dashed var(--bd);margin-top:4px;padding-top:12px}
+.enp{display:grid;grid-template-columns:2fr 1.5fr 1.5fr auto;gap:10px;margin-bottom:10px}@media (max-width:720px){.enp{grid-template-columns:1fr;border-bottom:1px solid var(--bd);padding-bottom:12px}}
+.psrol{overflow-x:auto;background:#fff;border:1px solid var(--bd);border-radius:12px;padding:20px}.psrol>.psr{min-width:680px}
+.pscol{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;background:#fff6e0;border-bottom:1px solid #ecd9a8;padding:8px 20px;font-size:13px}.pscol[hidden]{display:none}.pscol span{flex:1}
+.psqr{display:block;margin:6px auto 10px;width:220px;height:220px}

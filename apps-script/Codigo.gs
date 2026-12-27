@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 30;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 31;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 30;              // sem usar por 30 dias, precisa entrar de novo; cada uso renova
 const TENTATIVAS = 5, MIN_BLOQUEIO = 15;   // senha errada: 5 tentativas e o usuário fica 15 minutos bloqueado
@@ -26,6 +26,7 @@ const ABAS = {
     'periodicidade', 'tecnicoResp', 'contrato', 'localVisita', 'histVisitas', 'tipoCliente'],
   Registros: ['id', 'empresa', 'modulo', 'data', 'json', 'criado', 'criadoPor', 'atualizado', 'atualizadoPor', 'excluido', 'criadoPorId'],
   Midias: ['chave', 'arquivo', 'registro', 'mime', 'criado', 'criadoPor', 'copia'],
+  Psico: ['id', 'tarefa', 'funcao', 'tempo', 'resp', 'coment'],   // respostas do questionário psicossocial: sem nome, data ou aparelho de quem respondeu
   Config: ['chave', 'valor'],
   Log: ['quando', 'usuario', 'acao', 'detalhe']
 };
@@ -56,9 +57,9 @@ const PERM = {
   'Secretária': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: 'ver', interno: true, sol: true, tar: 'psico', trei: true },
   'Cliente': { lancar: false, editar: false, excluir: false, admin: false, agenda: false, cliente: true }
 };
-const MODULOS = ['rio', 'riorasc', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao', 'indicador', 'interno', 'pendencia', 'solicitacao', 'tarefa', 'pgrcampo', 'pgrcliente', 'servico', 'comportamental', 'extintor', 'funcionarios'];
+const MODULOS = ['rio', 'riorasc', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao', 'indicador', 'interno', 'pendencia', 'solicitacao', 'tarefa', 'pgrcampo', 'pgrcliente', 'pgrentrev', 'servico', 'comportamental', 'extintor', 'funcionarios'];
 /* módulos que só vão para quem tem a permissão indicada */
-const RESTRITOS = { treinamento: 'trei', interno: 'interno', pendencia: 'pend', solicitacao: 'sol', tarefa: 'tar', pgrcampo: 'tar', pgrcliente: 'tar' };
+const RESTRITOS = { treinamento: 'trei', interno: 'interno', pendencia: 'pend', solicitacao: 'sol', tarefa: 'tar', pgrcampo: 'tar', pgrcliente: 'tar', pgrentrev: 'tar' };
 /* RIO começado e ainda não salvo (riorasc): só quem começou e o administrador recebem */
 const veRasc_ = (u, r) => r.modulo !== 'riorasc' || r.criadoPorId === u.id || PERM[u.perfil].admin === true;
 /* quem pode receber/alterar cada registro restrito; a secretária só alcança pendência ligada a tarefa */
@@ -123,6 +124,7 @@ function limparLancamentosDeTeste() {
     // 2. planilha: ficam só o cronograma e as assinaturas
     regravar_('Registros', fica);
     regravar_('Midias', ficaM);
+    regravar_('Psico', []); Object.keys(p.getProperties()).filter(k => k.indexOf('PSI_') === 0).forEach(k => p.deleteProperty(k));
     // 3. as fotos dos testes vão para a pasta do backup; as próximas começam numa pasta nova
     if (p.getProperty('PASTA_MIDIAS')) { pastaMidias_().moveTo(pasta); p.deleteProperty('PASTA_MIDIAS'); }
     // 4. avisa os aparelhos para apagarem a cópia local
@@ -226,7 +228,11 @@ const API = {
   formAbrir: formAbrir,
   formSalvar: formSalvar,
   formLogo: formLogo,
-  formPsico: formPsico
+  formPsico: formPsico,
+  psicoAbrir: psicoAbrir,
+  psicoEnviar: psicoEnviar,
+  // questionário psicossocial, pelo portal
+  psicoGerir: psicoGerir, psicoResultado: psicoResultado
 };
 
 /* ===================== ACESSO ===================== */
@@ -564,7 +570,7 @@ function salvarRegistro_(u, o, todos) {
   const perm = PERM[u.perfil];
   if (ehCliente_(u) && ['indicador', 'comportamental', 'extintor', 'auditoria', 'funcionarios'].indexOf(o.modulo) < 0) throw Error('Sem permissão.');
   if (!podeVer_(u, o.modulo, o.dados)) throw Error('Sem permissão.');
-  if ((o.modulo === 'pgrcampo' || o.modulo === 'pgrcliente') && perm.tar !== true && !(perm.tar && respNoProc_(todos, (o.dados || {}).tarefa, o.modulo === 'pgrcampo' ? ['visita'] : ['formcli', 'elab'], u))) throw Error('Sem permissão.');
+  if ((o.modulo === 'pgrcampo' || o.modulo === 'pgrcliente' || o.modulo === 'pgrentrev') && perm.tar !== true && !(perm.tar && respNoProc_(todos, (o.dados || {}).tarefa, o.modulo === 'pgrcampo' ? ['visita'] : o.modulo === 'pgrentrev' ? ['visita', 'psico', 'elab'] : ['formcli', 'elab'], u))) throw Error('Sem permissão.');
   if (!/^[\w-]{8,80}$/.test(String(o.id || ''))) throw Error('Identificador inválido.');
   if (MODULOS.indexOf(o.modulo) < 0) throw Error('Módulo inválido.');
   if (!o.empresa) throw Error('Registro sem empresa.');
@@ -586,6 +592,7 @@ function salvarRegistro_(u, o, todos) {
   if (o.modulo === 'treinamento') return salvarTreinamento_(u, o, ex, todos);
   if (o.modulo === 'tarefa') return salvarTarefa_(u, o, ex, todos);
   if (o.modulo === 'pgrcliente') return reabrirForm_(u, o, ex);
+  if (o.modulo === 'pgrentrev' && o.id !== 'ent-' + String((o.dados || {}).tarefa)) throw Error('Entrevista inválida.');   // uma entrevista por processo
   if (o.modulo === 'rio') {
     const d = o.dados || {};
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data || '')) throw Error('RIO sem data da ocorrência.');
@@ -873,6 +880,8 @@ function salvarTarefa_(u, o, ex, todos) {
       if (k === 'aprov' && (e.enviada || '') !== (x.enviada || '')) { if (!algum) nao(); x.enviada = e.enviada || ''; x.enviadaPor = x.enviada ? u.nome : ''; } });
     d.status = d0.status === 'Concluída' && d.etapas[ult].fim && meu(ult) ? 'Concluída' : st;
   }
+  if (ant.psi) d.psi = ant.psi; else delete d.psi;   // o questionário só muda por psicoGerir
+  if (d.psi && !d.psi.fim && ((d.etapas || {}).psico || {}).fim && !((ant.etapas || {}).psico || {}).fim) throw Error('Encerre o questionário antes de confirmar o recebimento.');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d.inicio || '')) throw Error('Data de início inválida.');
   if (d.tipo === 'pgr' && !/^[A-Za-z0-9]{40,80}$/.test(d.token || '')) throw Error('Código do link inválido.');
   if (d.psicoLink && !/^https:\/\/[^\s"'<>]{4,500}$/.test(d.psicoLink)) throw Error('O link do questionário precisa começar com https://');
@@ -995,7 +1004,7 @@ function gravarForm_(t, d) {
 }
 function formAbrir(token) {
   const t = tarefaDoLink_(token), e = rows_('Empresas').find(x => x.id === t.r.empresa) || {}, d = lerForm_(t.r.id);
-  const out = { empresa: e.fantasia || e.razao || '', psico: { link: t.d.psicoLink || '', feito: !!(d && d.psicoEm) || !!t.d.etapas.psico.fim } };
+  const out = { empresa: e.fantasia || e.razao || '', psico: { link: t.d.psicoLink || '', q: t.d.psi && !t.d.psi.fim ? t.d.psi.token : '', n: contaPsico_(t.r.id), total: (t.d.psi || {}).total || 0, prazo: (t.d.psi || {}).prazo || '', feito: !!(d && d.psicoEm) || !!t.d.etapas.psico.fim || !!(t.d.psi && t.d.psi.fim) } };
   if ((d && d.status === 'Enviado') || t.d.etapas.formcli.fim) return Object.assign(out, { enviado: true });   // depois de enviado, o link não mostra mais os dados
   const c = {}; CAMPOS_FORM_.forEach(k => c[k] = d ? d[k] || '' : '');
   if (!d || !d.razao) Object.assign(c, { razao: e.razao || '', cnpj: e.cnpj || '', endereco: [e.logradouro, e.numero, e.bairro].filter(String).join(', '), cep: e.cep || '', telefone: e.fone || e.celular || '', email: e.email || '', cidade: e.cidade || '', uf: e.uf || '' });
@@ -1037,6 +1046,72 @@ function formPsico(token) {
     if (!d.psicoEm) { d.psicoEm = agora_(); gravarForm_(t.r, d); }
     return true;
   });
+}
+
+/* ---------- questionário psicossocial dos funcionários ----------
+   O funcionário abre pelo link, sem login. A resposta fica na aba "Psico" sem nome, data, hora ou aparelho.
+   O portal nunca recebe a resposta de uma pessoa: só a contagem enquanto está aberto e, depois de encerrado, o resultado somado.
+   Com menos de MIN_PSICO respostas, no total ou em uma função, o resultado não aparece. */
+const MIN_PSICO = 5, QTD_PSICO = 31, MAX_PSICO = 5000;
+const contaPsico_ = id => Number(PropertiesService.getScriptProperties().getProperty('PSI_' + id)) || 0;
+function psiDoLink_(t) {
+  t = String(t || ''); let r = null, d = {};
+  if (/^[A-Za-z0-9]{40,80}$/.test(t)) r = rows_('Registros').find(x => { if (x.modulo !== 'tarefa' || x.excluido === 'Sim' || x.json.indexOf(t) < 0) return false; try { d = JSON.parse(x.json); } catch (e) { return false; } return !!d.psi && d.psi.token === t; });
+  if (!r) { Utilities.sleep(600); throw Error('Link inválido. Peça um novo link à empresa.'); }
+  if (d.psi.fim || d.status !== 'Em andamento') throw Error('Este questionário já foi encerrado. Obrigado!');
+  return { r: r, d: d };
+}
+function psicoAbrir(tk) {
+  const t = psiDoLink_(tk), e = rows_('Empresas').find(x => x.id === t.r.empresa) || {}, f = lerForm_(t.r.id), vis = {}, l = [];
+  ((f && f.funcoes) || []).forEach(x => { const n = String(x.funcao || '').replace(/\s+/g, ' ').trim(), k = normUser_(n); if (n && !vis[k]) { vis[k] = 1; l.push(n); } });
+  return { empresa: e.fantasia || e.razao || '', funcoes: l.sort((a, b) => a.localeCompare(b, 'pt-BR')) };
+}
+function psicoEnviar(tk, q) {
+  q = q || {}; const t = psiDoLink_(tk), v = Array.isArray(q.resp) ? q.resp.map(Number) : [];
+  if (!/^[A-Za-z0-9-]{16,60}$/.test(String(q.id || ''))) throw Error('Resposta inválida. Abra o link de novo.');
+  if (v.length !== QTD_PSICO || v.some(x => !(x >= 0 && x <= 5 && x === Math.floor(x))) || !v.some(x => x > 0)) throw Error('Responda às perguntas antes de enviar.');
+  const lin = { id: q.id, tarefa: t.r.id, funcao: String(q.funcao || '').replace(/\s+/g, ' ').trim().slice(0, 80), tempo: ['1', '2', '3', '4'].indexOf(String(q.tempo)) < 0 ? '' : String(q.tempo), resp: 'r' + v.join(''), coment: String(q.coment || '').trim().slice(0, 1000) };
+  return lock_(() => {
+    const l = rows_('Psico'), meus = l.filter(x => x.tarefa === t.r.id);
+    if (l.some(x => x.id === lin.id)) return true;   // a mesma resposta enviada de novo porque a internet caiu
+    if (meus.length >= MAX_PSICO) throw Error('Limite de respostas atingido. Fale com a Romseg.');
+    append_('Psico', lin); PropertiesService.getScriptProperties().setProperty('PSI_' + t.r.id, String(meus.length + 1)); return true;
+  });
+}
+/* abre, muda o prazo, encerra e reabre: o administrador, a secretária ou o responsável pela etapa */
+function psicoGerir(token, id, acao, o) {
+  const u = auth_(token); o = o || {};
+  return lock_(() => {
+    const r = rows_('Registros').find(x => x.id === String(id) && x.modulo === 'tarefa' && x.excluido !== 'Sim'); let d = {}; try { d = JSON.parse(r.json); } catch (e) { }
+    if (!r || d.tipo !== 'pgr') throw Error('Processo não encontrado. Sincronize e tente de novo.');
+    if (!PERM[u.perfil].admin && PERM[u.perfil].tar !== 'psico' && !(PERM[u.perfil].tar && respEtapa_(d, 'psico', u))) throw Error('Só a secretária, o responsável pela etapa ou o administrador pode fazer isso.');
+    if (d.status !== 'Em andamento') throw Error('Este processo já foi encerrado.');
+    if (((d.etapas || {}).psico || {}).fim) throw Error('O recebimento já foi confirmado. Para mudar, retire antes a confirmação.');
+    const dia = Utilities.formatDate(new Date(), FUSO, 'yyyy-MM-dd'), prazo = () => { if (!/^\d{4}-\d{2}-\d{2}$/.test(o.prazo || '')) throw Error('Informe o prazo para responder.'); const n = Number(o.total) || 0; if (n < 0 || n > MAX_PSICO || n !== Math.floor(n)) throw Error('Quantidade de funcionários inválida.'); d.psi.prazo = o.prazo; d.psi.total = n; };
+    if (acao === 'abrir') { if (d.psi) throw Error('O questionário já foi aberto. Sincronize para ver.'); d.psi = { token: (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, ''), ini: dia, por: u.nome, fim: '' }; prazo(); }
+    else if (!d.psi) throw Error('O questionário ainda não foi aberto.');
+    else if (acao === 'alterar') { if (d.psi.fim) throw Error('O questionário já foi encerrado.'); prazo(); }
+    else if (acao === 'fechar') { if (!d.psi.fim) { d.psi.fim = dia; d.psi.fimPor = u.nome; } }
+    else if (acao === 'reabrir') { d.psi.fim = ''; d.psi.fimPor = ''; prazo(); }
+    else throw Error('Operação inválida.');
+    r.json = JSON.stringify(d); r.atualizado = agora_(); r.atualizadoPor = u.login; write_('Registros', r._row, r);
+    log_(u, 'questionário psicossocial: ' + acao, r.id); return true;
+  });
+}
+function psicoResultado(token, id) {
+  const u = auth_(token); if (!PERM[u.perfil].tar) throw Error('Sem permissão.');
+  const r = rows_('Registros').find(x => x.id === String(id) && x.modulo === 'tarefa' && x.excluido !== 'Sim'); let d = {}; try { d = JSON.parse(r.json); } catch (e) { }
+  if (!d.psi) throw Error('O questionário ainda não foi aberto.');
+  if (!d.psi.fim) throw Error('O resultado aparece depois que o questionário for encerrado.');
+  const l = rows_('Psico').filter(x => x.tarefa === r.id); if (l.length < MIN_PSICO) return { n: l.length, pouco: true, min: MIN_PSICO };
+  const soma = p => { const c = []; for (let i = 0; i < QTD_PSICO; i++) c.push([0, 0, 0, 0, 0, 0]); p.forEach(x => { for (let i = 0; i < QTD_PSICO; i++) c[i][Number(x.resp[i + 1]) || 0]++; }); return c; };   // c[pergunta][0] = preferiu não responder
+  const g = {}; l.forEach(x => { const k = normUser_(x.funcao).replace(/\s+/g, ' ') || '?'; (g[k] = g[k] || { nome: x.funcao || 'Função não informada', l: [] }).l.push(x); });
+  // funções com poucas respostas vão juntas; se ainda assim forem poucas, a menor das outras entra no grupo, para não dar para descobrir por subtração
+  const fs = Object.keys(g).map(k => g[k]).sort((a, b) => b.l.length - a.l.length), ok = fs.filter(f => f.l.length >= MIN_PSICO); let resto = [].concat.apply([], fs.filter(f => f.l.length < MIN_PSICO).map(f => f.l));
+  while (resto.length && resto.length < MIN_PSICO && ok.length) resto = resto.concat(ok.pop().l);
+  const saida = ok.map(f => ({ nome: f.nome, n: f.l.length, c: soma(f.l) })); if (resto.length >= MIN_PSICO && ok.length) saida.push({ nome: 'Demais funções', n: resto.length, c: soma(resto) });
+  const co = l.map(x => x.coment).filter(String); for (let i = co.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)), t = co[i]; co[i] = co[j]; co[j] = t; }   // fora da ordem de chegada
+  return { n: l.length, c: soma(l), funcoes: saida, tempo: ['1', '2', '3', '4', ''].map(k => l.filter(x => x.tempo === k).length), coment: co };
 }
 
 /* Solicitação para o cronograma. Quem pediu altera ou cancela enquanto está pendente; alocar e recusar, só o administrador. */
@@ -1340,7 +1415,7 @@ function excluirRegistro_(u, id, todos) {
   if (ehCliente_(u)) throw Error('Sem permissão para excluir.');
   const ex = todos.find(x => x.id === id);
   if (!ex) return { obj: null };
-  if (!(PERM[u.perfil].excluir || (ex.modulo === 'agenda' && PERM[u.perfil].agenda === true) || (ex.modulo === 'interno' && PERM[u.perfil].interno) || (ex.modulo === 'riorasc' && ex.criadoPorId === u.id) || (ex.modulo === 'pgrcampo' && PERM[u.perfil].tar === true && ex.criadoPorId === u.id))) throw Error('Sem permissão para excluir.');
+  if (!(PERM[u.perfil].excluir || (ex.modulo === 'agenda' && PERM[u.perfil].agenda === true) || (ex.modulo === 'interno' && PERM[u.perfil].interno) || (ex.modulo === 'riorasc' && ex.criadoPorId === u.id) || ((ex.modulo === 'pgrcampo' || ex.modulo === 'pgrentrev') && PERM[u.perfil].tar === true && ex.criadoPorId === u.id))) throw Error('Sem permissão para excluir.');
   ex.excluido = 'Sim'; ex.atualizado = agora_(); ex.atualizadoPor = u.login;
   write_('Registros', ex._row, ex);
   log_(u, 'excluiu registro', ex.modulo + ' ' + id);
@@ -1406,6 +1481,7 @@ function sincronizar(token, req) {
       usuarios: rows_('Usuarios').filter(novos).map(x => PERM[u.perfil].admin ? pubUser_(x) : { id: x.id, nome: x.nome, perfil: x.perfil, ativo: x.ativo, empresas: x.perfil === 'Cliente' ? empresasDe_(x) : [] })
     };
   });
+  if (PERM[u.perfil].tar && !saida.limpar) { const pr = PropertiesService.getScriptProperties().getProperties(); saida.psi = {}; Object.keys(pr).forEach(k => { if (k.indexOf('PSI_') === 0) saida.psi[k.slice(4)] = Number(pr[k]) || 0; }); }   // quantas respostas cada questionário já tem
   if (PERM[u.perfil].admin && !saida.limpar) { const p = PropertiesService.getScriptProperties(); saida.backup = { em: p.getProperty('BACKUP_ULT') || '', erro: p.getProperty('BACKUP_ERRO') || '', fotos: p.getProperty('BACKUP_FOTOS_FALTA') || '', ativo: !!p.getProperty('BACKUP_ATIVO') }; }
   return saida;
 }
