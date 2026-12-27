@@ -206,7 +206,7 @@ Menu **Processos** (no código, módulo `tarefa`; administrador, técnicos e sec
 
 - **Check list de campo** (`pgrcampo`): uma ficha por setor/função, assinada com o dedo pelo técnico que a fez (`assin`; se outra pessoa alterar a ficha, a assinatura cai). Agentes físicos, químicos, biológicos, ergonômicos, psicossociais e de acidente (`AG_PGR`), escritos pelo técnico na visita, cada um com fonte, medidas de controle, 1 foto, tempo de exposição e necessidade de medição. Funciona sem internet e gera PDF no modelo da Romseg.
 - **Elaboração**: o técnico informa as datas de início e término.
-- **Avisos no mural**: formulário recebido do cliente, questionário aguardando o ok, documento para aprovar, pendência em nome da pessoa e prazos da etapa dela.
+- **Avisos no mural**: formulário recebido do cliente (também para a secretária e os administradores, até cada um abrir as respostas), questionário aguardando o ok, documento para aprovar, pendência em nome da pessoa e prazos da etapa dela.
 - **Link do cliente** (`formulario.html#código`): sem senha, vale só para uma tarefa e para de funcionar quando ela é encerrada ou quando se gera outro link. Depois de enviado, o link não mostra mais os dados. O rascunho fica no servidor, nada no aparelho do cliente.
 - **Questionário psicossocial**: por enquanto, o técnico informa o link do questionário e o cliente avisa quando todos responderem; a etapa só conclui com o ok da secretária ou do administrador.
 

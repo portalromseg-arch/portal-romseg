@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.93';
+const VERSAO_APP = '0.20.94';
 const VERSAO_SERVIDOR = 29;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -4707,7 +4707,8 @@ function avisosTar(r) {
   const poe = (nome, cor, txt, k) => out.push({ r, nome, cor, txt, k }), cor = n => n < 0 ? 's-nc' : 's-ab';
   if (ap && meuEt(r, 'aprov') && ap.x.enviada && !ap.fim) poe('Documento aguardando a sua aprovação', cor(ap.falta), txtPrazo(ap.falta), 'aprov');
   if (ps && meuEt(r, 'psico') && ps.avisou) poe('Questionário psicossocial: o cliente informou que todos responderam. Verificar e dar o ok', 's-ab', 'Desde ' + fmtD(ps.avisou).slice(0, 5), 'psico');
-  if (c && (meuEt(r, 'formcli') || meuEt(r, 'elab')) && c.status === 'Enviado' && vistoCli()[r.id] !== c.enviadoEm) poe('O cliente enviou o formulário preenchido', 's-ok', 'Recebido em ' + fmtD(diaLocal(c.enviadoEm)).slice(0, 5), 'formcli');
+  if (c && (isAdm() || perm().tar === 'psico' || meuEt(r, 'formcli') || meuEt(r, 'elab')) &&   // resposta do cliente: também para a secretária e os administradores
+     c.status === 'Enviado' && vistoCli()[r.id] !== c.enviadoEm) poe('O cliente enviou o formulário preenchido', 's-ok', 'Recebido em ' + fmtD(diaLocal(c.enviadoEm)).slice(0, 5), 'formcli');
   S.registros.filter(p => p.modulo === 'pendencia' && !p.excluido && p.dados.tarefa === r.id && p.dados.status !== 'Concluída' && p.dados.resp === S.user.id && (perm().tar === 'psico' || p.criadoPorId !== S.user.id)).forEach(p => { const n = p.dados.prazo ? difDias(hoje(), p.dados.prazo) : null; poe('Pendência para você: ' + p.dados.texto, n === null ? 's-ab' : cor(n), n === null ? 'Aberta' : txtPrazo(n), p.dados.etapa); });
   if (a && a.falta <= AVISO_TAR && meuEt(r, a.k) && !out.some(x => x.k === a.k)) poe(a.nome, cor(a.falta), txtPrazo(a.falta), a.k);
   return out;
