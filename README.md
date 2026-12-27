@@ -110,7 +110,7 @@ Módulo **Inspeções (check lists)** dentro de cada empresa. Modelos: *Check li
 - Cada pergunta: **Conforme / Não conforme / N/A**. Não conforme exige a descrição da NC.
 - 1 anexo por pergunta: foto (reduzida automaticamente) ou PDF de até 500 KB.
 - Funciona sem internet; anexos vão para o Drive em `Fotos e assinaturas / EMPRESA (cód.) / Inspeção AAAA-MM-DD`.
-- **Assinaturas** na tela de resultado: quem acompanhou assina com o dedo (`assinAc`); quem inspecionou também (`assin`), só quando não tem assinatura cadastrada. Se o conteúdo mudar depois, a de quem acompanhou cai e precisa ser colhida de novo.
+- **Assinaturas** na tela de resultado: quem acompanhou assina com o dedo (`assinAc`); quem inspecionou também (`assin`), só quando não tem assinatura cadastrada; a cadastrada fica guardada na inspeção quando a própria pessoa finaliza e sai no PDF de qualquer pessoa da equipe. Se o conteúdo mudar depois, a de quem acompanhou cai e precisa ser colhida de novo.
 - **Resultado**: índice de conformidade = conformes ÷ (conformes + não conformes); N/A não entra na conta. Gráfico geral e por tema.
 - **Finalizar e gerar PDF**: exige todas as perguntas respondidas. O relatório traz o gráfico e, logo abaixo de cada item não conforme, a descrição da NC com a foto.
 - **Validade dos documentos** no início do check list: alerta se o controle de validades não estiver preenchido, se houver documento vencido, a vencer em 60 dias ou sem registro. O relatório traz a tabela com emissão e vencimento só dos documentos que a empresa possui (os marcados "não se aplica" ficam fora). Ao finalizar, as datas daquele dia ficam gravadas na inspeção.
@@ -175,6 +175,7 @@ Em **Empresa › Indicadores › Relatório mensal**, só para administradores. 
 
 ## Assinatura
 
+- **Regra**: só o dono coloca a própria assinatura, com o próprio acesso. Ela fica guardada no documento (`assin`; nos documentos da CIPA, `assDoc`) e sai no PDF gerado por qualquer pessoa da equipe. Gerar o PDF de novo nunca coloca assinatura. Se outra pessoa mudar o conteúdo, a assinatura cai.
 - Cada pessoa da equipe cadastra a própria em **seu nome › Minha assinatura**. A imagem fica no Drive (`Assinaturas dos usuários`), nunca neste repositório, e o servidor só a entrega ao dono, salvo nos certificados e no comunicado de garantia de emprego.
 - Sai nos documentos em que o nome de quem assina é igual ao nome do usuário que está gerando.
 

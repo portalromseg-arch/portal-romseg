@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.85';
+const VERSAO_APP = '0.20.86';
 const VERSAO_SERVIDOR = 28;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -877,6 +877,10 @@ async function carregaAssinatura() {
   if (k) { const m = await obterMidias([k]); if ((S.user || {}).assinatura === k) S.assSrc = m[k] || ''; }
 }
 const sigImg = (src, esq) => src ? `<img src="${src}" alt="" style="position:absolute;left:${esq ? 0 : '50%'};${esq ? '' : 'margin-left:-60px;'}bottom:100%;width:120px;height:56px;object-fit:contain;margin-bottom:-4px">` : '';
+/* REGRA DO PORTAL: só o dono coloca a própria assinatura, com o próprio acesso. Ela fica guardada no documento e sai no PDF gerado por
+   qualquer pessoa da equipe. Gerar o PDF de novo nunca coloca assinatura: só mostra a que já está guardada. */
+const assGuarda = nome => S.assSrc && nome && mesmoNome(nome, S.user.nome) ? { chave: '', src: S.assSrc, por: nome, porId: S.user.id, em: hoje() } : null;
+const assDeOutro = nome => !!String(nome || '').trim() && !mesmoNome(nome, S.user.nome) && S.usuarios.some(x => x.ativo === 'Sim' && mesmoNome(x.nome, nome));
 const assImg = (nome, esq) => S.assSrc && nome && mesmoNome(nome, S.user.nome) ? sigImg(S.assSrc, esq) : '';
 /* tira o fundo branco e as bordas vazias da foto/escaneamento da assinatura */
 async function preparaAssinatura(arq) {
@@ -1619,10 +1623,9 @@ function confereAssInsp() {
   if (caiu.length) { SUJO = true; toast(`A inspeção mudou depois de assinada: é preciso colher de novo a assinatura de ${caiu.join(' e de ')}.`, 7000); }
 }
 function assinaInsp(pode) {
-  const d = INS, fez = a => { a.ct = conteudoInsp(d); }, cad = !d.assin && assImg(d.auditor), outro = !cad && !d.assin && !mesmoNome(d.auditor, S.user.nome) && S.usuarios.some(x => x.perfil !== 'Cliente' && mesmoNome(x.nome, d.auditor));
-  if (cad) $('#aAs').innerHTML = `<img class="sigok" src="${S.assSrc}" alt="Assinatura cadastrada de ${esc(d.auditor)}"><p class="hint" style="margin:6px 0">${esc(d.auditor)} · assinatura cadastrada, já sai no PDF</p>`;
+  const d = INS, fez = a => { a.ct = conteudoInsp(d); }, cad = !d.assin && assImg(d.auditor);
+  if (cad) $('#aAs').innerHTML = `<img class="sigok" src="${S.assSrc}" alt="Assinatura cadastrada de ${esc(d.auditor)}"><p class="hint" style="margin:6px 0">${esc(d.auditor)} · assinatura cadastrada, fica guardada na inspeção ao finalizar</p>`;
   else quadroAss(d, 'auditor', pode && !!String(d.auditor || '').trim(), 'assin', '', fez);
-  if (outro) $('#aAs').insertAdjacentHTML('beforeend', `<p class="hint" style="margin:8px 0 0">Se ${esc(d.auditor)} já tem assinatura cadastrada, ela sai quando a própria pessoa abre a inspeção e gera o PDF.</p>`);
   if (!d.assinAc && pode && !String(d.acompanhante || '').trim()) $('#aAs2').innerHTML = '<p class="hint" style="margin:0">Escreva o nome para abrir o quadro de assinatura.</p>';
   else quadroAss(d, 'acompanhante', pode, 'assinAc', '2', fez);
 }
@@ -1736,6 +1739,8 @@ async function salvaInsp(finalizar) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data || '')) return toast('Informe a data da inspeção.'), false;
   const novo = !d.id; d.id = d.id || uid();
   confereAssInsp();
+  // ao finalizar, a assinatura cadastrada de quem inspecionou fica na inspeção e sai no PDF gerado por qualquer pessoa da equipe; só o próprio dono faz isso
+  if (finalizar && !d.assin) d.assin = assGuarda(d.auditor);
   busy(true, 'Salvando…');
   try {
     const resp = {};
@@ -1872,7 +1877,7 @@ function montaInsp(d) {
   <h2>Check list</h2>${itens}
   ${d.comentarios ? `<div class="icom"><div class="ilbl">Comentários finais</div>${esc(d.comentarios).replace(/\n/g, '<br>')}</div>` : ''}
   ${outras.length ? `<h2 style="margin-top:14px">Outros registros</h2><div class="ifot">${outras.map(([n, t, a]) => `<div>${a.mime === 'application/pdf' ? `<div class="iarq" style="height:95px;display:flex;align-items:center;justify-content:center;background:#f3f6f5;border-radius:6px">${esc(a.nome)}</div>` : `<img src="${a.src}">`}<b style="color:#20352e">Item ${String(numCL(m, n)).padStart(2, '0')}</b> · ${esc(t.length > 50 ? t.slice(0, 48) + '…' : t)}</div>`).join('')}</div>` : ''}
-  <div class="iass"><div>${d.assin && d.assin.src ? sigImg(d.assin.src, true) : assImg(d.auditor, true)}<b style="color:#20352e">${esc(d.auditor)}</b><br>Inspecionado por</div><div>${d.assinAc && d.assinAc.src ? sigImg(d.assinAc.src, true) : ''}<b style="color:#20352e">${esc(d.acompanhante) || '&nbsp;'}</b><br>Acompanhado por</div></div>
+  <div class="iass"><div>${d.assin && d.assin.src ? sigImg(d.assin.src, true) : ''}<b style="color:#20352e">${esc(d.auditor)}</b><br>Inspecionado por</div><div>${d.assinAc && d.assinAc.src ? sigImg(d.assinAc.src, true) : ''}<b style="color:#20352e">${esc(d.acompanhante) || '&nbsp;'}</b><br>Acompanhado por</div></div>
   <div class="irod">Portal ROMSEG · Gestão Integrada de SST</div></div>`;
 }
 async function pdfInsp(d) {
@@ -1935,10 +1940,11 @@ const conteudoAud = d => JSON.stringify([d.data, d.hora || '', d.acompanhante ||
 /* quadro para o auditor assinar com o dedo (ou o mouse). Guarda só a parte desenhada */
 const assinaAud = pode => quadroAss(AUD, 'responsavel', pode);
 function quadroAss(d, k, pode, c = 'assin', s = '', fez) {   // d: a auditoria; k: campo com o nome de quem assina; c: onde guarda a assinatura; s: final dos ids, quando há dois quadros na tela; fez: chamada ao assinar
-  const a = d[c], box = $('#aAs' + s), cad = !a && assImg(d[k]);
-  if (a) box.innerHTML = `${a.src ? `<img class="sigok" src="${a.src}" alt="Assinatura de ${esc(a.por)}">` : '<p class="hint">Assinatura guardada. A imagem aparece quando houver internet.</p>'}<p class="hint" style="margin:6px 0">${esc(a.por)} · ${fmtD(a.em)}</p>${pode ? '<button type="button" class="sm" id="aAl${s}">Assinar de novo</button>' : ''}`;
+  const a = d[c], box = $('#aAs' + s), cad = !a && assImg(d[k]), outro = k !== 'acompanhante' && assDeOutro(d[k]), guarda = k === 'responsavel' ? 'finalizar' : 'salvar';
+  if (a) box.innerHTML = `${a.src ? `<img class="sigok" src="${a.src}" alt="Assinatura de ${esc(a.por)}">` : '<p class="hint">Assinatura guardada. A imagem aparece quando houver internet.</p>'}<p class="hint" style="margin:6px 0">${esc(a.por)} · ${fmtD(a.em)}</p>${pode && !outro ? `<button type="button" class="sm" id="aAl${s}">Assinar de novo</button>` : ''}`;
   else if (!pode) box.innerHTML = '<p class="hint">Ainda não assinada.</p>';
-  else box.innerHTML = `<p class="hint" style="margin:0 0 8px">Assine com o dedo no quadro abaixo${cad ? ' ou use a sua assinatura cadastrada' : ''}.${!cad && d[k] && mesmoNome(d[k], S.user.nome) ? ' Para não precisar desenhar, cadastre a sua em Mais › Minha assinatura.' : ''}</p><canvas class="sig sigg" id="aAc${s}" aria-label="Quadro para assinar"></canvas><div class="cbtns" style="margin-top:8px"><button type="button" class="sm" id="aAx${s}">Limpar</button>${cad ? '<button type="button" class="sm" id="aAu${s}">Usar minha assinatura</button>' : ''}</div><p class="hint" style="margin:8px 0 0" id="aAn${s}">${esc(d[k])}</p>`;
+  else if (outro) box.innerHTML = `<p class="hint" style="margin:0">Só ${esc(d[k])} pode assinar, entrando no portal com o próprio acesso.</p>`;
+  else box.innerHTML = `<p class="hint" style="margin:0 0 8px">Assine com o dedo no quadro abaixo${cad ? `. Se deixar em branco, a sua assinatura cadastrada entra ao ${guarda}` : ''}.${!cad && d[k] && mesmoNome(d[k], S.user.nome) ? ' Para não precisar desenhar, cadastre a sua em Mais › Minha assinatura.' : ''}</p><canvas class="sig sigg" id="aAc${s}" aria-label="Quadro para assinar"></canvas><div class="cbtns" style="margin-top:8px"><button type="button" class="sm" id="aAx${s}">Limpar</button>${cad ? `<button type="button" class="sm" id="aAu${s}">Usar minha assinatura</button>` : ''}</div><p class="hint" style="margin:8px 0 0" id="aAn${s}">${esc(d[k])}</p>`;
   if ($('#aAl' + s)) $('#aAl' + s).onclick = () => { d[c] = null; SUJO = true; quadroAss(d, k, pode, c, s, fez); };
   // só o próprio responsável vê o botão; a imagem fica guardada na auditoria e sai no PDF gerado por qualquer pessoa da equipe
   if ($('#aAu' + s)) $('#aAu' + s).onclick = () => { if (!S.assSrc || !mesmoNome(d[k], S.user.nome)) return quadroAss(d, k, pode, c, s, fez); d[c] = { chave: '', src: S.assSrc, por: d[k], porId: S.user.id, em: hoje() }; SUJO = true; if (fez) fez(d[c]); quadroAss(d, k, pode, c, s, fez); };
@@ -2020,6 +2026,7 @@ async function salvaAud(finalizar) {
   try {
     for (const x of d.itens) if (x.foto && !x.foto.chave && x.foto.src) x.foto.chave = await guardarMidia(x.foto.src.split(',')[1], 'image/jpeg', d.id);
     if (d.assin && d.assin.chave && d._antes && d.assin.porId !== S.user.id && conteudoAud(d) !== d._antes) { d.assin = null; toast('O conteúdo mudou depois de assinado por outra pessoa: o responsável precisa assinar de novo.', 7000); }
+    if (finalizar && !d.assin) d.assin = assGuarda(d.responsavel);
     if (d.assin && !d.assin.chave && d.assin.src) d.assin.chave = await guardarMidia(d.assin.src.split(',')[1], 'image/png', d.id);
     d._antes = d.assin ? conteudoAud(d) : '';
     d.status = finalizar ? 'Finalizada' : d.status || 'Em andamento';
@@ -2045,7 +2052,7 @@ function montaAud(d) {
     <small>Não conformidade</small>${br(x.desc) || '—'}<small>Plano de ação</small>${br(x.acao) || '—'}
     <div class="agl"><div><small>Responsável</small>${esc(x.resp) || '—'}</div><div><small>Prazo</small>${fmtD(x.prazo) || '—'}</div></div></div></div>`).join('') || '<p>Nenhuma não conformidade foi encontrada nesta patrulha.</p>'}
   ${d.comentarios ? `<div class="icom pq"><div class="ilbl">Comentários finais</div>${br(d.comentarios)}</div>` : ''}
-  <div class="iass pq"><div style="flex:0 0 48%">${d.assin && d.assin.src ? sigImg(d.assin.src, true) : assImg(d.responsavel, true)}<b style="color:#20352e">${esc(d.responsavel) || '&nbsp;'}</b><br>Responsável pela patrulha</div></div>
+  <div class="iass pq"><div style="flex:0 0 48%">${d.assin && d.assin.src ? sigImg(d.assin.src, true) : ''}<b style="color:#20352e">${esc(d.responsavel) || '&nbsp;'}</b><br>Responsável pela patrulha</div></div>
   <div class="irod">Portal ROMSEG · Gestão Integrada de SST</div></div>`;
 }
 const pdfAud = d => pdfHtml(montaAud(d), 'Patrulha_' + (d.data || hoje()) + '_' + String(nomeEmp(empresa(S.empresaId))).replace(/[^\wÀ-ú]+/g, '_').slice(0, 30) + '.pdf');
@@ -2168,7 +2175,7 @@ function montaComp(d) {
     <small>Desvio${+x.qtd > 1 ? ` (${x.qtd} ocorrências)` : ''}</small>${br(x.desc) || '—'}<small>${x.resolvido === 'Sim' ? 'Tratamento' : 'Ação ou recomendação'}</small>${x.resolvido === 'Sim' ? 'Resolvido no momento da auditoria.' : br(x.acao) || '—'}
     ${x.resolvido === 'Sim' ? '' : `<div class="agl"><div><small>Responsável</small>${esc(x.resp) || '—'}</div><div><small>Prazo</small>${fmtD(x.prazo) || '—'}</div><div><small>Situação</small>${esc(x.status || 'Aberta')}</div></div>`}</div></div>`).join('') || '<p>Nenhum desvio foi observado nesta auditoria.</p>'}
   ${com.map(([t, v]) => `<div class="icom pq"><div class="ilbl">${t}</div>${br(v)}</div>`).join('')}
-  <div class="iass pq"><div style="flex:0 0 48%">${d.assin && d.assin.src ? sigImg(d.assin.src, true) : assImg(d.auditor, true)}<b style="color:#20352e">${esc(d.auditor) || '&nbsp;'}</b><br>Auditor</div></div>
+  <div class="iass pq"><div style="flex:0 0 48%">${d.assin && d.assin.src ? sigImg(d.assin.src, true) : ''}<b style="color:#20352e">${esc(d.auditor) || '&nbsp;'}</b><br>Auditor</div></div>
   <div class="irod">Portal ROMSEG · Gestão Integrada de SST</div></div>`;
 }
 const pdfComp = d => pdfHtml(montaComp(d), 'Auditoria_comportamental_' + d.data + '_' + String(nomeEmp(empresa(S.empresaId))).replace(/[^\wÀ-ú]+/g, '_').slice(0, 30) + '.pdf');
@@ -2189,6 +2196,7 @@ async function salvaComp() {
   try {
     for (const x of d.itens) if (x.foto && !x.foto.chave && x.foto.src) x.foto.chave = await guardarMidia(x.foto.src.split(',')[1], 'image/jpeg', id);
     if (d.assin && d.assin.chave && d._antes && d.assin.porId !== S.user.id && conteudoComp(d) !== d._antes) { d.assin = null; toast('O conteúdo mudou depois de assinado por outra pessoa: o auditor precisa assinar de novo.', 7000); }
+    if (!d.assin) d.assin = assGuarda(d.auditor);
     if (d.assin && !d.assin.chave && d.assin.src) { let a = d.assin.src, mi = 'image/png'; if (ehCliente() && S.versaoServ && S.versaoServ < 26) { a = await assJpeg(a); mi = 'image/jpeg'; } d.assin.chave = await guardarMidia(a.split(',')[1], mi, id); }
     const t = v => String(v || '').trim(), as = d.assin && d.assin.chave ? { assin: { chave: d.assin.chave, por: d.assin.por, porId: d.assin.porId, em: d.assin.em } } : {};
     // resolvido na hora não leva ação: só vai para o plano o que ficou por tratar
@@ -3601,9 +3609,26 @@ async function pdfHtml(html, nome, paisagem, aperta) {   // aperta: classes que 
 }
 const nomeArq = (t, d) => t + '_' + String(nomeEmp(empresa(S.empresaId))).replace(/[^\wÀ-ú]+/g, '_').slice(0, 30) + '_' + String(d.gestao || '').replace('/', '-') + '.pdf';
 const instrPorNome = nome => (instrutores().find(x => nome && mesmoNome(x.dados.nome, nome)) || { dados: {} }).dados;
-function docCipa(tipo, extra) {
+/* Assinaturas nos documentos da CIPA: ficam no processo (assDoc), uma por documento e por pessoa. "ct" é o conteúdo assinado:
+   se o documento mudar, a assinatura não sai até o dono gerar de novo. Devolve { nome: imagem } */
+const resumoDoc = t => { let a = 5381, b = 52711; for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); a = (a * 33 ^ c) >>> 0; b = (b * 31 + c) >>> 0; } return a.toString(36) + b.toString(36) + t.length.toString(36); };
+async function assDocCipa(tipo, nomes, conteudo) {
+  const d = PROC, g = Object.assign({}, d.assDoc), ct = resumoDoc(conteudo), out = {}, mudou = []; let muda = false;
+  for (const nome of new Set(nomes.map(n => String(n || '').trim()).filter(Boolean))) {
+    const k = tipo + ':' + norm(nome).replace(/\s+/g, ' '), a = g[k];
+    if (a && a.ct === ct) { out[nome] = (await obterMidias([a.chave]))[a.chave] || ''; continue; }
+    const m = assGuarda(nome);
+    if (m) { out[nome] = m.src; if (d.id && podeProc()) { g[k] = { chave: await guardarMidia(m.src.split(',')[1], 'image/png', d.id), por: m.por, porId: m.porId, em: m.em, ct }; muda = true; } }
+    else if (a) mudou.push(a.por);
+  }
+  if (muda) { d.assDoc = g; await salvaProc(true); }
+  if (mudou.length) toast(`O documento mudou depois de assinado por ${mudou.join(' e ')}: sai com o espaço em branco até a própria pessoa gerar de novo.`, 7000);
+  return out;
+}
+function docCipa(tipo, extra, sigs) {
   const d = PROC, ed = d.edital, e = empresa(S.empresaId) || {}, razao = esc(e.razao || nomeEmp(e)), r = d.resultado, po = d.posse, el = d.eleicao;
-  const linhaAss = (nome, cargo) => `<div>${assImg(nome)}${esc(nome) || '&nbsp;'}<br><b>${esc(cargo)}</b></div>`;
+  const assina = [], sigDe = n => { assina.push(n); return sigImg((sigs || {})[String(n || '').trim()]); };
+  const linhaAss = (nome, cargo) => `<div>${sigDe(nome)}${esc(nome) || '&nbsp;'}<br><b>${esc(cargo)}</b></div>`;
   let html = '', nome = '', pais = false;
   if (tipo === 'comissao') {
     const cs = d.comissao.filter(c => String(c.nome || '').trim()), c = d.comEl, ci = ed.cidade || e.cidade; if (!cs.length) return toast('Preencha os nomes da comissão eleitoral, nesta etapa, antes de gerar o documento.', 5000);
@@ -3623,7 +3648,7 @@ function docCipa(tipo, extra) {
     html = `<div class="cdoc of">${CSS_DOC}${cabLogo()}<p style="text-align:right">${esc(ed.cidade) || '________'}, ${dataLonga(ed.data)}.</p><h1>EDITAL DE CONVOCAÇÃO</h1>
      <p>Ficam convocados os empregados da empresa <b>${razao}</b>${e.cnpj ? ', CNPJ <b style="white-space:nowrap">' + esc(e.cnpj) + '</b>,' : ''} para a eleição dos membros da Comissão Interna de Prevenção de Acidentes e de Assédio – CIPA, Gestão ${esc(d.gestao)}, de acordo com a Norma Regulamentadora NR-5, a ser realizada por voto secreto no dia <b>${dataLonga(ed.eleicaoData)}</b>, ${ondeVota}.</p>
      <p>As inscrições estarão abertas no dia ${dataLonga(ed.inscIni)} e serão encerradas no dia ${dataLonga(ed.inscFim)}. Todo e qualquer empregado, independentemente de setor ou filiação sindical, poderá se candidatar; os interessados deverão dirigir-se ao ${esc(ed.inscLocal) || '________'}.</p>
-     <p>Atenciosamente,</p><div class="ass" style="justify-content:center"><div style="flex:0 1 60%">${assImg(ed.assNome)}${esc(ed.assNome) || '&nbsp;'}<br><b>${esc(ed.assCargo)}</b></div></div></div>`;
+     <p>Atenciosamente,</p><div class="ass" style="justify-content:center"><div style="flex:0 1 60%">${sigDe(ed.assNome)}${esc(ed.assNome) || '&nbsp;'}<br><b>${esc(ed.assCargo)}</b></div></div></div>`;
   } else if (tipo === 'ficha') {   // em branco, para a empresa imprimir; a parte de baixo é o comprovante do candidato (NR-5, 5.5.3, "c")
     nome = nomeArq('Ficha_inscricao_CIPA', d);
     const per = ed.inscIni && ed.inscFim ? `de ${fmtD(ed.inscIni)} a ${fmtD(ed.inscFim)}` : 'de ____/____/______ a ____/____/______', el0 = ed.eleicaoData ? fmtD(ed.eleicaoData) : '____/____/______';
@@ -3756,6 +3781,7 @@ function docCipa(tipo, extra) {
     html = htmlLista({ tema: `Treinamento para membros da CIPA – Gestão ${d.gestao}`, emp: S.empresaId, local: tr.local, instrutor: [tr.instrutor, ins.qualif].filter(Boolean).join(' – '), data: tr.ini, dataFim: tr.fim && tr.fim !== tr.ini ? tr.fim : '', carga: tr.carga,
       ps: membrosCipa(d), conteudo: `<div style="text-align:justify">${esc(tr.conteudo).replace(/\n/g, '<br>')}</div>` });
   } else if (tipo === 'certificados') return certCipa(d);
+  if (html && !sigs && assina.length) return assDocCipa(tipo, assina, html).then(s => docCipa(tipo, extra, s));
   if (html) pdfHtml(html, nome, pais, tipo === 'ataPosse' ? ['ap1', 'ap2'] : tipo === 'ataEleicao' ? ['ae1', 'ae2'] : null);
 }
 /* quem assina o comunicado. A imagem dele é a que ele cadastrou em Minha assinatura: o servidor a entrega à equipe só para este documento (assinaturaComunicado) e registra cada uso */
@@ -4546,9 +4572,9 @@ async function pdfCert(r, quem, minha, igual) {
 async function certCipa(d) {
   busy(true, 'Gerando certificados…');
   try {
-    const tr = d.treino, e = empresa(S.empresaId) || {}, ps = membrosCipa(d).filter(m => tr.presentes[m.nome]), ins = instrPorNome(tr.instrutor), varios = tr.fim && tr.fim !== tr.ini;
+    const tr = d.treino, e = empresa(S.empresaId) || {}, ps = membrosCipa(d).filter(m => tr.presentes[m.nome]), quemAss = String(tr.instrutor || '').trim(), sig = quemAss ? (await assDocCipa('certificados', [quemAss], JSON.stringify([d.gestao, e.razao || nomeEmp(e), ps.map(m => m.nome), tr.ini, tr.fim, tr.carga, tr.local, tr.conteudo, tr.instrutor, (d.edital || {}).cidade])))[quemAss] || '' : '', ins = instrPorNome(tr.instrutor), varios = tr.fim && tr.fim !== tr.ini;
     await geraCert({ arquivo: nomeArq('Certificados_CIPA', d), titulo: 'Treinamento para membros da CIPA – Comissão Interna de Prevenção de Acidentes e de Assédio (NR-5)', pessoas: ps.map(m => ({ nome: m.nome })),
-      assinatura: S.assSrc && tr.instrutor && mesmoNome(tr.instrutor, S.user.nome) ? S.assSrc : '',
+      assinatura: sig,
       trechos: [['participou do', 0], ['Treinamento para membros da CIPA', 1], ['– Comissão Interna de Prevenção de Acidentes e de Assédio, conforme a NR-5, realizado ' + (varios ? `de ${fmtD(tr.ini)} a ${fmtD(tr.fim)}` : 'em ' + fmtD(tr.ini)) + ', com carga horária de', 0], [`${tr.carga} horas,`, 1], ['na empresa', 0], [`${e.razao || nomeEmp(e)} – Gestão ${d.gestao}.`, 1]],
       periodo: varios ? `${fmtD(tr.ini)} a ${fmtD(tr.fim)}` : fmtD(tr.ini), carga: tr.carga ? tr.carga + ' horas' : '', local: tr.local, cidadeData: dataCert((d.edital || {}).cidade, varios ? tr.fim : tr.ini),
       blocos: [{ t: '', i: String(tr.conteudo || '').split('\n').map(t => { t = t.trim().replace(/^[a-z]\)\s*/i, '').replace(/[;.]$/, ''); return t.charAt(0).toUpperCase() + t.slice(1); }).join('\n') }],
