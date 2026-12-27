@@ -708,6 +708,8 @@ const empsVis = (resp, d, outra) => (resp === 'outra' ? [outra] : d.empresas || 
 const ddsTemas = l => { const m = {}; l.slice().sort((a, b) => ddsNome(a).localeCompare(ddsNome(b))).forEach(r => { const k = ddsTipo(r) + norm(r.dados.tema).replace(/\s+/g, ' ').trim(); (m[k] = m[k] || { tipo: ddsTipo(r), tema: r.dados.tema, datas: [] }).datas.push(r.dados.data); }); return Object.values(m); };
 /* divide a lista em páginas pela altura estimada de cada linha */
 function rpGrupos(l, alt, max1, max) { const g = []; let h = 0; l.forEach(x => { const a = alt(x); if (!g.length || h + a > (g.length === 1 ? max1 : max)) { g.push([]); h = 0; } g[g.length - 1].push(x); h += a; }); return g; }
+/* foto pronta para o PDF: redesenhada no tamanho em que vai sair. Mais leve, e não depende de o aparelho decodificar a original na hora de gerar */
+const fotoRel = (src, max) => new Promise(ok => { const i = new Image(); i.onerror = () => ok(''); i.onload = () => { try { const q = Math.min(1, max / Math.max(i.naturalWidth, i.naturalHeight)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(i.naturalWidth * q)); c.height = Math.max(1, Math.round(i.naturalHeight * q)); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(i, 0, 0, c.width, c.height); ok(c.toDataURL('image/jpeg', .88)); } catch (e) { ok(''); } }; i.src = src; });
 function ddsRel() {
   const h = hoje();
   dialogo(`<h3 style="margin-top:0">Relatório de DDS e campanhas</h3><p class="hint">${esc(nomeEmp(empresa(S.empresaId)))}</p>
@@ -725,13 +727,16 @@ function ddsRel() {
       g.forEach((x, i) => pg.push(['Relatório de DDS e campanhas', i ? 'Continuação' : `Período de ${per}`, `${i ? '' : `<div class="rpKp">${kpi(soDds(l).length, 'DDS realizados')}${kpi(soCamp(l).length, 'Campanhas realizadas')}${kpi(new Set(l.map(r => norm(r.dados.tema).replace(/\s+/g, ' ').trim())).size, 'Temas trabalhados')}${kpi(l.filter(r => q(r, 'lista').length).length, 'Com lista de presença')}</div>`}<table class="rpTb rpEs"><tr><th style="width:80px">Data</th><th style="width:80px">Tipo</th><th>Tema</th><th style="width:150px">Registrado por</th><th style="width:140px">Anexos</th></tr>${x.map(r => `<tr><td>${fmtD(r.dados.data)}</td><td>${ddsTipo(r)}</td><td>${esc(r.dados.tema)}</td><td>${esc(nomeUsr(r.criadoPorId))}</td><td>${tx(r)}</td></tr>`).join('')}</table>`]));
       let falta = 0, pdfs = 0;
       if (img) {
-        const its = l.flatMap(r => W(r).map(a => Object.assign({ r }, a))), im = its.filter(a => !/pdf/.test(a.mime)); pdfs = its.length - im.length; let m = {};
-        busy(true, 'Abrindo fotos…'); try { m = await obterMidias(im.map(a => a.chave)); } catch (x) { } finally { busy(false); }
-        const ok = im.filter(a => m[a.chave]); falta = im.length - ok.length;
-        [['foto', 'Fotos', 6, 'width:349px;height:262px'], ['lista', 'Listas de presença', 2, 'width:713px;height:410px']].forEach(([k, t, n, st]) => { const a = ok.filter(x => x.k === k); for (let i = 0; i < a.length; i += n) pg.push([t, `Período de ${per}`, `<div style="display:flex;flex-wrap:wrap;gap:14px">${a.slice(i, i + n).map(x => `<div style="${st};border:1px solid #e4eae7;border-radius:10px;padding:8px;display:flex;flex-direction:column"><div style="flex:1;background:#f3f7f5 url(${m[x.chave]}) center/contain no-repeat;border-radius:6px"></div><div style="font-size:11.5px;margin-top:6px;height:30px;overflow:hidden"><b>${fmtD(x.r.dados.data)}</b> · ${ddsTipo(x.r)} · ${esc(x.r.dados.tema.length > 85 && n > 2 ? x.r.dados.tema.slice(0, 84) + '…' : x.r.dados.tema)}</div></div>`).join('')}</div>`]); });
+        const its = l.flatMap(r => W(r).map(a => Object.assign({ r }, a))), ehPdf = a => /pdf/.test(a.mime), im = its.filter(a => !ehPdf(a)), f = {}; pdfs = its.length - im.length;
+        busy(true, 'Abrindo fotos…');
+        try { for (let i = 0; i < im.length; i += 4) { const p = im.slice(i, i + 4), m = await obterMidias(p.map(a => a.chave)); for (const a of p) if (m[a.chave]) f[a.chave] = await fotoRel(m[a.chave], a.k === 'lista' ? 1400 : 760); } } catch (x) { } finally { busy(false); }
+        falta = im.filter(a => !f[a.chave]).length;
+        // arquivo que não pode aparecer continua no relatório, com o motivo escrito no lugar da imagem
+        const dentro = x => f[x.chave] ? `<img src="${f[x.chave]}" alt="" style="max-width:100%;max-height:100%;display:block">` : `<div style="font-size:12.5px;color:#46554f;text-align:center;padding:0 16px"><b>${esc(x.nome)}</b><br>${ehPdf(x) ? 'Arquivo em PDF. Abra pelo registro, no portal.' : 'A imagem não abriu. Gere de novo com internet.'}</div>`;
+        [['foto', 'Fotos', 6, 'width:349px;height:262px', 210], ['lista', 'Listas de presença', 2, 'width:713px;height:410px', 358]].forEach(([k, t, n, st, hi]) => { const a = its.filter(x => x.k === k); for (let i = 0; i < a.length; i += n) pg.push([t, `Período de ${per}`, `<div style="display:flex;flex-wrap:wrap;gap:14px">${a.slice(i, i + n).map(x => `<div style="${st};border:1px solid #e4eae7;border-radius:10px;padding:8px"><div style="height:${hi}px;background:#f3f7f5;border-radius:6px;display:flex;align-items:center;justify-content:center;overflow:hidden">${dentro(x)}</div><div style="font-size:11.5px;margin-top:6px;height:30px;overflow:hidden"><b>${fmtD(x.r.dados.data)}</b> · ${ddsTipo(x.r)} · ${esc(x.r.dados.tema.length > 85 && n > 2 ? x.r.dados.tema.slice(0, 84) + '…' : x.r.dados.tema)}</div></div>`).join('')}</div>`]); });
       }
       const foi = await pdfRel(CSS_ESQ + rpFolhas(e, 'Relatório de DDS e campanhas', pg), 'DDS_e_campanhas_' + de + '_a_' + ate + '_' + nomeEmp(e).replace(/[^\wÀ-ú]+/g, '_').slice(0, 30) + '.pdf');
-      if (foi && (falta || pdfs)) toast([falta ? `${falta} imagem(ns) não abriram e ficaram fora. Gere de novo com internet.` : '', pdfs ? `${pdfs} anexo(s) em PDF não saem no relatório; abra pelo registro.` : ''].filter(Boolean).join(' '), 8000);
+      if (foi && (falta || pdfs)) toast([falta ? `${falta} imagem(ns) não abriram. Gere de novo com internet.` : '', pdfs ? `${pdfs} anexo(s) em PDF não aparecem no relatório; abra pelo registro.` : ''].filter(Boolean).join(' '), 8000);
     };
   });
 }
@@ -2885,7 +2890,7 @@ async function pdfRel(html, nome) {
     await Promise.all([...w.querySelectorAll('img')].map(i => i.complete ? 1 : new Promise(z => { i.onload = i.onerror = z; }))); if (document.fonts) await document.fonts.ready;
     const v = document.createElement('div'); v.textContent = '.'; const pdf = await html2pdf().set({ margin: 0, html2canvas: { scale: 1 }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(v).toPdf().get('pdf'), ps = [...w.querySelectorAll('.rp')], css = [...w.querySelectorAll('style')].map(x => x.outerHTML).join('');
     for (let i = 0; i < ps.length; i++) {
-      $('#busyT').textContent = `Gerando PDF… página ${i + 1} de ${ps.length}`; const b = document.createElement('div'); b.innerHTML = css + ps[i].outerHTML;
+      $('#busyT').textContent = `Gerando PDF… página ${i + 1} de ${ps.length}`; const b = document.createElement('div'); b.innerHTML = css + ps[i].outerHTML; await Promise.all([...b.querySelectorAll('img')].map(x => x.decode ? x.decode().catch(() => { }) : 1));
       const cv = await html2pdf().set({ margin: 0, html2canvas: { scale: 2, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0, windowWidth: document.documentElement.clientWidth }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(b).toCanvas().get('canvas');
       pdf.addPage('a4', 'portrait'); pdf.addImage(cv.toDataURL('image/jpeg', .93), 'JPEG', 0, 0, 210, 210 * cv.height / cv.width);
     }
