@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.87';
+const VERSAO_APP = '0.20.88';
 const VERSAO_SERVIDOR = 28;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -4487,7 +4487,7 @@ function pdfProt(r) {
     <p><b>1. Relatório do curso</b></p><table><tbody>${li('Treinamento', esc(d.curso))}${li('Data', fmtD(d.data) + (d.dataFim ? ' a ' + fmtD(d.dataFim) : ''))}${li('Carga horária', esc(String(d.carga).replace('.', ',')) + ' horas')}${d.local ? li('Local', esc(d.local)) : ''}${li('Instrutor', esc(nomeInstr(d)))}${li('Nº de inscritos', ps.length)}${li('Nº de treinados', pr.length)}${vencTr(d) ? li('Validade do treinamento', fmtD(vencTr(d))) : ''}</tbody></table>
     <p><b>2. Relação dos treinados</b></p>
     <table><thead><tr><th style="width:7%">Nº</th><th>Nome</th><th style="width:36%">Função</th></tr></thead><tbody>${pr.map((p, i) => `<tr><td>${String(i + 1).padStart(2, '0')}</td><td>${esc(p.nome)}</td><td>${esc(p.funcao)}</td></tr>`).join('')}</tbody></table>
-    <div class="pq"><p><b>3. Ciência do recebimento pela empresa</b></p><p>A empresa <b>${esc(e.razao || nomeEmp(e))}</b>${e.cnpj ? `, CNPJ ${esc(e.cnpj)},` : ''} declara ter recebido da Romseg ${pr.length === 1 ? 'o certificado do participante relacionado' : `os ${pr.length} certificados dos participantes relacionados`} acima.</p><p>Recebido em ____/____/________</p><div class="ass" style="margin-top:44px"><div>Responsável pela empresa<br>Nome: ______________________________<br>Cargo: ______________________________</div><div>Romseg – Segurança e Saúde do Trabalho<br>Entregue por: ______________________________</div></div></div></div>`, arqTr('Protocolo_de_entrega', r));
+    <div class="pq"><p><b>3. Ciência do recebimento pela empresa</b></p><p>A empresa <b>${esc(e.razao || nomeEmp(e))}</b>${e.cnpj ? `, CNPJ ${esc(e.cnpj)},` : ''} declara ter recebido da Romseg ${pr.length === 1 ? 'o certificado do participante relacionado' : `os ${pr.length} certificados dos participantes relacionados`} acima.</p><p>Recebido em ____/____/________</p><div class="ass" style="margin-top:44px;justify-content:center"><div style="flex:0 1 60%">Responsável pela empresa<br><b>${esc(e.razao || nomeEmp(e))}</b><br>Nome: ______________________________<br>Cargo: ______________________________</div></div></div></div>`, arqTr('Protocolo_de_entrega', r));
 }
 async function pdfValid(E, l) {
   const func = cfgTr(E).modo !== 'curso';
