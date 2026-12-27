@@ -27,6 +27,7 @@ const ABAS = {
   Registros: ['id', 'empresa', 'modulo', 'data', 'json', 'criado', 'criadoPor', 'atualizado', 'atualizadoPor', 'excluido', 'criadoPorId'],
   Midias: ['chave', 'arquivo', 'registro', 'mime', 'criado', 'criadoPor', 'copia'],
   Psico: ['id', 'tarefa', 'funcao', 'tempo', 'resp', 'coment'],   // respostas do questionário psicossocial: sem nome, data ou aparelho de quem respondeu
+  Mensagens: ['id', 'de', 'para', 'texto', 'quando', 'lida', 'atualizado'],   // conversas entre duas pessoas da equipe
   Config: ['chave', 'valor'],
   Log: ['quando', 'usuario', 'acao', 'detalhe']
 };
@@ -232,7 +233,8 @@ const API = {
   psicoAbrir: psicoAbrir,
   psicoEnviar: psicoEnviar,
   // questionário psicossocial, pelo portal
-  psicoGerir: psicoGerir, psicoResultado: psicoResultado
+  psicoGerir: psicoGerir, psicoResultado: psicoResultado,
+  conversas: conversas
 };
 
 /* ===================== ACESSO ===================== */
@@ -1124,6 +1126,33 @@ function psicoResultado(token, id) {
   return { n: l.length, c: soma(l), funcoes: saida, tempo: ['1', '2', '3', '4', ''].map(k => l.filter(x => x.tempo === k).length), coment: co };
 }
 
+/* ---------- mensagens entre duas pessoas da equipe ----------
+   Cada pessoa só recebe o que enviou ou o que foi enviado para ela, inclusive o administrador.
+   q: { desde, novas: [{ id, para, texto }], lidas: { pessoa: até quando }, apagar: [id] } */
+function conversas(token, q) {
+  const u = auth_(token); if (ehCliente_(u)) throw Error('Sem permissão.'); q = q || {};
+  const pr = PropertiesService.getScriptProperties(), novas = (Array.isArray(q.novas) ? q.novas : []).slice(0, 50), apagar = (Array.isArray(q.apagar) ? q.apagar : []).slice(0, 50).map(String), lidas = q.lidas && typeof q.lidas === 'object' ? q.lidas : {}, desde = String(q.desde || '');
+  if (!novas.length && !apagar.length && !Object.keys(lidas).length && desde && (pr.getProperty('MSG_' + u.id) || '') < desde) return { msgs: [], desde: desde, falhas: [] };   // nada novo: nem abre a planilha
+  return lock_(() => {
+    const l = rows_('Mensagens'), agora = agora_(), falhas = [], mexeu = {}, muda = [], entra = [], us = novas.length ? rows_('Usuarios') : [];
+    novas.forEach(m => {
+      const id = String((m || {}).id || ''), t = String((m || {}).texto || '').trim(), p = us.find(x => x.id === String((m || {}).para)); if (l.some(x => x.id === id)) return;   // reenvio: a internet caiu antes da resposta
+      if (!/^[\w-]{8,60}$/.test(id) || !t || t.length > 2000) return falhas.push({ id: id, erro: 'Mensagem inválida.' });
+      if (!p || p.ativo !== 'Sim' || ehCliente_(p) || p.id === u.id) return falhas.push({ id: id, erro: 'Esta pessoa não recebe mais mensagens.' });
+      const n = { id: id, de: u.id, para: p.id, texto: t, quando: agora, lida: '', atualizado: agora }; entra.push(n); l.push(n); mexeu[u.id] = mexeu[p.id] = 1;
+    });
+    l.forEach(x => {
+      const ate = x.para === u.id && !x.lida && lidas[x.de]; let v = false;
+      if (ate && x.quando <= String(ate)) { x.lida = agora; v = true; }
+      if (x.de === u.id && x.texto && apagar.indexOf(x.id) >= 0) { x.texto = ''; v = true; }   // texto vazio = apagada para os dois
+      if (v) { x.atualizado = agora; if (x._row) muda.push(x); mexeu[x.de] = mexeu[x.para] = 1; }
+    });
+    appendMany_('Mensagens', entra); writeMany_('Mensagens', muda); Object.keys(mexeu).forEach(k => pr.setProperty('MSG_' + k, agora));
+    const meus = l.filter(x => (x.de === u.id || x.para === u.id) && x.atualizado >= desde).slice(-3000).map(x => ({ id: x.id, de: x.de, para: x.para, texto: x.texto, quando: x.quando, lida: x.lida }));
+    return { msgs: meus, desde: new Date(Date.parse(agora) - 2000).toISOString(), falhas: falhas };   // 2 s de folga: o que chegou no mesmo instante vem de novo, sem repetir na tela
+  });
+}
+
 /* Solicitação para o cronograma. Quem pediu altera ou cancela enquanto está pendente; alocar e recusar, só o administrador. */
 function salvarSolicitacao_(u, o, ex, todos) {
   const adm = PERM[u.perfil].admin, dia = x => /^\d{4}-\d{2}-\d{2}$/.test(x || '');
@@ -1491,6 +1520,7 @@ function sincronizar(token, req) {
       usuarios: rows_('Usuarios').filter(novos).map(x => PERM[u.perfil].admin ? pubUser_(x) : { id: x.id, nome: x.nome, perfil: x.perfil, ativo: x.ativo, empresas: x.perfil === 'Cliente' ? empresasDe_(x) : [] })
     };
   });
+  if (!ehCliente_(u) && !saida.limpar) saida.msg = PropertiesService.getScriptProperties().getProperty('MSG_' + u.id) || '';   // última novidade nas conversas da pessoa
   if (PERM[u.perfil].tar && !saida.limpar) { const pr = PropertiesService.getScriptProperties().getProperties(); saida.psi = {}; Object.keys(pr).forEach(k => { if (k.indexOf('PSI_') === 0) saida.psi[k.slice(4)] = Number(pr[k]) || 0; }); }   // quantas respostas cada questionário já tem
   if (PERM[u.perfil].admin && !saida.limpar) { const p = PropertiesService.getScriptProperties(); saida.backup = { em: p.getProperty('BACKUP_ULT') || '', erro: p.getProperty('BACKUP_ERRO') || '', fotos: p.getProperty('BACKUP_FOTOS_FALTA') || '', ativo: !!p.getProperty('BACKUP_ATIVO') }; }
   return saida;

@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.98';
+const VERSAO_APP = '0.20.99';
 const VERSAO_SERVIDOR = 32;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -200,6 +200,7 @@ async function sincronizar(manual) {
       });
       const res = await api('sincronizar', S.token, { desde, limpeza: (await kv.get('limpeza')) || '', ops: lote.map(f => { const c = Object.assign({}, f); delete c.enviados; return c; }) });
       if (S.token !== tk) return;   // saiu enquanto esperava a resposta: não grava nada no aparelho
+      if (res.msg !== undefined && !(res.msg < (convD().desde || ''))) setTimeout(trocaMsg, 0);
       if (res.psi) { const antes = JSON.stringify(S.psi || {}); S.psi = res.psi; await kv.set('psi', res.psi); if (antes !== JSON.stringify(res.psi)) mudou = true; }   // respostas recebidas em cada questionário psicossocial
       if (res.backup) { const antes = JSON.stringify(S.backup || ''); S.backup = res.backup; if (antes !== JSON.stringify(S.backup) && [mural, administracao].includes(VIEW)) mudou = true; }   // redesenha a tela com a situação que veio agora do servidor
       if (res.limpar) { await umPorVez(() => limpaAparelho(res.limpar)); await carregarMemoria(); mudou = true; continue; }
@@ -310,15 +311,15 @@ const subMenu = () => { const e = AREA === 'empresa' && DENTRO && !ehCliente() &
 function menu(qual) {
   if (qual) AREA = qual;
   document.body.classList.remove('entrada');
-  const itens = ehCliente() ? [['graf', 'Dados mensais', 1, ''], ['auditoria', 'Auditorias', 1, ''], ['extintor', 'Extintores', (S.user.empresas || []).some(extUsa), ''], ['mais', 'Mais', 1, '']].filter(x => x[2]) : [['mural', 'Mural', 1, ''], ['empresa', 'Empresas', 1, 'dest'], ['cal', 'Cronograma', !ehTec(), ''],
+  const itens = ehCliente() ? [['graf', 'Dados mensais', 1, ''], ['auditoria', 'Auditorias', 1, ''], ['extintor', 'Extintores', (S.user.empresas || []).some(extUsa), ''], ['mais', 'Mais', 1, '']].filter(x => x[2]) : [['mural', 'Mural', 1, ''], ['msg', 'Mensagens', 1, ''], ['empresa', 'Empresas', 1, 'dest'], ['cal', 'Cronograma', !ehTec(), ''],
     ['check', 'Processos', perm().tar, ehTec() ? '' : 'so-d'], ['cap', 'Treinamentos', perm().trei && !ehTec(), 'so-d'], ['escudo', 'Controle interno', perm().interno, 'so-d'], ['ajuste', 'Administração', isAdm(), 'so-d'], ['mais', 'Mais', 1, 'so-m']].filter(x => x[2]);
   const mob = ehCliente() ? AREA : AREA === 'ajuste' || AREA === 'escudo' || (AREA === 'check' && !ehTec()) || AREA === 'cap' ? 'mais' : AREA, pend = isAdm() ? pendUsr() : 0, nSol = isAdm() ? solAbertas().length : 0;
   $('#menuI').classList.toggle('dois', itens.length === 2); $('#menuI').style.setProperty('--n', itens.filter(x => !/so-d/.test(x[3])).length);
-  $('#menuI').innerHTML = itens.map(([k, l, , c]) => `<button class="${c} ${k === AREA || (k === 'mais' && k === mob) ? 'on' : k === mob ? 'on-m' : ''}" ${k === AREA ? 'aria-current="page"' : ''} data-ir="${k}"><em class="i i-${k}"></em><span>${l}</span>${pend && (k === 'ajuste' || k === 'mais') ? `<span class="n">${pend}</span>` : ''}${nSol && k === 'cal' ? `<span class="n">${nSol}</span>` : ''}</button>${k === 'empresa' ? subMenu() : ''}`).join('');
+  $('#menuI').innerHTML = itens.map(([k, l, , c]) => `<button class="${c} ${k === AREA || (k === 'mais' && k === mob) ? 'on' : k === mob ? 'on-m' : ''}" ${k === AREA ? 'aria-current="page"' : ''} data-ir="${k}"><em class="i i-${k}"></em><span>${l}</span>${pend && (k === 'ajuste' || k === 'mais') ? `<span class="n">${pend}</span>` : ''}${nSol && k === 'cal' ? `<span class="n">${nSol}</span>` : ''}${k === 'msg' ? `<span class="n" id="nMsg" ${nNovas() ? '' : 'hidden'}>${nNovas()}</span>` : ''}</button>${k === 'empresa' ? subMenu() : ''}`).join('');
   $$('#menuI [data-sub]').forEach(b => b.onclick = () => sairTela(() => b.dataset.sub ? abreMod(b.dataset.sub) : home()));
   $('#topoNome').textContent = (S.user || {}).nome || '';
   $('#bQuem').innerHTML = `<b>${esc((S.user || {}).nome)}</b><span>${esc((S.user || {}).perfil)}</span>`;
-  const ir = { mural: () => { MW = ''; mural(); }, empresa: telaEmpresas, cal: () => { CW = segunda(hoje()); cronograma(); }, graf: indLista, auditoria: compLista, extintor: () => { XF = XQ = ''; extLista(); }, ajuste: administracao, escudo: interno, check: () => tarLista(''), cap: () => trTela(''), mais: telaMais };
+  const ir = { msg: () => mensagens(''), mural: () => { MW = ''; mural(); }, empresa: telaEmpresas, cal: () => { CW = segunda(hoje()); cronograma(); }, graf: indLista, auditoria: compLista, extintor: () => { XF = XQ = ''; extLista(); }, ajuste: administracao, escudo: interno, check: () => tarLista(''), cap: () => trTela(''), mais: telaMais };
   $$('[data-ir]').forEach(b => b.onclick = () => sairTela(ir[b.dataset.ir]));
 }
 function semMenu() { document.body.classList.add('entrada'); }
@@ -345,7 +346,7 @@ async function apagaAparelho() {
     for (const x of fica) await DB.put('kv', x);
   });
   try { localStorage.removeItem('romseg_formvisto'); } catch (e) { }
-  S.user = null; S.rasc = []; S.empresaId = ''; S.assSrc = ''; S.cfg = {}; S.vistoCli = null; S.backup = null; S.psi = null; S.sync.ultima = ''; IDX_EMP = null; $('#print').innerHTML = ''; await carregarMemoria(); status();
+  S.user = null; S.rasc = []; S.empresaId = ''; S.assSrc = ''; S.cfg = {}; S.vistoCli = null; S.backup = null; S.psi = null; S.conv = null; S.sync.ultima = ''; IDX_EMP = null; $('#print').innerHTML = ''; await carregarMemoria(); status();
 }
 /* urna da CIPA aberta neste aparelho: apagar agora perderia a eleição */
 const temUrna = () => S.registros.some(r => { try { return r.modulo === 'cipa' && !r.excluido && !r.dados.resultado && localStorage.getItem('urna:' + r.id); } catch (e) { return false; } });
@@ -437,7 +438,8 @@ function telaCadastro() {
 
 async function sair() {
   if (S.fila.length && navigator.onLine) { busy(true, 'Enviando o que falta…'); try { await sincronizar(); await esperarSync(); } finally { busy(false); } if (!S.token) return; }
-  const n = S.fila.length, urna = temUrna(), rasc = temRasc();
+  if (convD().novas.length && navigator.onLine) { busy(true, 'Enviando mensagens…'); try { for (let i = 0; i < 20 && (msgRoda || convD().novas.length); i++) { if (!msgRoda) await trocaMsg(); await new Promise(z => setTimeout(z, 300)); } } finally { busy(false); } if (!S.token) return; }
+  const n = S.fila.length + convD().novas.length, urna = temUrna(), rasc = temRasc();
   // com algo ainda não enviado, a cópia fica no aparelho para não perder trabalho; sem pendências, sai limpo
   if (n || urna || rasc) { if (!(await confirma(`${urna ? 'Há uma eleição da CIPA aberta neste aparelho.' : rasc && !n ? 'Há RIO em aberto (não salvo) neste aparelho.' : `Há ${n} alteração(ões) ainda não enviadas.`} Para não perder nada, os dados continuam guardados neste aparelho até o próximo login. Sair mesmo assim?`, 'Sair'))) return; }
   else if (!(await confirma(navigator.onLine ? 'Sair do portal? Os dados guardados neste aparelho serão apagados e baixados de novo no próximo acesso.' : 'Você está sem internet. Se sair, os dados deste aparelho são apagados e só dá para entrar de novo com conexão. Sair mesmo assim?', 'Sair'))) return;
@@ -4650,6 +4652,82 @@ async function certCipa(d) {
   } catch (x) { toast(x.message || 'Erro ao gerar os certificados', 6000); return false; } finally { busy(false); }
 }
 
+/* ===================== MENSAGENS =====================
+   Conversa direta entre duas pessoas da equipe. O servidor só entrega o que a pessoa enviou ou recebeu.
+   Ficam em kv 'conv:<usuário>', separadas dos registros; sem internet, a mensagem espera na fila (novas) e vai depois. */
+const convD = () => S.conv && S.conv.dono === (S.user || {}).id ? S.conv : { msgs: {}, novas: [], lidas: {}, apagar: [], desde: '' };
+async function abreConv() { if (!S.user || ehCliente()) return convD(); if (!S.conv || S.conv.dono !== S.user.id) { const id = S.user.id, c = Object.assign({ msgs: {}, novas: [], lidas: {}, apagar: [], desde: '' }, await kv.get('conv:' + id), { dono: id }); if (S.user && S.user.id === id && (!S.conv || S.conv.dono !== id)) S.conv = c; } return convD(); }
+const guardaConv = () => S.token && S.conv && S.conv.dono === (S.user || {}).id ? kv.set('conv:' + S.conv.dono, S.conv) : null;
+const comQuem = m => m.de === S.user.id ? m.para : m.de;
+const convCom = id => Object.values(convD().msgs).filter(m => comQuem(m) === id).sort((a, b) => a.quando.localeCompare(b.quando) || a.id.localeCompare(b.id));
+const ultMsg = id => convCom(id).pop();
+const nNovas = id => Object.values(convD().msgs).filter(m => m.para === (S.user || {}).id && !m.lida && m.texto && (!id || m.de === id)).length;
+/* a equipe, com quem falou por último em cima; quem saiu continua na lista se houver conversa */
+function pessoasMsg() { const u = {}; Object.values(convD().msgs).forEach(m => { const k = comQuem(m); if (!u[k] || m.quando > u[k]) u[k] = m.quando; });
+  return S.usuarios.filter(x => x.id !== (S.user || {}).id && x.perfil !== 'Cliente' && (x.ativo === 'Sim' || u[x.id])).sort((a, b) => (u[b.id] || '').localeCompare(u[a.id] || '') || a.nome.localeCompare(b.nome, 'pt-BR')); }
+let CONV = '', msgRoda = false, msgDenovo = false, msgUlt = 0;
+const naConv = () => VIEW === telaMsg;
+/* com as mensagens abertas, procura novidade a cada 8 segundos; no resto do portal, a cada 30; com o portal em segundo plano, a cada minuto */
+function relogioMsg() { const n = Date.now() - msgUlt; if (n >= (document.hidden ? 59000 : naConv() ? 7000 : 29000) || (convD().novas.length && !document.hidden)) trocaMsg(); }
+async function trocaMsg() {
+  if (!S.token || !S.user || ehCliente() || !navigator.onLine || !(S.versaoServ >= 32)) return; if (msgRoda) { msgDenovo = true; return; }
+  msgRoda = true; msgUlt = Date.now();
+  try {
+    const c = await abreConv(), dono = c.dono, novas = c.novas.slice(0, 50), lidas = Object.assign({}, c.lidas), apagar = c.apagar.slice(0, 50), antes = nNovas(), r = await api('conversas', S.token, { desde: c.desde, novas: novas.map(m => ({ id: m.id, para: m.para, texto: m.texto })), lidas, apagar });
+    if (!S.token || !S.conv || S.conv.dono !== dono) return;   // saiu ou trocou de usuário enquanto esperava
+    const chegou = r.msgs.filter(m => m.para === dono && !m.lida && m.texto && !c.msgs[m.id]), foi = new Set(novas.map(m => m.id));
+    c.novas = c.novas.filter(m => !foi.has(m.id)); c.apagar = c.apagar.filter(x => !apagar.includes(x)); Object.keys(lidas).forEach(k => { if (c.lidas[k] === lidas[k]) delete c.lidas[k]; });
+    r.msgs.forEach(m => { const a = c.msgs[m.id]; if (a && a.lida && !m.lida) m.lida = a.lida; if (c.apagar.includes(m.id)) m.texto = ''; c.msgs[m.id] = m; });
+    r.falhas.forEach(f => { const m = novas.find(x => x.id === f.id); if (m) { c.msgs[m.id] = Object.assign({}, m, { erro: f.erro }); toast(f.erro, 5000); } });
+    c.desde = r.desde; if (naConv() && CONV && !document.hidden) leuConv(CONV); await guardaConv();
+    if (r.msgs.length || novas.length || r.falhas.length) { pintaNMsg(); if (naConv()) { listaMsg(); fioMsg(); } else if (VIEW === mural && !SUJO && nNovas() !== antes) { const y = window.scrollY; mural(); window.scrollTo(0, y); } }
+    if (chegou.length && document.hidden) avisaMsg(chegou);
+    if (Object.keys(c.lidas).length) msgDenovo = true;
+  } catch (e) { /* sem conexão ou servidor ocupado: tenta de novo no próximo ciclo; a sessão expirada é tratada na sincronização */ }
+  finally { msgRoda = false; if (msgDenovo) { msgDenovo = false; setTimeout(trocaMsg, 400); } }
+}
+function pintaNMsg() { const el = $('#nMsg'), n = nNovas(); if (el) { el.textContent = n; el.hidden = !n; } }
+async function avisaMsg(l) {   // aviso do aparelho, só com o nome de quem mandou: o texto não aparece na tela bloqueada
+  try { if (!('Notification' in window) || Notification.permission !== 'granted') return; const nomes = [...new Set(l.map(m => nomeUsr(m.de)))].join(', '), reg = await navigator.serviceWorker.getRegistration(), o = { body: l.length === 1 ? 'Você tem uma mensagem nova.' : `Você tem ${l.length} mensagens novas.`, icon: 'img/icon-192.png', tag: 'romseg-msg', renotify: true };
+    if (reg) await reg.showNotification('Mensagem de ' + nomes, o); } catch (e) { }
+}
+/* marca como lidas as mensagens da conversa aberta */
+function leuConv(id) { const c = convD(), l = Object.values(c.msgs).filter(m => m.de === id && m.para === S.user.id && !m.lida); if (!l.length) return false; c.lidas[id] = l.reduce((a, m) => m.quando > a ? m.quando : a, c.lidas[id] || ''); l.forEach(m => { m.lida = new Date().toISOString(); }); return true; }
+const horaMsg = t => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }), diaMsg = t => { const d = diaLocal(t), n = difDias(d, hoje()); return n === 0 ? 'Hoje' : n === 1 ? 'Ontem' : fmtD(d); };
+async function mensagens(id) {
+  if (!(S.versaoServ >= 32)) return toast('Para usar as mensagens, atualize antes o servidor (Código.gs, versão 32).', 6000);
+  await abreConv(); CONV = id || ''; telaMsg(); trocaMsg();
+}
+function telaMsg() {
+  VIEW = telaMsg; SUJO = false; menu('msg'); $('#empTopo').textContent = 'Mensagens'; const p = CONV && S.usuarios.find(x => x.id === CONV); if (!p) CONV = '';
+  if ($('#msT') && $('#msT').dataset.c === CONV && $('#msR')) { listaMsg(); return fioMsg(); }   // atualização de fundo: não mexe no que está sendo escrito
+  const pede = 'Notification' in window && Notification.permission === 'default';
+  $('#view').innerHTML = `<div class="cab ${CONV ? 'so-desk' : ''}"><div><small>Conversa direta com a equipe</small><h1>Mensagens</h1></div>${pede ? '<div class="cbtns"><button id="msP">Avisar neste aparelho</button></div>' : ''}</div>
+   <div class="msg ${CONV ? 'aberta' : ''}"><div class="msl" id="msL"></div><div class="msc">${p ? `<div class="mst"><button class="sm so-cel" id="msV" aria-label="Voltar às conversas"><em class="i i-volta"></em></button><b>${esc(p.nome)}</b><span class="hint">${esc(p.perfil)}</span></div><div class="msf" id="msF" role="log" aria-live="polite"></div>
+    ${p.ativo === 'Sim' ? `<form class="mse" id="msR"><textarea id="msT" data-c="${esc(CONV)}" rows="1" maxlength="2000" placeholder="Escreva para ${esc(p.nome.split(' ')[0])}" aria-label="Mensagem para ${esc(p.nome)}">${esc(RASM[CONV] || '')}</textarea><button class="pri">Enviar</button></form>` : '<p class="hint" style="padding:12px 16px;margin:0">Esta pessoa não usa mais o portal.</p>'}` : '<div class="empty" style="border:0">Escolha uma pessoa para conversar.<br>Só você e ela veem as mensagens no portal.</div>'}</div></div>`;
+  listaMsg(); if ($('#msP')) $('#msP').onclick = async () => { try { const v = await Notification.requestPermission(); toast(v === 'granted' ? 'Avisos ligados neste aparelho' : 'Os avisos não foram liberados no navegador.', 4000); } catch (e) { } telaMsg(); };
+  if (!p) return window.scrollTo(0, 0);
+  if (leuConv(CONV)) { guardaConv(); pintaNMsg(); trocaMsg(); } listaMsg(); fioMsg(true); if ($('#msV')) $('#msV').onclick = () => { CONV = ''; telaMsg(); };
+  const t = $('#msT'); if (!t) return; const alt = () => { t.style.height = 'auto'; t.style.height = Math.min(140, t.scrollHeight + 2) + 'px'; }; alt();
+  t.oninput = () => { RASM[CONV] = t.value; alt(); }; t.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(hover:hover)').matches) { e.preventDefault(); envia(); } };   // no celular, Enter pula linha
+  const envia = () => { const x = t.value.trim(); if (!x) return; const c = convD(), m = { id: 'm' + novoToken().slice(0, 24), de: S.user.id, para: CONV, texto: x, quando: new Date().toISOString(), lida: '' }; c.novas.push(m); t.value = ''; delete RASM[CONV]; alt(); guardaConv(); listaMsg(); fioMsg(true); t.focus(); trocaMsg(); };
+  $('#msR').onsubmit = e => { e.preventDefault(); envia(); }; if (matchMedia('(hover:hover)').matches) t.focus(); window.scrollTo(0, 0);
+}
+const RASM = {};
+function listaMsg() {
+  const box = $('#msL'); if (!box) return; const c = convD(), l = pessoasMsg();
+  box.innerHTML = l.map(p => { const w = c.novas.filter(m => m.para === p.id).pop(), m = w || ultMsg(p.id), n = nNovas(p.id); return `<button class="${p.id === CONV ? 'on' : ''}" data-cv="${esc(p.id)}" ${p.id === CONV ? 'aria-current="true"' : ''}><i class="msi">${esc(p.nome.trim().slice(0, 1).toUpperCase())}</i><span><b>${esc(p.nome)}</b><small>${m ? (m.de === S.user.id ? 'Você: ' : '') + esc(m.texto ? m.texto.replace(/\s+/g, ' ').slice(0, 60) : 'mensagem apagada') : esc(p.perfil)}</small></span>${n ? `<em class="n">${n}</em>` : m ? `<small class="msh">${diaMsg(m.quando) === 'Hoje' ? horaMsg(m.quando) : diaMsg(m.quando).slice(0, 5)}</small>` : ''}</button>`; }).join('') || '<div class="empty" style="border:0">Ainda não há outras pessoas na equipe.</div>';
+  $$('#msL [data-cv]').forEach(b => b.onclick = () => { CONV = b.dataset.cv; telaMsg(); });
+}
+function fioMsg(fim) {
+  const box = $('#msF'); if (!box) return; const c = convD(), l = convCom(CONV).concat(c.novas.filter(m => m.para === CONV).map(m => Object.assign({ espera: true }, m))), noFim = fim || box.scrollHeight - box.scrollTop - box.clientHeight < 80; let dia = '';
+  const txt = t => esc(t).replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`).replace(/\n/g, '<br>');
+  box.innerHTML = l.map(m => { const d = diaMsg(m.quando), eu = m.de === S.user.id, cab = d !== dia ? `<div class="msd">${d}</div>` : ''; dia = d;
+    return cab + `<div class="msb ${eu ? 'eu' : ''}"><div>${m.texto ? txt(m.texto) : '<i>Mensagem apagada</i>'}</div><small>${horaMsg(m.quando)}${eu && m.texto ? ' · ' + (m.erro ? `<b class="late">não enviada</b>` : m.espera ? (navigator.onLine ? 'enviando' : 'espera a internet') : m.lida ? 'lida' : 'enviada') : ''}${eu && m.texto && !m.espera ? ` · <button class="lnk" data-am="${esc(m.id)}">apagar</button>` : ''}</small></div>`; }).join('') || '<div class="empty" style="border:0">Nenhuma mensagem ainda.</div>';
+  $$('#msF [data-am]').forEach(b => b.onclick = async () => { if (!(await confirma('Apagar esta mensagem para vocês dois? A outra pessoa pode já ter lido.', 'Apagar'))) return; const m = c.msgs[b.dataset.am]; if (!m) return; if (m.erro) delete c.msgs[m.id]; else { m.texto = ''; c.apagar.push(m.id); } guardaConv(); listaMsg(); fioMsg(); trocaMsg(); });
+  if (noFim) box.scrollTop = box.scrollHeight;
+}
+
 /* ===================== TAREFAS POR ETAPAS (PGR) =====================
    Cada tarefa segue as etapas do modelo. O prazo de uma etapa conta a partir do fim da anterior.
    Registros: "tarefa" (etapas, observações, anexos), "pgrcampo" (formulário de campo, um por setor/função)
@@ -6235,6 +6313,7 @@ let MW = '';   // semana mostrada no mural (vazio = a atual)
 function mural() {
   if (S.token && ehCliente()) return indLista();
   if (!S.token) return telaLogin();
+  const novM = pessoasMsg().map(p => [p, nNovas(p.id)]).filter(x => x[1]);
   VIEW = mural; SUJO = false; menu('mural');
   $('#empTopo').textContent = 'Mural de avisos';
   const h = hoje(), seg = segunda(h), sex = addDias(seg, 4);
@@ -6281,6 +6360,7 @@ function mural() {
   const linhaCipa = x => `<tr class="cl" data-emp="${esc(x.emp)}" data-go="cipa"><td><b>${esc(nomeEmp(empresa(x.emp)))}</b><br><span class="hint">${esc(x.txt)}</span></td><td><span class="tag ${x.atr ? 's-nc' : 's-ab'}">${x.atr ? 'Atrasado' : 'Próximo'}</span></td></tr>`;
   const rascM = isAdm() ? rascTodos().filter(x => !x.quem || mesmoNome(x.quem, S.user.nome)) : [];
   const atencao = [
+    novM.length ? at('s-pe', pl(novM.reduce((n, x) => n + x[1], 0), 'nova', 'novas'), 'Mensagens para você', esc(novM.map(x => String(x[0].nome).split(' ')[0]).join(', ')), tab(novM.map(([p, n]) => `<tr class="cl" data-msg="${esc(p.id)}"><td><b>${esc(p.nome)}</b><br><span class="hint">${esc(String((ultMsg(p.id) || {}).texto || '').slice(0, 90))}</span></td><td><span class="tag s-pe">${pl(n, 'nova', 'novas')}</span></td></tr>`).join(''))) : '',
     venc.length ? at('s-nc', pl(venc.length, 'vencido', 'vencidos'), 'Documentos vencidos', nomes(venc.map(x => x.empresa)), tab(venc.map(linhaVal).join(''))) : '',
     intU.length ? at(intU.some(x => x.dias < 0) ? 's-nc' : 's-ab', pl(intU.length, 'item', 'itens'), 'Controle interno Romseg', intU.filter(x => x.dias < 0).length ? pl(intU.filter(x => x.dias < 0).length, 'vencido', 'vencidos') : `vence em até ${URG} dias`, tab(intU.map(x => linhaInt(x)).join(''))) : '',
     blocoTec ? at('s-na', pl(minhasConf.length, 'visita', 'visitas'), 'Suas visitas sem confirmação', `a mais antiga é de ${fmtD(minhasConf[0].dados.data)}`, blocoTec) : '',
@@ -6326,6 +6406,7 @@ function mural() {
     <div class="semanaw"><table class="semana ${ehTec() ? 'so1' : ''}"><thead><tr>${ehTec() ? '' : '<th scope="col">Técnica</th>'}${diasSem.map(d => `<th scope="col" class="${d.iso === h ? 'hj' : ''}">${d.n} ${d.iso.slice(8)}${d.iso === h ? ' · hoje' : ''}</th>`).join('')}</tr></thead><tbody>
     ${idsSem.map(id => `<tr>${ehTec() ? '' : `<th scope="row"><i class="pto" style="background:${corTec(id)}"></i>${esc(String(nomeUsr(id)).split(' ')[0])}</th>`}${diasSem.map(d => `<td class="${d.iso === h ? 'hj' : ''}">${celSem(id, d.iso) || (ehTec() ? '<span class="hint">Sem visita</span>' : '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>` : ''}
    ${ehTec() ? `<section class="bloco so-cel"><div class="btit"><h2>Seu cronograma de visitas · ${titSem}</h2>${navSem}</div><div class="sec" style="margin:0"><div style="padding:4px 20px 8px">${diasSem.map(d => { const l = semV.filter(r => r.dados.tecnico === S.user.id && r.dados.data === d.iso); return `<div class="dia ${d.iso === h ? 'hj' : ''}"><b>${d.n} ${d.iso.slice(8)}${d.iso === h ? ' · hoje' : ''}</b>${l.map(r => { const x = r.dados; return ehFolga(x) ? `<div class="hint">${esc([rotSV(x), ...(x.tipo === 'folga' ? [] : [x.turno, x.hora, x.obs])].filter(Boolean).join(' · '))}</div>` : `<div class="vcel" data-v="${esc(r.id)}"><div>${esc(ondeVisita(x))}<small>${esc([x.turno, x.hora, ...ativPrev(x)].filter(Boolean).join(' · '))}</small></div>${x.status && x.status !== 'Prevista' ? sitV(x) : x.data <= h ? '<span class="tag s-ab">Confirmar</span>' : ''}</div>`; }).join('') || '<div class="hint">Sem visita</div>'}</div>`; }).join('')}</div></div></section>` : ''}`;
+  $$('#view [data-msg]').forEach(t => t.onclick = () => mensagens(t.dataset.msg));
   $$('#view [data-trm]').forEach(t => t.onclick = () => { TRV.emp = ''; TRV.aba = 'turma'; TRV.id = ''; TRV.ir = t.dataset.tk; trVer(t.dataset.trm); });
   $$('#view [data-tre]').forEach(t => t.onclick = async () => { await escolher(t.dataset.tre, true); trTela(t.dataset.tre, 'val'); });
   $$('#view [data-rm]').forEach(t => t.onclick = async () => { await escolher(t.dataset.re, true); rioForm('', t.dataset.rm); });
@@ -6582,7 +6663,7 @@ async function iniciar() {
   S.user = (await kv.get('user')) || null;
   S.empresaId = (await kv.get('empresa')) || '';
   S.sync.ultima = (await kv.get('ultimaSync')) || '';
-  S.cfg = (await kv.get('cfg')) || {}; S.psi = (await kv.get('psi')) || {};
+  await abreConv(); S.cfg = (await kv.get('cfg')) || {}; S.psi = (await kv.get('psi')) || {};
   await carregarMemoria(); await lerRasc(); status();
   $$('[data-sync]').forEach(b => b.onclick = () => S.token ? sairTela(telaSync) : null);
   $('#bSair').onclick = () => S.token ? sairTela(sair) : null;
@@ -6591,7 +6672,7 @@ async function iniciar() {
   window.addEventListener('offline', status);
   window.addEventListener('beforeunload', e => { if (SUJO) { e.preventDefault(); e.returnValue = ''; } });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizar(); });
-  setInterval(() => sincronizar(), 120000); setInterval(() => enviaRasc().catch(() => { }), 60000);
+  setInterval(() => sincronizar(), 120000); setInterval(relogioMsg, 8000); window.addEventListener('online', () => trocaMsg()); setInterval(() => enviaRasc().catch(() => { }), 60000);
   if (!S.api) return telaServidor();
   // aparelho parado há mais de 30 dias, sem nada a enviar: apaga a cópia mesmo sem internet
   if (S.user && S.sync.ultima && Date.now() - Date.parse(S.sync.ultima) > 30 * 864e5 && !S.fila.length && !temUrna() && !temRasc()) { await apagaAparelho(); telaLogin(); return toast('Este aparelho ficou mais de 30 dias sem se conectar. Os dados foram apagados; entre de novo.', 7000); }
