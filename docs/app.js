@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.83';
+const VERSAO_APP = '0.20.84';
 const VERSAO_SERVIDOR = 28;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -1602,10 +1602,29 @@ async function carregaInsp(id) {
   const d = JSON.parse(JSON.stringify(r.dados));
   d.id = r.id; d.resp = d.resp || {};
   d._reg = { criadoPor: r.criadoPor, criadoPorId: r.criadoPorId, atualizadoPor: r.atualizadoPor, pendente: r._pendente };
-  const ch = Object.values(d.resp).map(x => x.anexo && x.anexo.chave).filter(Boolean);
+  const ch = Object.values(d.resp).map(x => x.anexo && x.anexo.chave).concat(ASS_INSP.map(c => (d[c] || {}).chave)).filter(Boolean);
   let m = {}; if (ch.length) { busy(true, 'Abrindo inspeção…'); try { m = await obterMidias(ch); } finally { busy(false); } }
   Object.values(d.resp).forEach(x => { if (x.anexo) x.anexo.src = m[x.anexo.chave] || null; });
+  ASS_INSP.forEach(c => { if (d[c]) { d[c].src = m[d[c].chave] || null; d[c].ct = conteudoInsp(d); } });
   return d;
+}
+/* assinaturas da inspeção, colhidas no resultado: assin = quem inspecionou (só quando não tem a cadastrada); assinAc = quem acompanhou */
+const ASS_INSP = ['assin', 'assinAc'];
+/* o que foi assinado: se mudar depois, a assinatura de quem acompanhou cai; a de quem inspecionou, só se outra pessoa mudou */
+const conteudoInsp = d => JSON.stringify([d.data, d.comentarios || '', Object.keys(d.resp).filter(n => d.resp[n].r || d.resp[n].anexo).map(n => { const x = d.resp[n], a = x.anexo; return [n, x.r || '', pedeMotivo(x.r) ? x.nc || '' : '', a ? a.chave || 'nova' + (a.src || '').length : '']; })]);
+function confereAssInsp() {
+  const d = INS, ct = conteudoInsp(d), caiu = [];
+  if (d.assin && (!mesmoNome(d.assin.por, d.auditor) || (d.assin.ct !== ct && d.assin.porId !== S.user.id))) { d.assin = null; caiu.push('quem inspecionou'); }
+  if (d.assinAc && (!mesmoNome(d.assinAc.por, d.acompanhante) || d.assinAc.ct !== ct)) { d.assinAc = null; caiu.push('quem acompanhou'); }
+  if (caiu.length) { SUJO = true; toast(`A inspeção mudou depois de assinada: é preciso colher de novo a assinatura de ${caiu.join(' e de ')}.`, 7000); }
+}
+function assinaInsp(pode) {
+  const d = INS, fez = a => { a.ct = conteudoInsp(d); }, cad = !d.assin && assImg(d.auditor), outro = !cad && !d.assin && !mesmoNome(d.auditor, S.user.nome) && S.usuarios.some(x => x.perfil !== 'Cliente' && mesmoNome(x.nome, d.auditor));
+  if (cad) $('#aAs').innerHTML = `<img class="sigok" src="${S.assSrc}" alt="Assinatura cadastrada de ${esc(d.auditor)}"><p class="hint" style="margin:6px 0">${esc(d.auditor)} · assinatura cadastrada, já sai no PDF</p>`;
+  else quadroAss(d, 'auditor', pode && !!String(d.auditor || '').trim(), 'assin', '', fez);
+  if (outro) $('#aAs').insertAdjacentHTML('beforeend', `<p class="hint" style="margin:8px 0 0">Se ${esc(d.auditor)} já tem assinatura cadastrada, ela sai quando a própria pessoa abre a inspeção e gera o PDF.</p>`);
+  if (!d.assinAc && pode && !String(d.acompanhante || '').trim()) $('#aAs2').innerHTML = '<p class="hint" style="margin:0">Escreva o nome para abrir o quadro de assinatura.</p>';
+  else quadroAss(d, 'acompanhante', pode, 'assinAc', '2', fez);
 }
 async function inspForm(id, modelo) {
   VIEW = null;
@@ -1716,6 +1735,7 @@ async function salvaInsp(finalizar) {
   const d = INS;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data || '')) return toast('Informe a data da inspeção.'), false;
   const novo = !d.id; d.id = d.id || uid();
+  confereAssInsp();
   busy(true, 'Salvando…');
   try {
     const resp = {};
@@ -1727,6 +1747,9 @@ async function salvaInsp(finalizar) {
       if (x.anexo && x.anexo.chave) resp[n].anexo = { chave: x.anexo.chave, mime: x.anexo.mime, nome: x.anexo.nome, item: numCL(modeloCL(d), n) };
     }
     const dados = { modelo: d.modelo, data: d.data, auditor: d.auditor, acompanhante: d.acompanhante, comentarios: d.comentarios, status: finalizar ? 'Finalizada' : (d.status || 'Em andamento'), resp };
+    for (const c of ASS_INSP) { const a = d[c]; if (!a) continue;
+      if (!a.chave && a.src) a.chave = await guardarMidia(a.src.split(',')[1], 'image/png', d.id);
+      a.ct = conteudoInsp(d); if (a.chave) dados[c] = { chave: a.chave, por: a.por, porId: a.porId, em: a.em }; }
     dados.docs = d.status === 'Finalizada' && !finalizar && Array.isArray(d.docs) ? d.docs : docsAtuais();   // datas dos documentos no dia da inspeção
     await salvarRegistro('inspecao', novo ? d.id : d.id, d.data, dados);
     d.status = dados.status; d.docs = dados.docs;
@@ -1754,6 +1777,7 @@ function donutImg(c, px) {
 const barras = c => c.temas.map(t => `<div class="ibar"><div><span>${esc(t.nome)}</span><b>${pctTxt(t.pct)}</b></div><p><i style="width:${t.pct == null ? 0 : t.pct}%;background:${corPct(t.pct)}"></i></p></div>`).join('');
 
 function resultadoInsp() {
+  confereAssInsp();
   const d = INS, m = modeloCL(d), c = calcInsp(d), pode = podeInsp();
   const ncs = itensCL(m).filter(([n]) => (d.resp[n] || {}).r === 'NC'), pas = itensCL(m).filter(([n]) => (d.resp[n] || {}).r === 'P');
   $('#view').innerHTML = `<div class="ttl"><button id="rBack0"><em class="i i-volta"></em> Perguntas</button><h2>Resultado da inspeção</h2></div>
@@ -1770,7 +1794,14 @@ function resultadoInsp() {
     ${ncs.length ? ncs.map(([n, t]) => `<div class="incl"><span>${numCL(m, n)}</span><div><b>${esc(t)}</b><div class="hint">${esc((d.resp[n] || {}).nc) || '<i>sem descrição</i>'}</div></div></div>`).join('') : '<p class="hint">Nenhuma não conformidade.</p>'}
    </div>
    ${pas.length ? `<div class="ibox"><div class="ilbl" style="color:#8a5a00">Parciais · ${pas.length}</div>${pas.map(([n, t]) => `<div class="incl pa"><span>${numCL(m, n)}</span><div><b>${esc(t)}</b><div class="hint">${esc((d.resp[n] || {}).nc) || '<i>sem motivo</i>'}</div></div></div>`).join('')}</div>` : ''}
+   <div class="sec"><h2>Assinaturas</h2><div class="in">
+    <div class="f c6"><label>Inspecionado por</label><input value="${esc(d.auditor)}" disabled><div id="aAs" style="margin-top:10px"></div></div>
+    <div class="f c6"><label for="rAc">Acompanhado por</label><input id="rAc" value="${esc(d.acompanhante)}" placeholder="Nome de quem acompanhou" ${pode ? '' : 'disabled'}><div id="aAs2" style="margin-top:10px"></div></div>
+   </div></div>
    <div class="formbar"><button id="rBack">Voltar às perguntas</button><div style="flex:1"></div><button id="rPrint"><em class="i i-print"></em> Imprimir</button>${pode ? '<button class="pri" id="rFim">Finalizar e gerar PDF</button>' : '<button class="pri" id="rPdf"><em class="i i-doc"></em> PDF</button>'}</div>`;
+  assinaInsp(pode);
+  $('#rAc').oninput = () => { const v = $('#rAc').value, tinha = !!String(d.acompanhante || '').trim(); d.acompanhante = v; SUJO = true; if ($('#aAn2')) $('#aAn2').textContent = v; if (tinha !== !!v.trim() && !d.assinAc) assinaInsp(pode); };
+  $('#rAc').onchange = () => { if (d.assinAc && !mesmoNome(d.assinAc.por, d.acompanhante)) { d.assinAc = null; toast('O nome mudou: é preciso assinar de novo.', 5000); assinaInsp(pode); } };
   $('#rBack').onclick = $('#rBack0').onclick = renderInsp;
   $('#rPrint').onclick = () => imprimir(montaInsp(INS));
   $('#iVal').onclick = () => sairTela(validades);
@@ -1779,6 +1810,8 @@ function resultadoInsp() {
     if (c.sr) return toast(`Faltam ${c.sr} pergunta(s) sem resposta.`, 4000);
     const sem = ncs.concat(pas).filter(([n]) => !String((d.resp[n] || {}).nc || '').trim());
     if (sem.length) return toast('Descreva a não conformidade ou o motivo do parcial do(s) item(ns) ' + sem.map(x => numCL(m, x[0])).sort((a, b) => a - b).join(', ') + '.', 5000);
+    const semAss = [!d.assin && !assImg(d.auditor) ? 'de quem inspecionou' : '', !d.assinAc && String(d.acompanhante || '').trim() ? 'de quem acompanhou' : ''].filter(Boolean);
+    if (semAss.length && !(await confirma(`Falta a assinatura ${semAss.join(' e ')}. Finalizar com o espaço em branco?`, 'Finalizar'))) return;
     if (!(await salvaInsp(true))) return;
     toast('Inspeção finalizada'); await pdfInsp(INS); resultadoInsp();
   };
@@ -1839,7 +1872,7 @@ function montaInsp(d) {
   <h2>Check list</h2>${itens}
   ${d.comentarios ? `<div class="icom"><div class="ilbl">Comentários finais</div>${esc(d.comentarios).replace(/\n/g, '<br>')}</div>` : ''}
   ${outras.length ? `<h2 style="margin-top:14px">Outros registros</h2><div class="ifot">${outras.map(([n, t, a]) => `<div>${a.mime === 'application/pdf' ? `<div class="iarq" style="height:95px;display:flex;align-items:center;justify-content:center;background:#f3f6f5;border-radius:6px">${esc(a.nome)}</div>` : `<img src="${a.src}">`}<b style="color:#20352e">Item ${String(numCL(m, n)).padStart(2, '0')}</b> · ${esc(t.length > 50 ? t.slice(0, 48) + '…' : t)}</div>`).join('')}</div>` : ''}
-  <div class="iass"><div>${assImg(d.auditor, true)}<b style="color:#20352e">${esc(d.auditor)}</b><br>Inspecionado por</div><div><b style="color:#20352e">${esc(d.acompanhante) || '&nbsp;'}</b><br>Acompanhado por</div></div>
+  <div class="iass"><div>${d.assin && d.assin.src ? sigImg(d.assin.src, true) : assImg(d.auditor, true)}<b style="color:#20352e">${esc(d.auditor)}</b><br>Inspecionado por</div><div>${d.assinAc && d.assinAc.src ? sigImg(d.assinAc.src, true) : ''}<b style="color:#20352e">${esc(d.acompanhante) || '&nbsp;'}</b><br>Acompanhado por</div></div>
   <div class="irod">Portal ROMSEG · Gestão Integrada de SST</div></div>`;
 }
 async function pdfInsp(d) {
@@ -1901,15 +1934,15 @@ function audLista() {
 const conteudoAud = d => JSON.stringify([d.data, d.hora || '', d.acompanhante || '', d.comentarios || '', d.itens.map(x => [x.local, x.desc, x.acao, x.foto ? x.foto.chave || 'nova' : ''])]);
 /* quadro para o auditor assinar com o dedo (ou o mouse). Guarda só a parte desenhada */
 const assinaAud = pode => quadroAss(AUD, 'responsavel', pode);
-function quadroAss(d, k, pode) {   // d: a auditoria; k: campo com o nome de quem assina
-  const a = d.assin, box = $('#aAs'), cad = !a && assImg(d[k]);
-  if (a) box.innerHTML = `${a.src ? `<img class="sigok" src="${a.src}" alt="Assinatura de ${esc(a.por)}">` : '<p class="hint">Assinatura guardada. A imagem aparece quando houver internet.</p>'}<p class="hint" style="margin:6px 0">${esc(a.por)} · ${fmtD(a.em)}</p>${pode ? '<button type="button" class="sm" id="aAl">Assinar de novo</button>' : ''}`;
+function quadroAss(d, k, pode, c = 'assin', s = '', fez) {   // d: a auditoria; k: campo com o nome de quem assina; c: onde guarda a assinatura; s: final dos ids, quando há dois quadros na tela; fez: chamada ao assinar
+  const a = d[c], box = $('#aAs' + s), cad = !a && assImg(d[k]);
+  if (a) box.innerHTML = `${a.src ? `<img class="sigok" src="${a.src}" alt="Assinatura de ${esc(a.por)}">` : '<p class="hint">Assinatura guardada. A imagem aparece quando houver internet.</p>'}<p class="hint" style="margin:6px 0">${esc(a.por)} · ${fmtD(a.em)}</p>${pode ? '<button type="button" class="sm" id="aAl${s}">Assinar de novo</button>' : ''}`;
   else if (!pode) box.innerHTML = '<p class="hint">Ainda não assinada.</p>';
-  else box.innerHTML = `<p class="hint" style="margin:0 0 8px">Assine com o dedo no quadro abaixo${cad ? ' ou use a sua assinatura cadastrada' : ''}.${!cad && d[k] && mesmoNome(d[k], S.user.nome) ? ' Para não precisar desenhar, cadastre a sua em Mais › Minha assinatura.' : ''}</p><canvas class="sig sigg" id="aAc" aria-label="Quadro para assinar"></canvas><div class="cbtns" style="margin-top:8px"><button type="button" class="sm" id="aAx">Limpar</button>${cad ? '<button type="button" class="sm" id="aAu">Usar minha assinatura</button>' : ''}</div><p class="hint" style="margin:8px 0 0" id="aAn">${esc(d[k])}</p>`;
-  if ($('#aAl')) $('#aAl').onclick = () => { d.assin = null; SUJO = true; quadroAss(d, k, pode); };
+  else box.innerHTML = `<p class="hint" style="margin:0 0 8px">Assine com o dedo no quadro abaixo${cad ? ' ou use a sua assinatura cadastrada' : ''}.${!cad && d[k] && mesmoNome(d[k], S.user.nome) ? ' Para não precisar desenhar, cadastre a sua em Mais › Minha assinatura.' : ''}</p><canvas class="sig sigg" id="aAc${s}" aria-label="Quadro para assinar"></canvas><div class="cbtns" style="margin-top:8px"><button type="button" class="sm" id="aAx${s}">Limpar</button>${cad ? '<button type="button" class="sm" id="aAu${s}">Usar minha assinatura</button>' : ''}</div><p class="hint" style="margin:8px 0 0" id="aAn${s}">${esc(d[k])}</p>`;
+  if ($('#aAl' + s)) $('#aAl' + s).onclick = () => { d[c] = null; SUJO = true; quadroAss(d, k, pode, c, s, fez); };
   // só o próprio responsável vê o botão; a imagem fica guardada na auditoria e sai no PDF gerado por qualquer pessoa da equipe
-  if ($('#aAu')) $('#aAu').onclick = () => { if (!S.assSrc || !mesmoNome(d[k], S.user.nome)) return quadroAss(d, k, pode); d.assin = { chave: '', src: S.assSrc, por: d[k], porId: S.user.id, em: hoje() }; SUJO = true; quadroAss(d, k, pode); };
-  const cv = $('#aAc'); if (!cv) return;
+  if ($('#aAu' + s)) $('#aAu' + s).onclick = () => { if (!S.assSrc || !mesmoNome(d[k], S.user.nome)) return quadroAss(d, k, pode, c, s, fez); d[c] = { chave: '', src: S.assSrc, por: d[k], porId: S.user.id, em: hoje() }; SUJO = true; if (fez) fez(d[c]); quadroAss(d, k, pode, c, s, fez); };
+  const cv = $('#aAc' + s); if (!cv) return;
   const q = cv.getBoundingClientRect(); cv.width = q.width * 2; cv.height = q.height * 2; const cx = cv.getContext('2d'); cx.scale(2, 2); cx.lineWidth = 2.4; cx.lineCap = cx.lineJoin = 'round'; cx.strokeStyle = '#0b2a4a';
   let on = false, tam = 0, ant = null, x0 = 1e9, y0 = 1e9, x1 = 0, y1 = 0; const p = e => { const b = cv.getBoundingClientRect(); return [Math.max(0, Math.min(b.width, e.clientX - b.left)), Math.max(0, Math.min(b.height, e.clientY - b.top))]; };
   const lim = ([x, y]) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
@@ -1917,8 +1950,8 @@ function quadroAss(d, k, pode) {   // d: a auditoria; k: campo com o nome de que
   cv.onpointermove = e => { if (!on) return; const n = p(e); tam += Math.hypot(n[0] - ant[0], n[1] - ant[1]); ant = n; lim(n); cx.lineTo(...n); cx.stroke(); };
   cv.onpointerup = cv.onpointercancel = () => { if (!on) return; on = false; if (tam <= 40) return;   // um toque sem querer não vale como assinatura
     const o = document.createElement('canvas'), f = 6; o.width = Math.ceil((x1 - x0 + 2 * f) * 2); o.height = Math.ceil((y1 - y0 + 2 * f) * 2); o.getContext('2d').drawImage(cv, (f - x0) * 2, (f - y0) * 2);
-    d.assin = { chave: '', src: o.toDataURL('image/png'), por: d[k], porId: S.user.id, em: hoje() }; SUJO = true; };
-  $('#aAx').onclick = () => { d.assin = null; quadroAss(d, k, pode); };
+    d[c] = { chave: '', src: o.toDataURL('image/png'), por: d[k], porId: S.user.id, em: hoje() }; SUJO = true; if (fez) fez(d[c]); };
+  $('#aAx' + s).onclick = () => { d[c] = null; quadroAss(d, k, pode, c, s, fez); };
 }
 async function carregaAud(id) {
   const r = S.registros.find(x => x.id === id), d = JSON.parse(JSON.stringify(r.dados));

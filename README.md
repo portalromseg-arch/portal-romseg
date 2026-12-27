@@ -110,6 +110,7 @@ Módulo **Inspeções (check lists)** dentro de cada empresa. Modelos: *Check li
 - Cada pergunta: **Conforme / Não conforme / N/A**. Não conforme exige a descrição da NC.
 - 1 anexo por pergunta: foto (reduzida automaticamente) ou PDF de até 500 KB.
 - Funciona sem internet; anexos vão para o Drive em `Fotos e assinaturas / EMPRESA (cód.) / Inspeção AAAA-MM-DD`.
+- **Assinaturas** na tela de resultado: quem acompanhou assina com o dedo (`assinAc`); quem inspecionou também (`assin`), só quando não tem assinatura cadastrada. Se o conteúdo mudar depois, a de quem acompanhou cai e precisa ser colhida de novo.
 - **Resultado**: índice de conformidade = conformes ÷ (conformes + não conformes); N/A não entra na conta. Gráfico geral e por tema.
 - **Finalizar e gerar PDF**: exige todas as perguntas respondidas. O relatório traz o gráfico e, logo abaixo de cada item não conforme, a descrição da NC com a foto.
 - **Validade dos documentos** no início do check list: alerta se o controle de validades não estiver preenchido, se houver documento vencido, a vencer em 60 dias ou sem registro. O relatório traz a tabela com emissão e vencimento só dos documentos que a empresa possui (os marcados "não se aplica" ficam fora). Ao finalizar, as datas daquele dia ficam gravadas na inspeção.
