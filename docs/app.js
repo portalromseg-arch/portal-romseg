@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.89';
+const VERSAO_APP = '0.20.90';
 const VERSAO_SERVIDOR = 28;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -682,6 +682,7 @@ function tituloReg(r) { if (!r) return ''; const d = r.dados || {}; return r.mod
 /* ===================== PLANO DE AÇÃO INTEGRADO ===================== */
 const ST_PLANO = ['Aberta', 'Em andamento', 'Concluída'];
 let PF = 'abertas', PQ = '';
+const FILTRO_PLANO = { abertas: 'Não concluídas', atrasadas: 'Atrasadas', concluidas: 'Concluídas', todas: 'Todas' };
 /* Plano integrado = ações lançadas direto + ações do plano de cada RIO (e, depois, dos outros módulos) */
 const ST_DE_RIO = s => s === 'Pendente' || !s ? 'Aberta' : s, ST_PARA_RIO = s => s === 'Aberta' ? 'Pendente' : s;
 function acoesIntegradas(emp = S.empresaId) {
@@ -724,6 +725,16 @@ function abreAcao(id, i, volta) {
   if (r.modulo === 'cipa') return carregaProc(r.dados.proc).then(pp => { PROC = pp; reuniaoForm(r.id); });
   r.modulo === 'rio' ? acaoRio(r, +i) : r.modulo === 'auditoria' ? acaoAud(r, +i) : planoForm(r, volta);
 }
+/* relatório do plano de ação da empresa aberta, com o que estiver filtrado na tela: PDF ou impressão */
+function montaPlano(l) {
+  const e = empresa(S.empresaId) || {}, li = (a, b) => `<div><small>${a}</small><b>${b}</b></div>`, sit = a => atrasada(a) ? 'Atrasada' : a.status || 'Aberta', q = s => l.filter(x => sit(x.a) === s).length, cor = { 'Atrasada': 'NC', 'Concluída': 'C', 'Aberta': 'AV' };
+  return `<div class="insp">${CSS_INSP}<style>.insp .ivt{page-break-inside:auto}.insp .ivt td{vertical-align:top}.insp .ivt tr{page-break-inside:avoid}</style><div class="ih"><img src="img/logo-doc.png"><div style="flex:1"><div class="ik">Romseg · Segurança e Saúde do Trabalho</div><h1>Plano de ação integrado</h1></div></div>
+   <div class="igrid"><div style="flex:2"><small>Empresa</small><b>${esc(e.razao || nomeEmp(e))}</b>${e.cnpj ? `<div style="font-size:8pt;color:#5d6b66">CNPJ ${esc(e.cnpj)}</div>` : ''}</div>${li('Situação em', fmtD(hoje()))}${li('Ações incluídas', FILTRO_PLANO[PF])}${PQ.trim() ? li('Busca', esc(PQ.trim())) : ''}</div>
+   <div class="igrid">${li('Ações', l.length)}${li('Abertas', q('Aberta'))}${li('Em andamento', q('Em andamento'))}${li('Atrasadas', q('Atrasada'))}${li('Concluídas', q('Concluída'))}</div>
+   <table class="ivt"><tr><th style="width:4%">Nº</th><th>Ação</th><th style="width:21%">Origem</th><th style="width:15%">Responsável</th><th style="width:9%">Prazo</th><th style="width:9%">Concluída</th><th style="width:11%">Situação</th></tr>
+   ${l.map((x, i) => { const a = x.a, s = sit(a); return `<tr><td>${String(i + 1).padStart(2, '0')}</td><td><b>${esc(a.acao)}</b>${a.obs ? `<div style="color:#5d6b66;font-size:8pt">${esc(a.obs).replace(/\n/g, '<br>')}</div>` : ''}</td><td>${esc(a.origem) || '—'}</td><td>${esc(a.responsavel) || '—'}</td><td style="white-space:nowrap">${fmtD(a.prazo) || '—'}</td><td style="white-space:nowrap">${s === 'Concluída' && fmtD(x.feita) || '—'}</td><td><span class="ich ${cor[s] || ''}">${esc(s)}</span></td></tr>`; }).join('')}</table>
+   <div class="irod">Emitido em ${fmtD(hoje())} por ${esc(S.user.nome)} · Portal ROMSEG</div></div>`;
+}
 function plano() {
   VIEW = plano; SUJO = false; modAt('plano');
   const q = norm(PQ);
@@ -738,7 +749,7 @@ function plano() {
    <div class="toolbar">
     <select id="fP">${[['abertas', 'Abertas'], ['atrasadas', 'Atrasadas'], ['concluidas', 'Concluídas'], ['todas', 'Todas']].map(([v, l]) => `<option value="${v}" ${PF === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <input id="q" placeholder="Buscar ação, origem, responsável…" value="${esc(PQ)}">
-    ${perm().lancar ? '<button class="pri" id="bNova">+ Nova ação</button>' : ''}
+    ${lista.length ? '<button id="plI"><em class="i i-print"></em> Imprimir</button><button id="plP"><em class="i i-doc"></em> Gerar PDF</button>' : ''}${perm().lancar ? '<button class="pri" id="bNova">+ Nova ação</button>' : ''}
    </div>
    ${lista.length ? `<div style="overflow:auto"><table class="list"><thead><tr><th>Ação</th><th class="hide-m">Origem</th><th class="hide-m">Responsável</th><th>Prazo</th><th>Situação</th></tr></thead><tbody>
     ${lista.map(x => { const a = x.a, r = x.r; return `<tr class="cl" data-id="${esc(r.id)}" data-i="${['rio', 'auditoria', 'comportamental', 'extintor'].includes(x.tipo) ? x.i : ''}"><td>${esc(a.acao)}${r._pendente ? ' <span class="tag s-na" title="Ainda não enviada ao servidor"><em class="i i-relogio"></em></span>' : ''}</td><td class="hide-m">${esc(a.origem) || '—'}</td><td class="hide-m">${esc(a.responsavel) || '—'}</td>
@@ -748,6 +759,7 @@ function plano() {
   $('#fP').onchange = e => { PF = e.target.value; plano(); };
   $('#q').oninput = e => { PQ = e.target.value; const p = e.target.selectionStart; plano(); $('#q').focus(); $('#q').setSelectionRange(p, p); };
   if ($('#bNova')) $('#bNova').onclick = () => planoForm();
+  if ($('#plP')) { $('#plP').onclick = () => pdfHtml(montaPlano(lista), 'Plano_de_acao_' + nomeEmp(empresa(S.empresaId)).replace(/[^\wÀ-ú]+/g, '_').slice(0, 40) + '_' + hoje() + '.pdf', true); $('#plI').onclick = () => imprimir('<style>@page{size:A4 landscape}</style>' + montaPlano(lista)); }
   $$('tr[data-id]').forEach(tr => tr.onclick = () => abreAcao(tr.dataset.id, tr.dataset.i));
   window.scrollTo(0, 0);
 }
