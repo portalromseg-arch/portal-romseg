@@ -965,6 +965,7 @@ function pastaTarefa_(t) {
 }
 
 /* ---------- formulário do cliente, aberto pelo link ---------- */
+const MIN_DESC = 120;   // mínimo de caracteres na descrição das atividades de cada função; o formulário usa este mesmo número
 const CAMPOS_FORM_ = ['razao', 'cnpj', 'endereco', 'cep', 'telefone', 'email', 'cidade', 'uf', 'responsavel', 'cpf', 'cargo'];
 function tarefaDoLink_(t) {
   t = String(t || ''); let r = null, d = {};
@@ -998,7 +999,7 @@ function formAbrir(token) {
   if ((d && d.status === 'Enviado') || t.d.etapas.formcli.fim) return Object.assign(out, { enviado: true });   // depois de enviado, o link não mostra mais os dados
   const c = {}; CAMPOS_FORM_.forEach(k => c[k] = d ? d[k] || '' : '');
   if (!d || !d.razao) Object.assign(c, { razao: e.razao || '', cnpj: e.cnpj || '', endereco: [e.logradouro, e.numero, e.bairro].filter(String).join(', '), cep: e.cep || '', telefone: e.fone || e.celular || '', email: e.email || '', cidade: e.cidade || '', uf: e.uf || '' });
-  return Object.assign(out, { enviado: false, campos: c, funcoes: d ? d.funcoes : [], temLogo: !!(d && d.logo) });
+  return Object.assign(out, { enviado: false, min: MIN_DESC, campos: c, funcoes: d ? d.funcoes : [], temLogo: !!(d && d.logo) });
 }
 function formSalvar(token, f, enviar) {
   f = f || {};
@@ -1010,7 +1011,7 @@ function formSalvar(token, f, enviar) {
     d.funcoes = (Array.isArray(f.funcoes) ? f.funcoes : []).slice(0, 300).map(x => ({ setor: String((x || {}).setor || '').slice(0, 120).trim(), funcao: String((x || {}).funcao || '').slice(0, 120).trim(), qtd: String((x || {}).qtd || '').replace(/\D/g, '').slice(0, 5), desc: String((x || {}).desc || '').slice(0, 4000).trim() })).filter(x => x.setor || x.funcao || x.desc);
     if (JSON.stringify(d.funcoes).length > 400000) throw Error('O formulário ficou grande demais. Fale com a Romseg.');
     if (enviar) {
-      if (!d.razao || !d.cnpj || !d.responsavel || !d.funcoes.length || d.funcoes.some(x => !x.setor || !x.funcao || !x.qtd || x.desc.length < 200)) throw Error('Preencha todos os campos obrigatórios antes de enviar.');
+      if (!d.razao || !d.cnpj || !d.responsavel || !d.funcoes.length || d.funcoes.some(x => !x.setor || !x.funcao || !x.qtd || x.desc.length < MIN_DESC)) throw Error('Preencha todos os campos obrigatórios antes de enviar.');
       d.status = 'Enviado'; d.enviadoEm = agora_();
     }
     gravarForm_(t.r, d); if (enviar) log_(null, 'cliente enviou formulário do PGR', t.r.id);

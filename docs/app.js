@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.92';
+const VERSAO_APP = '0.20.93';
 const VERSAO_SERVIDOR = 29;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */

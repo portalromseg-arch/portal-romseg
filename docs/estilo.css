@@ -465,7 +465,7 @@ table.ctl .tag{white-space:normal}table.ctl td.tot{border-left:1px solid var(--b
 /* página aberta pelo cliente */
 .fcli{display:block}.fcli .topo{background:#fff;border-bottom:1px solid var(--bd);padding:14px 20px;display:flex;justify-content:space-between;align-items:center}.fcli .topo .marca{padding:0}
 .fcli main{max-width:860px;padding:28px 20px 60px}.fcli h1{font-family:var(--tit);font-weight:500;font-size:28px;line-height:1.2;color:var(--gd);margin:0 0 6px}
-.fcli .cont{font-size:12.5px;color:var(--mut);text-align:right}.fcli .falta{border-color:var(--red)}
+.fcli .cont{font-size:12.5px;color:var(--mut);text-align:right}.fcli input.falta,.fcli textarea.falta,.fcli select.falta{border-color:#c62828;box-shadow:0 0 0 1px #c62828;background:#fff1f0}.fcli .falta:focus,.fcli .falta:focus-visible{border-color:#c62828;outline:2px solid #c62828;outline-offset:2px}.fcli .erf{color:#b3261e;font-size:13px;font-weight:600;margin-top:5px}
 @media (max-width:720px){.tcol{grid-template-columns:1fr}.fcli .formbar{bottom:0;margin:0 -20px -60px}}
 /* check list de agentes */
 .agi{padding:10px 20px 20px}.agn{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:4px}.agn>input{flex:1 1 200px;min-width:0;max-width:380px}.agi .agc{margin:16px 0 0;background:#fafcfb}.opts label.nen{border-style:dashed;color:var(--mut)}

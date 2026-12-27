@@ -4,7 +4,7 @@
 'use strict';
 const T = location.hash.slice(1), $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const MIN = 200;   // cerca de cinco linhas
+let MIN = 200;   // mínimo de caracteres da descrição: vale o que o servidor informar (MIN_DESC no Codigo.gs); 200 é o do servidor antigo
 const CAMPOS = [['razao', 'Nome empresarial', 'c12', 1], ['cnpj', 'CNPJ', 'c6', 1], ['cep', 'CEP', 'c6', 1], ['endereco', 'Endereço', 'c12', 1], ['cidade', 'Cidade', 'c8', 1], ['uf', 'Estado', 'c4', 1], ['telefone', 'Telefone', 'c6', 1], ['email', 'E-mail', 'c6', 1], ['responsavel', 'Responsável pela empresa', 'c12', 1], ['cpf', 'CPF do responsável', 'c6', 1], ['cargo', 'Cargo', 'c6', 1]];
 let D = null, SUJO = false;
 function toast(m, ms) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('on'), ms || 4000); }
@@ -31,12 +31,12 @@ function tela() {
   $('#view').innerHTML = `<h1>${esc(D.empresa)}</h1><p>Precisamos destas informações para elaborar o Programa de Gerenciamento de Riscos (PGR). Você pode salvar e continuar depois, pelo mesmo link.</p><div id="psi">${blocoPsico()}</div>
    <div class="sec"><h2>1. Identificação da empresa</h2><div class="in">${CAMPOS.map(([k, l, c]) => `<div class="f ${c}"><label for="i_${k}">${l} *</label><input id="i_${k}" data-k="${k}" maxlength="300" value="${esc(D.campos[k])}"></div>`).join('')}
     <div class="f c12"><label>Logomarca atual da empresa</label><div class="cbtns"><label class="btn">Escolher imagem<input type="file" id="lg" accept="image/png,image/jpeg" hidden></label><span class="hint" id="lgT" style="align-self:center">${D.temLogo ? 'Logomarca recebida' : 'PNG ou JPG'}</span></div></div></div></div>
-   <div class="grp">2. Setores, funções e atividades</div><p class="hint">Inclua todas as funções. Descreva as atividades com detalhes, em pelo menos cinco linhas: o que a pessoa faz, com quais máquinas, produtos e materiais, e onde.</p>
+   <div class="grp">2. Setores, funções e atividades</div><p class="hint">Inclua todas as funções. Descreva as atividades com detalhes, com pelo menos ${MIN} caracteres: o que a pessoa faz, com quais máquinas, produtos e materiais, e onde.</p>
    <div id="fs"></div><button id="fA">+ Adicionar função</button>
    <p class="hint" style="margin-top:28px">Os dados informados aqui serão usados pela Romseg somente para elaborar o PGR da empresa.</p>
    <div class="formbar"><button id="sv">Salvar e continuar depois</button><button class="pri" id="en">Enviar à Romseg</button></div>`;
   ligaPsico(); funcoes();
-  $$('[data-k]').forEach(el => el.oninput = () => { D.campos[el.dataset.k] = el.value; el.classList.remove('falta'); SUJO = true; });
+  $$('[data-k]').forEach(el => el.oninput = () => { D.campos[el.dataset.k] = el.value; tiraErro(el); SUJO = true; });
   $('#fA').onclick = () => { const u = D.funcoes[D.funcoes.length - 1]; D.funcoes.push({ setor: u ? u.setor : '', funcao: '', qtd: '', desc: '' }); SUJO = true; funcoes(); $$('#fs .qcard').pop().scrollIntoView({ behavior: 'smooth' }); };
   $('#lg').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { await api('Enviando logomarca…', 'formLogo', await reduz(f)); $('#lgT').textContent = 'Logomarca recebida'; toast('Logomarca enviada'); } catch (x) { toast(x.message, 6000); } };
   $('#sv').onclick = async () => { try { await api('Salvando…', 'formSalvar', { campos: D.campos, funcoes: D.funcoes }, false); SUJO = false; toast('Salvo. Para continuar, abra o mesmo link.'); } catch (e) { toast(e.message, 7000); } };
@@ -46,16 +46,20 @@ function funcoes() {
   if (!D.funcoes.length) D.funcoes.push({ setor: '', funcao: '', qtd: '', desc: '' });
   $('#fs').innerHTML = D.funcoes.map((x, i) => `<div class="qcard"><div class="ocab"><b>Função ${i + 1}</b>${D.funcoes.length > 1 ? `<button class="sm dan" data-rm="${i}">Remover</button>` : ''}</div><div class="ocor"><div class="in"><div class="f c6"><label for="s${i}">Setor *</label><input id="s${i}" data-f="${i}.setor" maxlength="120" value="${esc(x.setor)}"></div><div class="f c6"><label for="n${i}">Função *</label><input id="n${i}" data-f="${i}.funcao" maxlength="120" value="${esc(x.funcao)}"></div>
     <div class="f c12"><label for="q${i}">Quantidade de empregados *</label><input id="q${i}" data-f="${i}.qtd" inputmode="numeric" maxlength="5" style="max-width:140px" value="${esc(x.qtd)}"></div><div class="f c12"><label for="d${i}">Descrição das atividades *</label><textarea id="d${i}" data-f="${i}.desc" rows="6" maxlength="4000">${esc(x.desc)}</textarea><div class="cont" id="c${i}"></div></div></div></div></div>`).join('');
-  const conta = i => { const n = D.funcoes[i].desc.trim().length; $('#c' + i).textContent = n >= MIN ? 'Descrição suficiente' : `Escreva mais ${MIN - n} caracteres`; };
+  const conta = i => { const n = D.funcoes[i].desc.trim().length; $('#c' + i).textContent = n >= MIN ? 'Descrição suficiente' : `Escreva mais ${MIN - n} ${MIN - n === 1 ? 'caractere' : 'caracteres'}`; };
   D.funcoes.forEach((_, i) => conta(i));
-  $$('[data-f]').forEach(el => el.oninput = () => { const [i, k] = el.dataset.f.split('.'); D.funcoes[+i][k] = el.value; el.classList.remove('falta'); SUJO = true; if (k === 'desc') conta(+i); });
+  $$('[data-f]').forEach(el => el.oninput = () => { const [i, k] = el.dataset.f.split('.'); D.funcoes[+i][k] = el.value; tiraErro(el); SUJO = true; if (k === 'desc') conta(+i); });
   $$('[data-rm]').forEach(b => b.onclick = () => { if (confirm('Remover esta função?')) { D.funcoes.splice(+b.dataset.rm, 1); SUJO = true; funcoes(); } });
 }
+/* campo com erro: contorno e fundo vermelhos, com o motivo escrito embaixo */
+function tiraErro(el) { el.classList.remove('falta'); el.removeAttribute('aria-invalid'); el.removeAttribute('aria-describedby'); const m = $('#er_' + el.id); if (m) m.remove(); }
+function poeErro(el, t) { tiraErro(el); el.classList.add('falta'); el.setAttribute('aria-invalid', 'true'); el.setAttribute('aria-describedby', 'er_' + el.id); el.insertAdjacentHTML('afterend', `<div class="erf" id="er_${el.id}">${esc(t)}</div>`); }
 async function envia() {
-  const ruins = [], marca = el => { el.classList.add('falta'); ruins.push(el); };
-  $$('[data-k],[data-f]').forEach(el => el.classList.remove('falta'));
-  CAMPOS.forEach(([k]) => { const el = $('#i_' + k), v = el.value.trim(); if (!v || (k === 'cnpj' && ![11, 14].includes(v.replace(/\W/g, '').length)) || (k === 'cpf' && !cpfOk(v)) || (k === 'email' && !/^\S+@\S+\.\S+$/.test(v))) marca(el); });
-  D.funcoes.forEach((x, i) => { if (!x.setor.trim()) marca($('#s' + i)); if (!x.funcao.trim()) marca($('#n' + i)); if (!/^[1-9]\d*$/.test(x.qtd.trim())) marca($('#q' + i)); if (x.desc.trim().length < MIN) marca($('#d' + i)); });
+  const ruins = [], marca = (el, t) => { poeErro(el, el.value.trim() && t || 'Preencha este campo.'); ruins.push(el); };
+  $$('[data-k],[data-f]').forEach(tiraErro);
+  const MOT = { cnpj: [v => [11, 14].includes(v.replace(/\W/g, '').length), 'CNPJ incompleto. Confira os números.'], cpf: [cpfOk, 'CPF inválido. Confira os números.'], email: [v => /^\S+@\S+\.\S+$/.test(v), 'E-mail inválido. Ex.: nome@empresa.com.br'] };
+  CAMPOS.forEach(([k]) => { const el = $('#i_' + k), v = el.value.trim(), m = MOT[k]; if (!v || (m && !m[0](v))) marca(el, m && m[1]); });
+  D.funcoes.forEach((x, i) => { if (!x.setor.trim()) marca($('#s' + i)); if (!x.funcao.trim()) marca($('#n' + i)); if (!/^[1-9]\d*$/.test(x.qtd.trim())) marca($('#q' + i), 'Informe um número maior que zero.'); if (x.desc.trim().length < MIN) marca($('#d' + i), `Descreva com pelo menos ${MIN} caracteres.`); });
   if (ruins.length) { ruins[0].focus(); ruins[0].scrollIntoView({ block: 'center' }); return toast(`Confira ${ruins.length === 1 ? 'o campo marcado' : 'os ' + ruins.length + ' campos marcados'} em vermelho.`, 6000); }
   if (!confirm('Enviar o formulário à Romseg? Depois de enviado, só a Romseg pode reabrir para correção.')) return;
   try { await api('Enviando…', 'formSalvar', { campos: D.campos, funcoes: D.funcoes }, true); SUJO = false; D.enviado = true; tela(); window.scrollTo(0, 0); } catch (e) { toast(e.message, 7000); }
@@ -69,5 +73,5 @@ async function reduz(f) {
 }
 window.addEventListener('beforeunload', e => { if (SUJO) { e.preventDefault(); e.returnValue = ''; } });
 window.addEventListener('hashchange', () => location.reload());
-(async () => { if (!T) return aviso('Link incompleto', 'Abra o link completo enviado pela Romseg.'); try { D = await api('Abrindo…', 'formAbrir'); tela(); } catch (e) { aviso('Não foi possível abrir', esc(e.message)); } })();
+(async () => { if (!T) return aviso('Link incompleto', 'Abra o link completo enviado pela Romseg.'); try { D = await api('Abrindo…', 'formAbrir'); MIN = +D.min || MIN; tela(); } catch (e) { aviso('Não foi possível abrir', esc(e.message)); } })();
 })();
