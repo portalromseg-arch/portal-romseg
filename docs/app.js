@@ -3,8 +3,8 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.97';
-const VERSAO_SERVIDOR = 31;   // versão do Codigo.gs que este app espera
+const VERSAO_APP = '0.20.98';
+const VERSAO_SERVIDOR = 32;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -4660,9 +4660,13 @@ const MODELOS_TAR = { pgr: { nome: 'PGR', etapas: [
 const AVISO_TAR = 3;   // avisa no mural quando faltam até tantos dias
 /* tipos criados pelo administrador: registro com dados.k = 'modelo', empresa '*'. Cada processo guarda uma cópia do tipo (dados.modelo):
    mudar o tipo depois não altera os processos já criados */
-const modelosProc = () => S.registros.filter(r => r.modulo === 'tarefa' && !r.excluido && r.dados.k === 'modelo').sort((a, b) => a.dados.nome.localeCompare(b.dados.nome, 'pt-BR'));
+const modelosProc = () => S.registros.filter(r => r.modulo === 'tarefa' && !r.excluido && r.dados.k === 'modelo' && !r.dados.pgr).sort((a, b) => a.dados.nome.localeCompare(b.dados.nome, 'pt-BR'));
 /* PGR criado antes da etapa "Solicitação de visita": ela aparece se a visita ainda não foi feita */
-const modTar = d => { const m = MODELOS_TAR[d.tipo]; if (!m) return d.tipo === 'mod' ? d.modelo : null; const e = d.etapas || {}; return e.solic || (d.status === 'Em andamento' && !(e.visita || {}).fim) ? m : Object.assign({}, m, { etapas: m.etapas.filter(x => x.k !== 'solic') }); };
+const PGR_ID = 'modelo-pgr', pgrAtual = () => { const r = S.registros.find(x => x.id === PGR_ID && !x.excluido); return r ? r.dados : MODELOS_TAR.pgr; };   // etapas do PGR: as editadas pelo administrador ou as padrão
+/* etapas do PGR com função própria no portal: mudam de nome, ordem, prazo e responsável, mas não saem; a aprovação é sempre a última */
+const PGR_FIXAS = { visita: 'com o check list de campo', formcli: 'com o link do formulário do cliente', psico: 'com o questionário e a entrevista', elab: 'com início e término', aprov: 'sempre a última' };
+const edVelho = () => { if (S.versaoServ >= 32) return false; toast('Para editar o processo, atualize antes o servidor (Código.gs, versão 32).', 6000); return true; };
+const modTar = d => { const m = d.tipo === 'pgr' && d.modelo ? d.modelo : MODELOS_TAR[d.tipo]; if (m && m === d.modelo) return m; if (!m) return d.tipo === 'mod' ? d.modelo : null; const e = d.etapas || {}; return e.solic || (d.status === 'Em andamento' && !(e.visita || {}).fim) ? m : Object.assign({}, m, { etapas: m.etapas.filter(x => x.k !== 'solic') }); };
 /* solicitação de visita feita por este processo: quando entra no cronograma, a etapa 1 se conclui sozinha; se a visita for excluída, ela reabre */
 const solProc = id => S.registros.filter(x => x.modulo === 'solicitacao' && !x.excluido && x.dados.tarefa === id && !['Cancelada', 'Recusada'].includes(x.dados.status)).sort((a, b) => (b.criado || '').localeCompare(a.criado || ''))[0];
 const tarefas = emp => S.registros.filter(r => r.modulo === 'tarefa' && !r.excluido && modTar(r.dados) && empresa(r.empresa) && (!emp || r.empresa === emp));
@@ -4741,23 +4745,23 @@ function tarLista(emp) {
 }
 const novoToken = () => { const a = new Uint8Array(48), c = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'; crypto.getRandomValues(a); return Array.from(a, x => c[x % c.length]).join(''); };
 function tarNova(emp) {
-  const ms = [['', 'PGR']].concat(modelosProc().map(x => [x.id, x.dados.nome])); let e = emp || '', m = MODELOS_TAR.pgr, md = null;
+  const ms = [['', 'PGR']].concat(modelosProc().map(x => [x.id, x.dados.nome])); let e = emp || '', m = pgrAtual(), md = null;
   dialogo(`<h3 style="margin-top:0">Novo processo</h3><div class="in2"><div class="f"><label for="tM">Tipo de processo</label><select id="tM">${ms.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select></div><div class="f"><label>Empresa *</label><div id="tEc"></div><input id="tEq" placeholder="Buscar empresa…" autocomplete="off"><div id="tEr"></div></div>
     <div class="f"><label>Início</label><input type="date" id="tI" value="${hoje()}"></div><div class="f" id="tEs"></div></div>
    <div class="dlgbar"><button id="tF">Cancelar</button><button class="pri" id="tO">Criar processo</button></div>`, fim => {
     const chip = () => { $('#tEc').innerHTML = e ? `<span class="chip">${esc(nomeEmp(empresa(e)))}</span>` : ''; }; chip(); buscaEmpresa('#tEq', '#tEr', id => { e = id; chip(); });
     const dias = () => m.etapas.map((_, i) => $('#tD' + i).value.trim()), ve = () => { let b = $('#tI').value; dias().forEach((n, i) => { b = b && /^\d{1,3}$/.test(n) ? addDias(b, +n) : ''; $('#tP' + i).textContent = b ? 'até ' + fmtD(b).slice(0, 5) : ''; }); };
     const mostra = () => {
-      $('#tEs').innerHTML = `<label>Responsável e prazo de cada etapa, em dias depois da anterior</label>${m.etapas.map((x, i) => `<div class="tdias resp"><span>${i + 1}. ${esc(x.nome)}</span><select id="tR${i}" aria-label="Responsável por: ${esc(x.nome)}">${opEt(x.k, md ? x.resp : sugereEt(x.k))}</select><input id="tD${i}" inputmode="numeric" value="${x.dias}" aria-label="Dias para: ${esc(x.nome)}"><small id="tP${i}"></small></div>`).join('')}`;
+      $('#tEs').innerHTML = `<label>Responsável e prazo de cada etapa, em dias depois da anterior</label>${m.etapas.map((x, i) => `<div class="tdias resp"><span>${i + 1}. ${esc(x.nome)}</span><select id="tR${i}" aria-label="Responsável por: ${esc(x.nome)}">${opEt(x.k, md ? x.resp : x.resp || sugereEt(x.k))}</select><input id="tD${i}" inputmode="numeric" value="${x.dias}" aria-label="Dias para: ${esc(x.nome)}"><small id="tP${i}"></small></div>`).join('')}`;
       m.etapas.forEach((_, i) => $('#tD' + i).oninput = ve); ve(); };
-    $('#tM').onchange = ev => { md = modelosProc().find(x => x.id === ev.target.value) || null; m = md ? md.dados : MODELOS_TAR.pgr; mostra(); }; mostra(); $('#tI').onchange = ve; $('#tF').onclick = () => fim();
+    $('#tM').onchange = ev => { md = modelosProc().find(x => x.id === ev.target.value) || null; m = md ? md.dados : pgrAtual(); mostra(); }; mostra(); $('#tI').onchange = ve; $('#tF').onclick = () => fim();
     $('#tO').onclick = async () => {
       if (!e) return toast('Escolha a empresa.'); if (!$('#tI').value) return toast('Informe o início.'); if (dias().some(n => !/^[1-9]\d{0,2}$/.test(n))) return toast('Informe o prazo de cada etapa, em dias.');
       const resp = m.etapas.map((_, i) => $('#tR' + i).value); if (resp.some(x => !x)) return toast('Escolha o responsável de cada etapa.');
       if (!md && tarefas(e).some(r => r.dados.tipo === 'pgr' && r.dados.status === 'Em andamento')) return toast('Esta empresa já tem um PGR em andamento.', 5000);
       const et = {}; m.etapas.forEach((x, i) => { et[x.k] = { resp: resp[i], dias: +dias()[i], fim: '', por: '', obs: [], anexos: [] }; });
       const base = { tecnico: resp[0], inicio: $('#tI').value, status: 'Em andamento', etapas: et };
-      const r = await salvarRegistro('tarefa', null, base.inicio, md ? Object.assign({ tipo: 'mod', modeloId: md.id, modelo: { nome: m.nome, etapas: m.etapas.map(x => ({ k: x.k, nome: x.nome })) } }, base) : Object.assign({ tipo: 'pgr', token: novoToken(), psicoLink: '' }, base), e);
+      const r = await salvarRegistro('tarefa', null, base.inicio, md ? Object.assign({ tipo: 'mod', modeloId: md.id, modelo: { nome: m.nome, etapas: m.etapas.map(x => ({ k: x.k, nome: x.nome })) } }, base) : Object.assign({ tipo: 'pgr', token: novoToken(), psicoLink: '' }, m.pgr ? { modelo: { nome: 'PGR', etapas: m.etapas.map(x => ({ k: x.k, nome: x.nome })) } } : {}, base), e);
       fim(); toast('Processo criado'); tarVer(r.id);
     };
   });
@@ -4767,30 +4771,49 @@ function tiposProc() {
   if (procVelho()) return toast('Para criar outros tipos de processo, atualize antes o servidor (Código.gs, versão 29).', 6000);
   VIEW = tiposProc; SUJO = false; menu('check'); $('#empTopo').textContent = 'Processos'; const l = modelosProc();
   $('#view').innerHTML = topo('Tipos de processo') + `<div class="toolbar"><div style="flex:1" class="hint">Cada tipo tem as próprias etapas, com prazo e responsável sugeridos.</div><button class="pri" id="mN">+ Novo tipo</button></div>
-   <div style="overflow:auto"><table class="list"><thead><tr><th>Processo</th><th>Etapas</th></tr></thead><tbody><tr><td><b>PGR</b><br><span class="hint">Padrão do portal, com check list de campo e formulário do cliente</span></td><td>${MODELOS_TAR.pgr.etapas.map(x => esc(x.nome)).join(' › ')}</td></tr>${l.map(x => `<tr class="cl" data-md="${esc(x.id)}"><td><b>${esc(x.dados.nome)}</b></td><td>${x.dados.etapas.map(y => esc(y.nome)).join(' › ')}</td></tr>`).join('')}</tbody></table></div>`;
+   <div style="overflow:auto"><table class="list"><thead><tr><th>Processo</th><th>Etapas</th></tr></thead><tbody><tr class="cl" data-md="${PGR_ID}"><td><b>PGR</b><br><span class="hint">Com check list de campo, formulário do cliente e avaliação psicossocial</span></td><td>${pgrAtual().etapas.map(x => esc(x.nome)).join(' › ')}</td></tr>${l.map(x => `<tr class="cl" data-md="${esc(x.id)}"><td><b>${esc(x.dados.nome)}</b></td><td>${x.dados.etapas.map(y => esc(y.nome)).join(' › ')}</td></tr>`).join('')}</tbody></table></div>`;
   ligaVolta(() => tarLista()); $('#mN').onclick = () => tipoForm(); $$('[data-md]').forEach(t => t.onclick = () => tipoForm(t.dataset.md)); window.scrollTo(0, 0);
 }
-function tipoForm(id) {
-  const r = id ? S.registros.find(x => x.id === id) : null, nk = () => 'e' + Math.random().toString(36).slice(2, 10), nova = () => ({ k: nk(), nome: '', dias: 7, resp: '' }), d = r ? JSON.parse(JSON.stringify(r.dados)) : { k: 'modelo', nome: '', etapas: [nova(), nova()] };
+/* editor de etapas. id: um tipo de processo (PGR_ID é o PGR); proc: um processo já criado */
+function tipoForm(id, proc) {
+  const ePgr = id === PGR_ID || !!proc && proc.dados.tipo === 'pgr'; if ((ePgr || proc) && edVelho()) return;
+  const r = id && !ePgr ? S.registros.find(x => x.id === id) : null, nk = () => 'e' + Math.random().toString(36).slice(2, 10), nova = () => ({ k: nk(), nome: '', dias: 7, resp: '' });
+  const d = proc ? { nome: modTar(proc.dados).nome, inicio: proc.dados.inicio, etapas: modTar(proc.dados).etapas.map(x => { const e = proc.dados.etapas[x.k] || {}; return { k: x.k, nome: x.nome, dias: e.dias || x.dias || 7, resp: respEt(proc, x.k) }; }) } : ePgr ? JSON.parse(JSON.stringify(pgrAtual())) : r ? JSON.parse(JSON.stringify(r.dados)) : { k: 'modelo', nome: '', etapas: [nova(), nova()] };
+  const volta = () => proc ? tarVer(proc.id) : tiposProc(), antes = proc ? JSON.parse(JSON.stringify(d)) : null, fixa = x => ePgr && PGR_FIXAS[x.k];
+  /* no processo já criado, só sai a etapa que ainda não tem nada registrado */
+  const usada = x => { if (!proc) return false; const e = proc.dados.etapas[x.k] || {}; return !!(e.fim || (e.obs || []).length || (e.anexos || []).length || (x.k === 'solic' && solProc(proc.id)) || S.registros.some(p => p.modulo === 'pendencia' && !p.excluido && p.dados.tarefa === proc.id && p.dados.etapa === x.k)); };
   VIEW = null; SUJO = false;
-  $('#view').innerHTML = topo(r ? 'Tipo de processo' : 'Novo tipo de processo') + `<div class="sec"><div class="in" style="padding-top:20px"><div class="f c12"><label for="mA">Nome do processo *</label><input id="mA" maxlength="80" value="${esc(d.nome)}" placeholder="Ex.: LTCAT, laudo de insalubridade, treinamento de brigada"></div></div></div>
+  $('#view').innerHTML = topo(proc ? 'Editar processo · ' + d.nome + ' · ' + nomeEmp(empresa(proc.empresa)) : ePgr ? 'Etapas do PGR' : r ? 'Tipo de processo' : 'Novo tipo de processo') + (proc ? `<div class="sec"><div class="in" style="padding-top:20px"><div class="f c4"><label for="mI">Início do processo *</label><input type="date" id="mI" value="${esc(d.inicio)}"></div></div></div>` : ePgr ? '' : `<div class="sec"><div class="in" style="padding-top:20px"><div class="f c12"><label for="mA">Nome do processo *</label><input id="mA" maxlength="80" value="${esc(d.nome)}" placeholder="Ex.: LTCAT, laudo de insalubridade, treinamento de brigada"></div></div></div>`) + `
    <div class="grp">Etapas, na ordem em que acontecem</div><div id="mE"></div><button type="button" id="mM">+ Adicionar etapa</button>
-   <p class="hint" style="margin-top:14px">O prazo e o responsável são sugestões: você confirma ou troca ao criar cada processo.${r ? ' Mudar este tipo não altera os processos já criados.' : ''}</p>
-   <div class="formbar">${r ? '<button class="dan" id="mX">Excluir tipo</button>' : ''}<div style="flex:1"></div><button id="mV">Voltar</button><button class="pri" id="mS">Salvar</button></div>`;
+   <p class="hint" style="margin-top:14px">${proc ? 'A mudança vale só para este processo. O prazo de cada etapa conta a partir do fim da anterior.' : `O prazo e o responsável são sugestões: você confirma ou troca ao criar cada processo.${r || ePgr ? ' Mudar aqui não altera os processos já criados.' : ''}`}</p>
+   <div class="formbar">${r ? '<button class="dan" id="mX">Excluir tipo</button>' : ''}${ePgr && !proc ? '<button id="mP">Voltar às etapas padrão</button>' : ''}<div style="flex:1"></div><button id="mV">Voltar</button><button class="pri" id="mS">Salvar</button></div>`;
+  const pode = (i, v) => { const a = d.etapas[i], b = d.etapas[i + v]; return !!b && !(ePgr && (a.k === 'aprov' || b.k === 'aprov')); };
   const mostra = () => {
-    $('#mE').innerHTML = d.etapas.map((x, i) => `<div class="qcard"><div class="ocab"><b>Etapa ${i + 1}</b><div class="cbtns" style="margin:0"><button type="button" class="sm" data-mv="${i}.-1" aria-label="Subir a etapa ${i + 1}" ${i ? '' : 'disabled'}>Subir</button><button type="button" class="sm" data-mv="${i}.1" aria-label="Descer a etapa ${i + 1}" ${i < d.etapas.length - 1 ? '' : 'disabled'}>Descer</button><button type="button" class="sm dan" data-mr="${i}" ${d.etapas.length > 1 ? '' : 'disabled'}>Remover</button></div></div>
-     <div class="f" style="margin:0 0 12px"><label>O que é feito nesta etapa *</label><input data-m="${i}.nome" maxlength="120" value="${esc(x.nome)}"></div><div class="duo"><div class="f"><label>Responsável</label><select data-m="${i}.resp"><option value="">Escolher ao criar o processo</option>${quemEt('').map(u => `<option value="${esc(u.id)}" ${u.id === x.resp ? 'selected' : ''}>${esc(u.nome)}</option>`).join('')}</select></div><div class="f"><label>Prazo, em dias *</label><input data-m="${i}.dias" inputmode="numeric" value="${esc(x.dias)}"></div></div></div>`).join('');
+    $('#mE').innerHTML = d.etapas.map((x, i) => `<div class="qcard"><div class="ocab"><b>Etapa ${i + 1}</b><div class="cbtns" style="margin:0"><button type="button" class="sm" data-mv="${i}.-1" aria-label="Subir a etapa ${i + 1}" ${pode(i, -1) ? '' : 'disabled'}>Subir</button><button type="button" class="sm" data-mv="${i}.1" aria-label="Descer a etapa ${i + 1}" ${pode(i, 1) ? '' : 'disabled'}>Descer</button>${fixa(x) || usada(x) ? '' : `<button type="button" class="sm dan" data-mr="${i}" ${d.etapas.length > 1 ? '' : 'disabled'}>Remover</button>`}</div></div>
+     ${fixa(x) ? `<p class="hint" style="margin:-6px 0 10px">Etapa do portal, ${PGR_FIXAS[x.k]}. Não pode ser removida.</p>` : usada(x) ? '<p class="hint" style="margin:-6px 0 10px">Já tem registros. Não pode ser removida.</p>' : ''}<div class="f" style="margin:0 0 12px"><label>O que é feito nesta etapa *</label><input data-m="${i}.nome" maxlength="120" value="${esc(x.nome)}"></div><div class="duo"><div class="f"><label>Responsável</label><select data-m="${i}.resp">${proc ? opEt(x.k, x.resp) : `<option value="">Escolher ao criar o processo</option>${quemEt(x.k).map(u => `<option value="${esc(u.id)}" ${u.id === x.resp ? 'selected' : ''}>${esc(u.nome)}</option>`).join('')}`}</select></div><div class="f"><label>Prazo, em dias *</label><input data-m="${i}.dias" inputmode="numeric" value="${esc(x.dias)}"></div></div></div>`).join('');
     $$('#mE [data-m]').forEach(el => el.oninput = el.onchange = () => { const [i, k] = el.dataset.m.split('.'); d.etapas[+i][k] = el.value; SUJO = true; });
-    $$('#mE [data-mv]').forEach(b => b.onclick = () => { const [i, v] = b.dataset.mv.split('.').map(Number), t = d.etapas.splice(i, 1)[0]; d.etapas.splice(i + v, 0, t); SUJO = true; mostra(); });
+    $$('#mE [data-mv]').forEach(b => b.onclick = () => { const [i, v] = b.dataset.mv.split('.').map(Number); if (!pode(i, v)) return; const t = d.etapas.splice(i, 1)[0]; d.etapas.splice(i + v, 0, t); SUJO = true; mostra(); });
     $$('#mE [data-mr]').forEach(b => b.onclick = async () => { const x = d.etapas[+b.dataset.mr]; if (x.nome.trim() && !(await confirma('Remover esta etapa?', 'Remover'))) return; d.etapas.splice(+b.dataset.mr, 1); SUJO = true; mostra(); });
     $('#mM').disabled = d.etapas.length >= 20;
   }; mostra();
-  $('#mA').oninput = e => { d.nome = e.target.value; SUJO = true; }; $('#mM').onclick = () => { d.etapas.push(nova()); SUJO = true; mostra(); const c = $$('#mE [data-m$=".nome"]'); c[c.length - 1].focus(); };
-  ligaVolta(tiposProc); $('#mV').onclick = () => sairTela(tiposProc);
+  if ($('#mA')) $('#mA').oninput = e => { d.nome = e.target.value; SUJO = true; }; if ($('#mI')) $('#mI').onchange = e => { d.inicio = e.target.value; SUJO = true; };
+  $('#mM').onclick = () => { const i = d.etapas.length - (ePgr ? 1 : 0); d.etapas.splice(i, 0, nova()); SUJO = true; mostra(); $(`#mE [data-m="${i}.nome"]`).focus(); };
+  ligaVolta(volta); $('#mV').onclick = () => sairTela(volta);
+  if ($('#mP')) $('#mP').onclick = async () => { if (!(await confirma('Trocar pelas etapas, prazos e nomes padrão do PGR? Só vale depois de salvar.', 'Trocar'))) return; d.etapas = JSON.parse(JSON.stringify(MODELOS_TAR.pgr.etapas)).map(x => Object.assign(x, { resp: '' })); SUJO = true; mostra(); };
   $('#mS').onclick = async () => {
-    const nome = d.nome.trim(); if (!nome) return toast('Informe o nome do processo.'); if (norm(nome) === 'pgr' || modelosProc().some(x => x.id !== id && mesmoNome(x.dados.nome, nome))) return toast('Já existe um tipo com este nome.');
+    const nome = d.nome.trim(); if (!nome) return toast('Informe o nome do processo.'); if (!proc && !ePgr && (norm(nome) === 'pgr' || modelosProc().some(x => x.id !== id && mesmoNome(x.dados.nome, nome)))) return toast('Já existe um tipo com este nome.');
     const f = d.etapas.findIndex(x => !x.nome.trim()); if (f >= 0) return toast(`Escreva o que é feito na etapa ${f + 1}.`); const g = d.etapas.findIndex(x => !/^[1-9]\d{0,2}$/.test(String(x.dias).trim())); if (g >= 0) return toast(`Informe o prazo da etapa ${g + 1}, em dias.`);
-    await salvarRegistro('tarefa', id || null, hoje(), { k: 'modelo', nome, etapas: d.etapas.map(x => ({ k: x.k, nome: x.nome.trim(), dias: +x.dias, resp: x.resp || '' })) }, '*'); SUJO = false; toast('Tipo de processo salvo'); tiposProc();
+    if (proc) return salvaProc();
+    await salvarRegistro('tarefa', ePgr ? PGR_ID : id || null, hoje(), Object.assign({ k: 'modelo', nome, etapas: d.etapas.map(x => ({ k: x.k, nome: x.nome.trim(), dias: +x.dias, resp: x.resp || '' })) }, ePgr ? { pgr: true } : {}), '*'); SUJO = false; toast(ePgr ? 'Etapas do PGR salvas' : 'Tipo de processo salvo'); tiposProc();
+  };
+  const salvaProc = async () => {
+    if (!d.inicio) return toast('Informe o início do processo.'); const s = d.etapas.findIndex(x => !x.resp && !antes.etapas.some(y => y.k === x.k)); if (s >= 0) return toast(`Escolha o responsável da etapa ${s + 1}.`);
+    const n = JSON.parse(JSON.stringify(S.registros.find(x => x.id === proc.id).dados)), et = {}, em = { por: S.user.nome, em: hoje() };
+    d.etapas.forEach(x => { const e = et[x.k] = n.etapas[x.k] || { resp: '', dias: +x.dias, fim: '', por: '', obs: [], anexos: [] }, a = antes.etapas.find(y => y.k === x.k), nota = [];   // o que mudou fica escrito nas observações da etapa
+      if (a) { if (a.nome !== x.nome.trim()) nota.push(`Nome alterado: antes era "${a.nome}".`); if (+a.dias !== +x.dias) nota.push(`Prazo alterado de ${a.dias} para ${+x.dias} dia(s).`); if (a.resp !== x.resp) nota.push(`Responsável alterado de ${nomeEt(proc, x.k)} para ${nomeUsr(x.resp)}.`); }
+      e.dias = +x.dias; if (!a || a.resp !== x.resp) e.resp = x.resp; if (nota.length) e.obs = (e.obs || []).concat(Object.assign({ t: nota.join(' ') }, em)); if (x.k === 'visita' && x.resp) n.tecnico = x.resp; });
+    n.etapas = et; n.inicio = d.inicio; n.modelo = { nome: d.nome, etapas: d.etapas.map(x => ({ k: x.k, nome: x.nome.trim() })) };
+    await salvarRegistro('tarefa', proc.id, n.inicio, n); SUJO = false; toast('Processo alterado'); tarVer(proc.id);
   };
   if ($('#mX')) $('#mX').onclick = async () => { if (!(await confirma('Excluir este tipo? Os processos já criados continuam.', 'Excluir'))) return; await excluirRegistro(r); SUJO = false; toast('Tipo excluído'); tiposProc(); };
   window.scrollTo(0, 0);
@@ -4830,7 +4853,7 @@ function tarVer(id) {
      <div class="tcol"><div><h3>Observações</h3>${(x.x.obs || []).map(o => `<div class="tob"><div>${esc(o.t).replace(/\n/g, '<br>')}</div><span>${esc(o.por)} · ${fmtD(o.em)}</span></div>`).join('') || '<p class="hint">Nenhuma.</p>'}${on && !soLe(x.k) ? `<button class="sm" data-ob="${x.k}">+ Observação</button>` : ''}</div>
       <div><h3>Anexos</h3>${(x.x.anexos || []).map((f, j) => `<div class="tax"><button class="lnk" data-bx="${esc(f.chave)}" data-nm="${esc(f.nome)}"><em class="i i-doc"></em> ${esc(f.nome)}</button><span>${esc(f.por)} · ${fmtD(f.em)}</span>${on && edt ? `<button class="lnk dan" data-rx="${x.k}.${j}" aria-label="Retirar anexo">✕</button>` : ''}</div>`).join('') || '<p class="hint">Nenhum.</p>'}${on && !soLe(x.k) ? `<label class="btn sm"><em class="i i-clipe"></em> Anexar arquivo<input type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" data-ax="${x.k}" hidden></label>` : ''}</div>
       <div><h3>Pendências</h3>${pds.filter(p => p.dados.etapa === x.k).map(p => `<div class="tob"><button class="lnk" data-pp="${esc(p.id)}">${esc(p.dados.texto)}</button><span>${p.dados.status === 'Concluída' ? 'Concluída por ' + esc(p.dados.concluidaPor) : esc(p.dados.externo || nomeUsr(p.dados.resp)) + (p.dados.prazo ? ' · até ' + fmtD(p.dados.prazo).slice(0, 5) : '')}</span></div>`).join('') || '<p class="hint">Nenhuma.</p>'}${on ? `<button class="sm" data-np="${x.k}">+ Registrar pendência</button>` : ''}</div></div></div></details>`).join('')}
-   <div class="toolbar">${d.status === 'Concluída' && pgr && edt ? '<button class="pri" id="tVal">Registrar a validade do PGR</button>' : ''}<div class="sp"></div>${adm ? (on ? '<button class="dan" id="tCan">Cancelar processo</button>' : '<button id="tRe">Reabrir processo</button>') + '<button class="dan" id="tDel">Excluir</button>' : ''}</div>`;
+   <div class="toolbar">${d.status === 'Concluída' && pgr && edt ? '<button class="pri" id="tVal">Registrar a validade do PGR</button>' : ''}<div class="sp"></div>${adm && on ? '<button id="tEd">Editar processo</button>' : ''}${adm ? (on ? '<button class="dan" id="tCan">Cancelar processo</button>' : '<button id="tRe">Reabrir processo</button>') + '<button class="dan" id="tDel">Excluir</button>' : ''}</div>`;
   ligaVolta(() => tarLista()); window.scrollTo(0, 0);
   const grava = async (muda, msg) => { const at = S.registros.find(x => x.id === id), n = JSON.parse(JSON.stringify(at.dados)); if (pgr && adm && !n.etapas.solic && m.etapas.some(e => e.k === 'solic')) n.etapas.solic = { resp: '', dias: 2, fim: '', por: '', obs: [], anexos: [] }; muda(n); const y = window.scrollY; await salvarRegistro('tarefa', id, n.inicio, n); if (msg) toast(msg); tarVer(id); window.scrollTo(0, y); };
   const quem = () => ({ por: S.user.nome, em: hoje() });
@@ -4877,6 +4900,7 @@ function tarVer(id) {
     aprova: async () => { if (await confirma('Aprovar o PGR e concluir o processo?', 'Aprovar')) grava(n => { n.etapas.aprov.fim = hoje(); n.etapas.aprov.por = S.user.nome; n.status = 'Concluída'; }, 'PGR aprovado'); } };
   $$('[data-ac]').forEach(b => b.onclick = () => AC[b.dataset.ac](b.dataset.k));
   if ($('#tVal')) $('#tVal').onclick = () => validadeForm((DOCS().find(x => /^PGR/.test(x.nome)) || { nome: 'PGR - Programa de Gerenciamento de Risco' }).nome);
+  if ($('#tEd')) $('#tEd').onclick = () => tipoForm('', S.registros.find(x => x.id === id));
   if ($('#tCan')) $('#tCan').onclick = async () => { if (await confirma(pgr ? 'Cancelar este processo? O link do cliente para de funcionar.' : 'Cancelar este processo?', 'Cancelar processo')) grava(n => { n.status = 'Cancelada'; }, 'Processo cancelado'); };
   if ($('#tRe')) $('#tRe').onclick = async () => { if (await confirma('Reabrir o processo?', 'Reabrir')) grava(n => { n.status = 'Em andamento'; n.etapas[ult].fim = ''; if (pgr) n.etapas.aprov.enviada = ''; }, 'Processo reaberto'); };
   if ($('#tDel')) $('#tDel').onclick = async () => { if (!(await confirma(pgr ? 'Excluir o processo, o check list de campo e as respostas do cliente?' : 'Excluir este processo?', 'Excluir'))) return; for (const x of cps.concat(partesCli(id), entrevPsi(id) || [], [r])) await excluirRegistro(x); toast('Processo excluído'); tarLista(); };

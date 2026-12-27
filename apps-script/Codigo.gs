@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 31;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 32;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 30;              // sem usar por 30 dias, precisa entrar de novo; cada uso renova
 const TENTATIVAS = 5, MIN_BLOQUEIO = 15;   // senha errada: 5 tentativas e o usuário fica 15 minutos bloqueado
@@ -70,8 +70,8 @@ function podeVer_(u, modulo, dados) {
   return !!(dados && dados.tarefa);
 }
 const TAREFAS = { pgr: ['visita', 'formcli', 'psico', 'elab', 'aprov'] };
-/* etapas de um processo: as do PGR são fixas; as dos outros tipos vêm gravadas no próprio processo (dados.modelo) */
-const etapasProc_ = d => TAREFAS[d.tipo] ? ((d.etapas || {}).solic ? ['solic'] : []).concat(TAREFAS[d.tipo]) : (d.tipo === 'mod' && d.modelo && Array.isArray(d.modelo.etapas) ? d.modelo.etapas.map(x => String((x || {}).k)) : null);
+/* etapas de um processo: vêm gravadas no próprio processo (dados.modelo); o PGR que nunca foi editado usa as etapas padrão */
+const etapasProc_ = d => (d.tipo === 'pgr' && d.modelo && Array.isArray(d.modelo.etapas)) ? d.modelo.etapas.map(x => String((x || {}).k)) : TAREFAS[d.tipo] ? ((d.etapas || {}).solic ? ['solic'] : []).concat(TAREFAS[d.tipo]) : (d.tipo === 'mod' && d.modelo && Array.isArray(d.modelo.etapas) ? d.modelo.etapas.map(x => String((x || {}).k)) : null);
 /* responsável por uma etapa. Processo antigo, sem o campo: o técnico; no questionário, a secretária; na aprovação, o administrador */
 const respEtapa_ = (d, k, u) => { const q = ((d.etapas || {})[k] || {}).resp; return q ? q === u.id : k === 'psico' ? PERM[u.perfil].tar === 'psico' : k === 'aprov' || k === 'solic' ? false : d.tecnico === u.id; };
 const respNoProc_ = (todos, id, ks, u) => { const t = todos.find(x => x.id === String(id) && x.modulo === 'tarefa' && x.excluido !== 'Sim'); try { const d = JSON.parse(t.json); return ks.some(k => respEtapa_(d, k, u)); } catch (e) { return false; } };
@@ -866,7 +866,10 @@ function salvarTarefa_(u, o, ex, todos) {
   if (ex && (o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
   if (ex) { try { ant = JSON.parse(ex.json || '{}'); } catch (e) { } }
   if (ex && (ant.k === 'modelo' || ant.tipo !== d.tipo)) throw Error('Tipo de processo inválido.');
-  const ks = etapasProc_(ex ? ant : d); if (!ks) throw Error('Tipo de processo inválido.');
+  const edita = !!ex && adm && !!d.modelo && JSON.stringify(d.modelo) !== JSON.stringify(ant.modelo);   // o administrador mudou as etapas deste processo
+  if (d.modelo && (!ex || edita)) { validaModelo_(d.modelo); if (d.tipo === 'pgr') validaPgr_(d.modelo); d.modelo = { nome: String(d.modelo.nome).trim(), etapas: d.modelo.etapas.map(x => ({ k: x.k, nome: String(x.nome).trim() })) }; }
+  else if (ex) { if (ant.modelo) d.modelo = ant.modelo; else delete d.modelo; }
+  const ks = etapasProc_(edita ? d : ex ? ant : d); if (!ks) throw Error('Tipo de processo inválido.');
   const env = d0.etapas || {}, st = ant.status || 'Em andamento', ult = ks[ks.length - 1];
   if (!adm) {   // parte do que está gravado e aceita só o que esta pessoa pode mudar
     if (st !== 'Em andamento') throw Error('Este processo já foi encerrado.');
@@ -885,7 +888,8 @@ function salvarTarefa_(u, o, ex, todos) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d.inicio || '')) throw Error('Data de início inválida.');
   if (d.tipo === 'pgr' && !/^[A-Za-z0-9]{40,80}$/.test(d.token || '')) throw Error('Código do link inválido.');
   if (d.psicoLink && !/^https:\/\/[^\s"'<>]{4,500}$/.test(d.psicoLink)) throw Error('O link do questionário precisa começar com https://');
-  if (d.tipo === 'mod') { if (ex) d.modelo = ant.modelo; else validaModelo_(d.modelo); }
+  if (d.tipo === 'mod' && !d.modelo) throw Error('Tipo de processo inválido.');
+  if (edita) Object.keys(ant.etapas || {}).filter(k => ks.indexOf(k) < 0).forEach(k => { const x = ant.etapas[k] || {}; if (x.fim || (x.obs || []).length || (x.anexos || []).length) throw Error('Não dá para remover uma etapa que já tem conclusão, observação ou anexo.'); delete d.etapas[k]; });
   const et = d.etapas || {}, eq = {}; if (adm) rows_('Usuarios').forEach(x => { if (PERM[x.perfil] && PERM[x.perfil].tar) eq[x.id] = 1; });
   ks.forEach(k => {
     if (!et[k] || !/^\d{1,3}$/.test(String(et[k].dias))) throw Error('Informe o prazo de cada etapa.');
@@ -910,12 +914,18 @@ function validaModelo_(m) {
   if (!Array.isArray(e) || !e.length || e.length > 20) throw Error('Inclua de 1 a 20 etapas.');
   e.forEach(x => { if (!x || !/^[a-z0-9]{2,30}$/.test(x.k || '') || v[x.k] || !String(x.nome || '').trim() || String(x.nome).length > 120) throw Error('Confira o nome de cada etapa.'); v[x.k] = 1; });
 }
+/* no PGR, estas etapas têm funções próprias do portal: podem mudar de nome, ordem, prazo e responsável, mas não sair; a aprovação é sempre a última */
+function validaPgr_(m) {
+  const ks = m.etapas.map(x => x.k); if (TAREFAS.pgr.some(k => ks.indexOf(k) < 0)) throw Error('As etapas do portal não podem ser removidas do PGR.');
+  if (ks[ks.length - 1] !== 'aprov') throw Error('A aprovação precisa ser a última etapa do PGR.');
+}
 function salvarModeloProc_(u, o, ex, todos) {
   if (!PERM[u.perfil].admin) throw Error('Só o administrador cria tipos de processo.');
   const d = o.dados || {}; if (d.k !== 'modelo' || o.empresa !== '*') throw Error('Tipo de processo inválido.');
   if (ex && (o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
-  validaModelo_(d); if (d.etapas.some(x => !/^[1-9]\d{0,2}$/.test(String(x.dias)))) throw Error('Informe o prazo de cada etapa.');
-  const json = JSON.stringify({ k: 'modelo', nome: String(d.nome).trim(), etapas: d.etapas.map(x => ({ k: x.k, nome: String(x.nome).trim(), dias: +x.dias, resp: String(x.resp || '') })) });
+  const pgr = o.id === 'modelo-pgr'; if (pgr !== (d.pgr === true)) throw Error('Tipo de processo inválido.'); if (pgr) d.nome = 'PGR';
+  validaModelo_(d); if (pgr) validaPgr_(d); if (d.etapas.some(x => !/^[1-9]\d{0,2}$/.test(String(x.dias)))) throw Error('Informe o prazo de cada etapa.');
+  const json = JSON.stringify({ k: 'modelo', pgr: pgr || undefined, nome: String(d.nome).trim(), etapas: d.etapas.map(x => ({ k: x.k, nome: String(x.nome).trim(), dias: +x.dias, resp: String(x.resp || '') })) });
   const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, criadoPorId: u.id, excluido: '' };
   r.empresa = '*'; r.modulo = 'tarefa'; r.data = String(o.data || '').slice(0, 10); r.json = json; r.atualizado = agora_(); r.atualizadoPor = u.login;
   if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
