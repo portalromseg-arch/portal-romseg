@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.82';
+const VERSAO_APP = '0.20.83';
 const VERSAO_SERVIDOR = 28;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -4171,7 +4171,7 @@ function trTela(emp, aba) {
   if (typeof emp === 'string') { if (emp !== TRV.emp) TRV.q = ''; TRV.emp = emp; } if (aba) TRV.aba = aba;
   const E = TRV.emp, abas = E ? (cfgTr(E).modo !== 'curso' ? [['mat', 'Matriz']] : []).concat([['val', 'Validades']]) : [['turma', 'Turmas']].concat(edTr() ? [['curso', 'Cursos'], ['instr', 'Instrutores']] : [], [['val', 'Vencimentos por empresa']]); if (!abas.some(x => x[0] === TRV.aba)) TRV.aba = abas[0][0];
   VIEW = trTela; SUJO = false; if (E) modAt('treinamento'); else menu('cap'); $('#empTopo').textContent = E ? nomeEmp(empresa(E)) : 'Treinamentos';
-  $('#view').innerHTML = (E ? topo('Treinamentos da empresa') : `<div class="cab"><div><small>Da proposta ao certificado</small><h1>Treinamentos</h1></div>${edTr() ? '<button class="pri" id="trN">+ Proposta aprovada</button>' : ''}</div>`) + `<div class="abas">${abas.map(([k, t]) => `<button class="${TRV.aba === k ? 'on' : ''}" data-ta="${k}">${t}</button>`).join('')}</div><div id="trC"></div>`;
+  $('#view').innerHTML = (E ? topo('Treinamentos da empresa') : `<div class="cab"><div><small>Da proposta ao certificado</small><h1>Treinamentos</h1></div>${edTr() ? '<button class="pri" id="trN">+ Nova turma</button>' : ''}</div>`) + `<div class="abas">${abas.map(([k, t]) => `<button class="${TRV.aba === k ? 'on' : ''}" data-ta="${k}">${t}</button>`).join('')}</div><div id="trC"></div>`;
   if (E) ligaVolta(); if ($('#trN')) $('#trN').onclick = () => trNova('');
   $$('[data-ta]').forEach(b => b.onclick = () => trTela(undefined, b.dataset.ta)); ({ turma: trTurmas, mat: trMatriz, val: E ? trValEmp : trValGeral, curso: trCursos, instr: trInstr })[TRV.aba](); window.scrollTo(0, 0);
 }
@@ -4189,10 +4189,10 @@ const dadosCurso = id => { const c = curso(id).dados; return { cursoId: id, curs
 function trNova(emp) {
   if (!instrutores().length) { TRV.emp = ''; trTela('', 'instr'); return toast('Cadastre primeiro o instrutor. É só uma vez.', 5000); }
   let e = emp || '';
-  dialogo(`<h3 style="margin-top:0">Proposta aprovada pelo cliente</h3><div class="in2"><div class="f"><label>Empresa *</label><div id="nEc"></div><input id="nEq" placeholder="Buscar empresa…" autocomplete="off"><div id="nEr"></div></div>
+  dialogo(`<h3 style="margin-top:0">Nova turma</h3><div class="in2"><div class="f"><label>Empresa *</label><div id="nEc"></div><input id="nEq" placeholder="Buscar empresa…" autocomplete="off"><div id="nEr"></div></div>
     <div class="f"><label>Treinamento *</label><select id="nC">${opCurso()}</select><span class="hint">Não está na lista? Cadastre em Treinamentos › Cursos.</span></div>
     <div class="f"><label>Instrutor indicado *</label><select id="nI">${opInstr(instrutores().length === 1 ? instrutores()[0].id : '')}</select></div>
-    <div class="duo"><div class="f"><label>Aprovada em</label><input type="date" id="nA" value="${hoje()}" max="${hoje()}"></div><div class="f"><label>Data sugerida</label><input type="date" id="nD"></div></div>
+    <div class="duo"><div class="f"><label>Proposta aprovada em</label><input type="date" id="nA" value="${hoje()}" max="${hoje()}"></div><div class="f"><label>Data sugerida</label><input type="date" id="nD"></div></div>
     <div class="f"><label>Observação</label><textarea id="nO" style="min-height:60px" placeholder="Ex.: nº da proposta, contato do cliente, nº de participantes"></textarea></div></div>
    <div class="dlgbar"><button id="nF">Cancelar</button><button class="pri" id="nS">Criar</button></div>`, fim => {
     const chip = () => { $('#nEc').innerHTML = e ? `<span class="chip">${esc(nomeEmp(empresa(e)))}</span>` : ''; }; chip(); buscaEmpresa('#nEq', '#nEr', id => { e = id; chip(); }); $('#nF').onclick = () => fim();
