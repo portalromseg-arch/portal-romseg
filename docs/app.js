@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.95';
+const VERSAO_APP = '0.20.96';
 const VERSAO_SERVIDOR = 29;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -4917,6 +4917,8 @@ async function campoForm(tid, id) {
   const d = r ? JSON.parse(JSON.stringify(r.dados)) : { tarefa: tid, setor: '', funcao: '', quant: '', data: hoje(), caract: '', riscos: [], nao: {}, resp: '' }, pode = (edTar() || podeEt(t, 'visita')) && t.dados.status === 'Em andamento' && (!r || podeEditar(r));
   const aMinha = !r || !r.criadoPorId || r.criadoPorId === S.user.id, ult = aMinha ? camposPgr(tid).filter(x => x.id !== id && (x.dados.assin || {}).chave && x.dados.assin.porId === S.user.id && x.dados.assin.em === hoje())[0] : null;
   d.nao = d.nao || {}; delete d.ass; d.riscos.forEach(x => { if (!x.tipo) x.tipo = 'outro'; }); const antes = JSON.stringify(d);
+  const cadAss = () => ({ chave: '', _src: S.assSrc, por: S.user.nome, porId: S.user.id, em: hoje() }); if (pode && aMinha && S.user.assinatura && !S.assSrc) await carregaAssinatura();
+  if (pode && aMinha && S.assSrc && !(d.assin || {}).chave) d.assin = cadAss();   // a assinatura cadastrada já aparece; fica guardada na ficha ao salvar
   const src = {}, chs = d.riscos.map(x => x.foto).concat((d.assin || {}).chave, ult ? ult.dados.assin.chave : '').filter(Boolean); if (chs.length) { busy(true, 'Abrindo…'); try { Object.assign(src, await obterMidias(chs)); } finally { busy(false); } }
   VIEW = null; SUJO = false; const fs = c ? c.funcoes : [], op = l => [...new Set(l.filter(Boolean))].map(x => `<option value="${esc(x)}">`).join('');
   const cp = (k, l, cls, ex = '') => `<div class="f ${cls}"><label for="f_${k}">${l}</label><input id="f_${k}" data-k="${k}" value="${esc(d[k])}" ${ex}></div>`;
@@ -4948,10 +4950,11 @@ async function campoForm(tid, id) {
     if (!pode) $$('#cfF input,#cfF select,#cfF textarea').forEach(x => x.disabled = true); window.scrollTo(0, y); };
   /* só o técnico que fez a ficha assina, com o dedo, no próprio celular */
   const assina = () => { const a = d.assin || {}, im = a._src || src[a.chave], box = $('#cA');
-    if (a.chave || a._src) box.innerHTML = `${im ? `<img class="sigok" src="${im}" alt="Assinatura de ${esc(a.por)}">` : '<p class="hint">Assinatura guardada. A imagem aparece quando houver internet.</p>'}<p class="hint" style="margin:6px 0">${esc(a.por)} · ${fmtD(a.em)}</p>${pode && aMinha ? '<button type="button" class="sm" id="cAl">Assinar de novo</button>' : ''}`;
+    if (a.chave || a._src) box.innerHTML = `${im ? `<img class="sigok" src="${im}" alt="Assinatura de ${esc(a.por)}">` : '<p class="hint">Assinatura guardada. A imagem aparece quando houver internet.</p>'}<p class="hint" style="margin:6px 0">${esc(a.por)} · ${a.chave ? fmtD(a.em) : 'assinatura cadastrada, fica guardada na ficha ao salvar'}</p>${pode && aMinha ? `<button type="button" class="sm" id="cAl">${a.chave ? 'Assinar de novo' : 'Assinar com o dedo'}</button>` : ''}`;
     else if (!pode || !aMinha) box.innerHTML = '<p class="hint">Ainda não assinada. Quem assina é o técnico que fez a ficha.</p>';
-    else box.innerHTML = `<p class="hint" style="margin:0 0 8px">Assine com o dedo no quadro abaixo.</p><canvas class="sig sigg" id="cAc" aria-label="Quadro para assinar"></canvas><div class="cbtns" style="margin-top:8px"><button type="button" class="sm" id="cAx">Limpar</button>${ult && src[ult.dados.assin.chave] ? '<button type="button" class="sm" id="cAu">Usar a minha assinatura de hoje</button>' : ''}</div><p class="hint" style="margin:8px 0 0">${esc(S.user.nome)}</p>`;
+    else box.innerHTML = `<p class="hint" style="margin:0 0 8px">Assine com o dedo no quadro abaixo.${S.assSrc ? ' Se deixar em branco, a sua assinatura cadastrada entra ao salvar.' : ' Para não precisar desenhar, cadastre a sua em Mais › Minha assinatura.'}</p><canvas class="sig sigg" id="cAc" aria-label="Quadro para assinar"></canvas><div class="cbtns" style="margin-top:8px"><button type="button" class="sm" id="cAx">Limpar</button>${S.assSrc ? '<button type="button" class="sm" id="cAk">Usar a assinatura cadastrada</button>' : ult && src[ult.dados.assin.chave] ? '<button type="button" class="sm" id="cAu">Usar a minha assinatura de hoje</button>' : ''}</div><p class="hint" style="margin:8px 0 0">${esc(S.user.nome)}</p>`;
     if ($('#cAl')) $('#cAl').onclick = () => { d.assin = null; SUJO = true; assina(); };
+    if ($('#cAk')) $('#cAk').onclick = () => { delete d._assina; d.assin = cadAss(); SUJO = true; assina(); };
     if ($('#cAu')) $('#cAu').onclick = () => { d.assin = { chave: ult.dados.assin.chave, por: S.user.nome, porId: S.user.id, em: hoje() }; SUJO = true; assina(); };
     const cv = $('#cAc'); if (!cv) return;
     const q = cv.getBoundingClientRect(); cv.width = q.width * 2; cv.height = q.height * 2; const cx = cv.getContext('2d'); cx.scale(2, 2); cx.lineWidth = 2.2; cx.lineCap = cx.lineJoin = 'round'; cx.strokeStyle = '#0b2a4a';
@@ -4962,12 +4965,13 @@ async function campoForm(tid, id) {
     $('#cAx').onclick = () => { delete d._assina; assina(); }; };
   assina(); pinta(); $$('#cfF [data-k]').forEach(el => el.oninput = () => { d[el.dataset.k] = el.value; SUJO = true; });
   const volta = () => campoLista(tid); ligaVolta(volta); $('#cV').onclick = () => sairTela(volta);
-  if ($('#cP')) $('#cP').onclick = () => { if (SUJO) return toast('Salve a ficha antes de gerar o PDF.'); pdfCampo(t, [r]); };
+  if ($('#cP')) $('#cP').onclick = () => { if (SUJO || (d.assin && !d.assin.chave)) return toast('Salve a ficha antes de gerar o PDF.'); pdfCampo(t, [r]); };
   if ($('#cD')) $('#cD').onclick = async () => { if (!(await confirma('Excluir esta ficha?', 'Excluir'))) return; await excluirRegistro(r); SUJO = false; volta(); };
   if ($('#cO')) $('#cO').onclick = async () => {
     if (!d.setor.trim() || !d.funcao.trim()) return toast('Informe o setor e a função.');
     const nid = r ? r.id : uid(); $('#cO').disabled = true;
-    const nova = d._assina && !(d.assin || {}).chave ? d._assina().split(',')[1] : ''; delete d._assina;
+    if (aMinha && S.assSrc && !d._assina && !d.assin) d.assin = cadAss();
+    const nova = (d.assin || {}).chave ? '' : ((d.assin || {})._src || (d._assina ? d._assina() : '')).split(',')[1] || ''; delete d._assina;
     if (nova) d.assin = { chave: await guardarMidia(nova, 'image/png', nid), por: S.user.nome, porId: S.user.id, em: hoje() };
     let caiu = false; if (!aMinha && (d.assin || {}).chave && (JSON.stringify(d) !== antes || d.riscos.some(x => x._src))) { d.assin = null; caiu = true; }   // mudou depois de assinada, por outra pessoa: precisa assinar de novo
     for (const x of d.riscos) if (x._src) { x.foto = await guardarMidia(x._src.split(',')[1], 'image/jpeg', nid); delete x._src; }
