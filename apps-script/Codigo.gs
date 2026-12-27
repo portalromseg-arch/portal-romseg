@@ -58,7 +58,7 @@ const PERM = {
   'Secretária': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: 'ver', interno: true, sol: true, tar: 'psico', trei: true },
   'Cliente': { lancar: false, editar: false, excluir: false, admin: false, agenda: false, cliente: true }
 };
-const MODULOS = ['rio', 'riorasc', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao', 'indicador', 'interno', 'pendencia', 'solicitacao', 'tarefa', 'pgrcampo', 'pgrcliente', 'pgrentrev', 'servico', 'comportamental', 'extintor', 'funcionarios', 'dds'];
+const MODULOS = ['rio', 'riorasc', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao', 'indicador', 'interno', 'pendencia', 'solicitacao', 'tarefa', 'pgrcampo', 'pgrcliente', 'pgrentrev', 'servico', 'comportamental', 'extintor', 'funcionarios', 'dds', 'campanha'];
 /* módulos que só vão para quem tem a permissão indicada */
 const RESTRITOS = { treinamento: 'trei', interno: 'interno', pendencia: 'pend', solicitacao: 'sol', tarefa: 'tar', pgrcampo: 'tar', pgrcliente: 'tar', pgrentrev: 'tar' };
 /* RIO começado e ainda não salvo (riorasc): só quem começou e o administrador recebem */
@@ -580,7 +580,7 @@ function salvarRegistro_(u, o, todos) {
   if (!/^[\w-]{8,80}$/.test(String(o.id || ''))) throw Error('Identificador inválido.');
   if (MODULOS.indexOf(o.modulo) < 0) throw Error('Módulo inválido.');
   if (!o.empresa) throw Error('Registro sem empresa.');
-  if (o.empresa === '*' && ['agenda', 'servico', 'interno', 'treinamento', 'tarefa'].indexOf(o.modulo) < 0) throw Error('Registro sem empresa.');
+  if (o.empresa === '*' && ['agenda', 'servico', 'interno', 'treinamento', 'tarefa', 'campanha'].indexOf(o.modulo) < 0) throw Error('Registro sem empresa.');
   const ex = todos.find(x => x.id === o.id);
   if (ex && (ex.modulo !== o.modulo || (o.modulo !== 'agenda' && ex.empresa !== String(o.empresa)))) throw Error('Identificador já usado em outro registro.');
   if (ex && !podeVer_(u, ex.modulo, ex.json)) throw Error('Sem permissão.');
@@ -597,6 +597,7 @@ function salvarRegistro_(u, o, todos) {
   if (o.modulo === 'solicitacao') return salvarSolicitacao_(u, o, ex, todos);
   if (o.modulo === 'treinamento') return salvarTreinamento_(u, o, ex, todos);
   if (o.modulo === 'tarefa') return salvarTarefa_(u, o, ex, todos);
+  if (o.modulo === 'campanha') return salvarCampanha_(u, o, ex, todos);
   if (o.modulo === 'pgrcliente') return reabrirForm_(u, o, ex);
   if (o.modulo === 'pgrentrev' && o.id !== 'ent-' + String((o.dados || {}).tarefa)) throw Error('Entrevista inválida.');   // uma entrevista por processo
   if (o.modulo === 'rio') {
@@ -818,6 +819,24 @@ function salvarTreinamento_(u, o, ex, todos) {
   if (json.length > 45000) throw Error('Lista grande demais. Divida em mais de uma turma.');
   const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, criadoPorId: u.id, excluido: '' };
   r.empresa = String(o.empresa); r.modulo = 'treinamento'; r.data = String(d.data || o.data || '').slice(0, 10); r.json = json; r.atualizado = agora_(); r.atualizadoPor = u.login;
+  if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
+  return { obj: regPub_(r) };
+}
+
+/* Cronograma de campanhas: montado pelo administrador e pela secretária, uma vez para várias empresas. A técnica recebe para ver */
+function salvarCampanha_(u, o, ex, todos) {
+  if (PERM[u.perfil].trei !== true) throw Error('Sem permissão.');
+  if (ex && (o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
+  const d = o.dados || {}, dia = x => /^\d{4}-\d{2}-\d{2}$/.test(x || ''), tema = String(d.tema || '').trim();
+  if (o.empresa !== '*') throw Error('Empresa inválida.');
+  if (!tema || tema.length > 150) throw Error('Informe o tema da campanha.');
+  if (!dia(d.ini) || !dia(d.fim) || d.fim < d.ini) throw Error('Período da campanha inválido.');
+  if (!Array.isArray(d.empresas) || !d.empresas.length || d.empresas.some(x => !/^[\w-]{1,80}$/.test(String(x)))) throw Error('Marque pelo menos uma empresa.');
+  if (!Array.isArray(d.anexos) || d.anexos.length > 10) throw Error('São até 10 arquivos por campanha.');
+  const json = JSON.stringify({ tema: tema, ini: d.ini, fim: d.fim, obs: String(d.obs || '').slice(0, 2000), empresas: d.empresas.map(String), anexos: d.anexos });
+  if (json.length > 45000) throw Error('Empresas demais em uma campanha. Divida em duas.');
+  const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, criadoPorId: u.id };
+  r.empresa = '*'; r.modulo = 'campanha'; r.data = d.ini; r.json = json; r.excluido = ''; r.atualizado = agora_(); r.atualizadoPor = u.login;
   if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
   return { obj: regPub_(r) };
 }
@@ -1358,6 +1377,7 @@ function organizarDrive() {
   });
   Logger.log('Drive organizado: ' + n + ' RIO(s). Pasta: ' + raiz.getUrl());
 }
+const MIME_CAMP_ = { jpg: 'image/jpeg', png: 'image/png', pdf: 'application/pdf', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' };
 const EXT_ = { 'image/png': '.png', 'image/jpeg': '.jpg', 'application/pdf': '.pdf' };
 function salvarMidia_(u, op) {
   if (ehCliente_(u) && (['image/jpeg', 'image/png'].indexOf(op.mime) < 0 || !midiaDoCliente_(u, op.registro))) throw Error('Sem permissão.');
@@ -1365,13 +1385,16 @@ function salvarMidia_(u, op) {
   if (!/^[\w-]{8,80}$/.test(chave) || /^contrato/.test(String(op.registro || ''))) throw Error('Foto com identificador inválido.');
   const msg = /^msg:/.test(String(op.registro || ''));   // anexo de mensagem: 'msg:quem enviou:quem recebe'
   if (msg && String(op.registro).split(':')[1] !== u.id) throw Error('Sem permissão.');
-  if ((msg ? Object.keys(ANEXOS_).map(k => ANEXOS_[k]) : ['image/jpeg', 'image/png', 'application/pdf']).indexOf(mime) < 0) throw Error('Tipo de arquivo não aceito.');
+  const camp = /^campanha:/.test(String(op.registro || ''));   // material de divulgação das campanhas
+  if (camp && PERM[u.perfil].trei !== true) throw Error('Sem permissão.');
+  if ((camp ? Object.keys(MIME_CAMP_).map(k => MIME_CAMP_[k]) : msg ? Object.keys(ANEXOS_).map(k => ANEXOS_[k]) : ['image/jpeg', 'image/png', 'application/pdf']).indexOf(mime) < 0) throw Error('Tipo de arquivo não aceito.');
   const vis = /^(visita|dds|plano):/.test(String(op.registro || ''));   // foto ou PDF da visita técnica, do DDS ou da ação do plano: PDF de até 10 MB
-  if (b64.length > (msg || (vis && mime === 'application/pdf') ? 14000000 : 700000) || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) throw Error('Arquivo inválido ou muito grande.');
+  if (b64.length > (msg || camp || (vis && mime === 'application/pdf') ? 14000000 : 700000) || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) throw Error('Arquivo inválido ou muito grande.');
   if (rows_('Midias').some(x => x.chave === chave)) return {};          // já recebida (reenvio)
-  const blob = Utilities.newBlob(Utilities.base64Decode(b64), mime, (vis || msg) && op.nome ? limpaNome_(op.nome) : chave + (EXT_[mime] || ''));
+  const blob = Utilities.newBlob(Utilities.base64Decode(b64), mime, (vis || msg || camp) && op.nome ? limpaNome_(op.nome) : chave + (EXT_[mime] || ''));
   let pasta = pastaMidias_(); if (vis) { const e = rows_('Empresas').find(x => x.id === String(op.registro).split(':')[1]); if (e) pasta = subPasta_(subPasta_(pasta, limpaNome_((e.fantasia || e.razao || 'Sem empresa') + (e.codigo ? ' (cód. ' + e.codigo + ')' : ''))), /^dds:/.test(op.registro) ? 'DDS e campanhas' : /^plano:/.test(op.registro) ? 'Plano de ação' : 'Visitas'); }
   if (msg) pasta = subPasta_(pasta, 'Mensagens');
+  if (camp) pasta = subPasta_(pasta, 'Campanhas');
   const arq = pasta.createFile(blob);
   append_('Midias', { chave: chave, arquivo: arq.getId(), registro: String(op.registro || ''), mime: mime, criado: agora_(), criadoPor: u.login });
   return {};
@@ -1482,7 +1505,7 @@ function excluirRegistro_(u, id, todos) {
   if (ehCliente_(u)) throw Error('Sem permissão para excluir.');
   const ex = todos.find(x => x.id === id);
   if (!ex) return { obj: null };
-  if (!(PERM[u.perfil].excluir || (ex.modulo === 'agenda' && PERM[u.perfil].agenda === true) || (ex.modulo === 'interno' && PERM[u.perfil].interno) || (ex.modulo === 'riorasc' && ex.criadoPorId === u.id) || ((ex.modulo === 'pgrcampo' || ex.modulo === 'pgrentrev') && PERM[u.perfil].tar === true && ex.criadoPorId === u.id))) throw Error('Sem permissão para excluir.');
+  if (!(PERM[u.perfil].excluir || (ex.modulo === 'agenda' && PERM[u.perfil].agenda === true) || (ex.modulo === 'interno' && PERM[u.perfil].interno) || (ex.modulo === 'campanha' && PERM[u.perfil].trei === true) || (ex.modulo === 'riorasc' && ex.criadoPorId === u.id) || ((ex.modulo === 'pgrcampo' || ex.modulo === 'pgrentrev') && PERM[u.perfil].tar === true && ex.criadoPorId === u.id))) throw Error('Sem permissão para excluir.');
   ex.excluido = 'Sim'; ex.atualizado = agora_(); ex.atualizadoPor = u.login;
   write_('Registros', ex._row, ex);
   log_(u, 'excluiu registro', ex.modulo + ' ' + id);
