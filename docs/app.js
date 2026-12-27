@@ -730,7 +730,7 @@ function ddsRel() {
         const ok = im.filter(a => m[a.chave]); falta = im.length - ok.length;
         [['foto', 'Fotos', 6, 'width:349px;height:262px'], ['lista', 'Listas de presença', 2, 'width:713px;height:410px']].forEach(([k, t, n, st]) => { const a = ok.filter(x => x.k === k); for (let i = 0; i < a.length; i += n) pg.push([t, `Período de ${per}`, `<div style="display:flex;flex-wrap:wrap;gap:14px">${a.slice(i, i + n).map(x => `<div style="${st};border:1px solid #e4eae7;border-radius:10px;padding:8px;display:flex;flex-direction:column"><div style="flex:1;background:#f3f7f5 url(${m[x.chave]}) center/contain no-repeat;border-radius:6px"></div><div style="font-size:11.5px;margin-top:6px;height:30px;overflow:hidden"><b>${fmtD(x.r.dados.data)}</b> · ${ddsTipo(x.r)} · ${esc(x.r.dados.tema.length > 85 && n > 2 ? x.r.dados.tema.slice(0, 84) + '…' : x.r.dados.tema)}</div></div>`).join('')}</div>`]); });
       }
-      const foi = await pdfRel('<style>.rpEs th,.rpEs td{text-align:left!important;vertical-align:top}</style>' + rpFolhas(e, 'Relatório de DDS e campanhas', pg), 'DDS_e_campanhas_' + de + '_a_' + ate + '_' + nomeEmp(e).replace(/[^\wÀ-ú]+/g, '_').slice(0, 30) + '.pdf');
+      const foi = await pdfRel(CSS_ESQ + rpFolhas(e, 'Relatório de DDS e campanhas', pg), 'DDS_e_campanhas_' + de + '_a_' + ate + '_' + nomeEmp(e).replace(/[^\wÀ-ú]+/g, '_').slice(0, 30) + '.pdf');
       if (foi && (falta || pdfs)) toast([falta ? `${falta} imagem(ns) não abriram e ficaram fora. Gere de novo com internet.` : '', pdfs ? `${pdfs} anexo(s) em PDF não saem no relatório; abra pelo registro.` : ''].filter(Boolean).join(' '), 8000);
     };
   });
@@ -2811,6 +2811,7 @@ const CSS_REL = `<style>
 </style>`;
 /* folhas A4 dos relatórios: cada página é [título, subtítulo, conteúdo] */
 const rpFolhas = (e, nome, pags) => pags.map(([t, s, c], i) => `<section class="rp"><div class="rpTop"><i></i></div><div class="rpHd"><div><div class="rpEy">${nome} · ${esc(nomeEmp(e))}</div><h1>${t}</h1>${s ? `<p class="rpSb">${s}</p>` : ''}</div><div class="rpLg"><img src="img/simbolo.png" alt=""><img src="img/nome.png" alt="Romseg"></div></div>${c}<div class="rpFt"><span>${esc(e.razao || nomeEmp(e))}${e.cnpj ? ' · CNPJ ' + esc(e.cnpj) : ''}</span><span>Emitido em ${fmtD(hoje())} · página ${i + 1} de ${pags.length}</span></div></section>`).join('');
+const CSS_ESQ = '<style>.rpEs th,.rpEs td{text-align:left!important;vertical-align:top}</style>';
 const FOTOS_REL = {};   // fotos dos treinamentos já carregadas neste aparelho (null: não foi possível baixar)
 function rpPaginas(emp, mes) {
   const D = dadosRel(emp, mes), e = empresa(emp) || {}, mi = D.mi, Mes = mesExt(mes).split(' ')[0], mL = Mes.toLowerCase(), W = 683, ate = a => a.map((v, i) => i < mi ? v : null), nd = '–';
@@ -6167,32 +6168,35 @@ function quadroVisitas(e) {
   </div></details>`;
 }
 /* Relatório de visitas (histórico) das empresas filtradas, num período */
+/* emps: empresas já filtradas no controle, ou a da página da empresa. Sem emps (Administração): escolhe empresa e técnica aqui mesmo */
 function relatorioVisitas(emps, filtros) {
-  const h = hoje();
-  if (!CV.de) { CV.de = h.slice(0, 4) + '-01-01'; CV.ate = h; }
-  dialogo(`<h3 style="margin-top:0">Relatório de visitas</h3><p class="hint">${emps.length} empresa(s) conforme os filtros do controle (${esc(filtros)}).</p>
-   <div class="in2"><div class="f"><label>De</label><input type="date" id="rD" value="${CV.de}"></div><div class="f"><label>Até</label><input type="date" id="rA" value="${CV.ate}"></div>
-   <div class="f"><label>Incluir</label><div class="opts"><label><input type="checkbox" id="rR" checked>Realizadas</label><label><input type="checkbox" id="rN" checked>Não realizadas</label><label><input type="checkbox" id="rP">Previstas</label></div></div></div>
-   <div class="dlgbar"><button id="rF">Fechar</button><button class="pri" id="rI"><em class="i i-print"></em> Gerar e imprimir</button></div>`, fim => {
+  const h = hoje(), livre = !emps, vis = visitasPorEmpresa(); let pd = `${h.slice(0, 7)}-01`, pa = h;
+  if (!livre) { if (!CV.de) { CV.de = h.slice(0, 4) + '-01-01'; CV.ate = h; } pd = CV.de; pa = CV.ate; }
+  // técnicas: as ativas e as que já saíram, mas têm visita lançada
+  const at = tecnicos().map(u => u.id), tecs = at.concat([...new Set(agenda().map(r => r.dados.tecnico).filter(t => t && !at.includes(t)))]);
+  dialogo(`<h3 style="margin-top:0">Relatório de visitas</h3>${livre ? '' : `<p class="hint">${emps.length === 1 ? esc(nomeEmp(emps[0])) : `${emps.length} empresas, conforme os filtros do controle (${esc(filtros)}).`}</p>`}
+   <div class="in2">${livre ? `<div class="f"><label for="rE">Empresa</label><select id="rE"><option value="">Todas</option>${S.empresas.map(e => `<option value="${esc(e.id)}">${esc(nomeEmp(e))}</option>`).join('')}</select></div>` : ''}
+   <div class="f"><label for="rT">Técnica</label><select id="rT"><option value="">Todas</option>${tecs.map(t => `<option value="${esc(t)}">${esc(nomeUsr(t))}</option>`).join('')}</select></div>
+   <div class="f"><label for="rD">De</label><input type="date" id="rD" value="${pd}"></div><div class="f"><label for="rA">Até</label><input type="date" id="rA" value="${pa}"></div></div>
+   <div class="f" style="margin-top:14px"><label>Incluir</label><div class="opts"><label><input type="checkbox" id="rR" checked>Realizadas</label><label><input type="checkbox" id="rN" checked>Não realizadas</label><label><input type="checkbox" id="rP">Previstas e sem confirmação</label></div></div>
+   <p class="hint" id="rQ" style="margin-bottom:0"></p>
+   <div class="dlgbar"><button id="rF">Fechar</button><button class="pri" id="rI"><em class="i i-doc"></em> Gerar PDF</button></div>`, fim => {
+    const linhas = () => { const de = $('#rD').value, ate = $('#rA').value, t = $('#rT').value, es = livre ? S.empresas.filter(e => !$('#rE').value || e.id === $('#rE').value) : emps;
+      if (!de || !ate) return []; const ks = [$('#rR').checked && 'real', $('#rN').checked && 'nao', $('#rP').checked && 'prev'].filter(Boolean);
+      return es.flatMap(e => ks.flatMap(k => ((vis[e.id] || {})[k] || []).filter(x => x.data >= de && x.data <= ate && (!t || (x.r && x.r.dados.tecnico === t))).map(x => ({ e, k, data: x.data, d: x.r ? x.r.dados : null })))).sort((a, b) => a.data.localeCompare(b.data) || nomeEmp(a.e).localeCompare(nomeEmp(b.e), 'pt-BR')); };
+    const conta = () => { const l = linhas(), n = k => l.filter(x => x.k === k).length; $('#rQ').textContent = !$('#rD').value || !$('#rA').value ? 'Informe o período.' : $('#rD').value > $('#rA').value ? 'A data inicial está depois da final.' : l.length ? [$('#rR').checked && `${n('real')} realizada(s)`, $('#rN').checked && `${n('nao')} não realizada(s)`, $('#rP').checked && `${n('prev')} prevista(s)`].filter(Boolean).join(', ') + '.' : 'Nenhuma visita com esses filtros.'; $('#rI').disabled = !l.length; };
+    $$('#rE,#rT,#rD,#rA,#rR,#rN,#rP').forEach(x => x.onchange = conta); conta();
     $('#rF').onclick = () => fim();
-    $('#rI').onclick = () => {
-      const de = $('#rD').value, ate = $('#rA').value, inc = { real: $('#rR').checked, nao: $('#rN').checked, prev: $('#rP').checked };
-      const vis = visitasPorEmpresa(), dentro = x => (!de || x.data >= de) && (!ate || x.data <= ate);
-      let total = 0;
-      const blocos = emps.map(e => {
-        const v = vis[e.id] || { real: [], prev: [], nao: [] };
-        const l = [].concat(inc.real ? v.real.filter(dentro).map(x => ['Realizada', x]) : [], inc.nao ? v.nao.filter(dentro).map(x => ['Não realizada', x]) : [], inc.prev ? v.prev.filter(dentro).map(x => ['Prevista', x]) : [])
-          .sort((a, b) => a[1].data.localeCompare(b[1].data));
-        if (!l.length) return '';
-        total += l.length;
-        return `<tr><td colspan="5" style="background:#e3f1ec;font-weight:bold;-webkit-print-color-adjust:exact;print-color-adjust:exact">${esc(nomeEmp(e))} — ${esc(e.periodicidade || 'sem periodicidade')}${e.tecnicoResp ? ' · ' + esc(nomeUsr(e.tecnicoResp)) : ''} · ${l.filter(x => x[0] === 'Realizada').length} realizada(s)</td></tr>` +
-          l.map(([st, x]) => { const d = x.r ? x.r.dados : null; return `<tr><td style="white-space:nowrap">${fmtD(x.data)}</td><td>${d ? esc(d.turno) : ''}</td><td>${d ? esc(nomeUsr(d.tecnico)) : 'planilha (histórico)'}</td>
-           <td>${d ? esc(((d.realizadas || []).length ? d.realizadas : ativPrev(d)).join(', ')) : ''}</td><td>${esc(st)}${d && d.status === 'Realizada em outra empresa' && d.empresaRealizada !== e.id ? ' (foi em ' + esc(nomeEmp(empresa(d.empresaRealizada))) + ')' : ''}${d && d.justificativa ? ' – ' + esc(d.justificativa) : ''}</td></tr>`; }).join('');
-      }).join('');
-      if (!total) return toast('Nenhuma visita no período com esses filtros.');
-      fim();
-      imprimir(cabRel('Relatório de visitas', `${fmtD(de)} a ${fmtD(ate)} · ${filtros} · ${total} visita(s)`) +
-        `<table class="list"><thead><tr><th style="width:12%">Data</th><th style="width:9%">Turno</th><th style="width:22%">Técnica</th><th>Atividades</th><th style="width:22%">Situação</th></tr></thead><tbody>${blocos}</tbody></table></div>`);
+    $('#rI').onclick = async () => {
+      const l = linhas(); if (!l.length) return; const de = $('#rD').value, ate = $('#rA').value, t = $('#rT').value, inc = { real: $('#rR').checked, nao: $('#rN').checked, prev: $('#rP').checked }, um = livre ? empresa($('#rE').value) : emps.length === 1 ? emps[0] : null; fim();
+      const n = k => l.filter(x => x.k === k).length, kpi = (v, tx, cor) => `<div class="rpK"><b style="color:${cor || RP.nav}">${v}</b><span>${tx}</span></div>`;
+      const fez = x => !x.d ? '' : x.k === 'real' ? (x.d.realizadas || []).join(', ') : (p => p ? 'Previsto: ' + p : '')(ativPrev(x.d).join(', '));
+      const sit = x => x.k === 'real' ? 'Realizada' + (x.d && x.d.status === 'Realizada em outra empresa' ? ` (no lugar de ${(x.d.empresas || []).map(i => nomeEmp(empresa(i))).join(', ')})` : '') : x.k === 'prev' ? (x.data < h ? 'Sem confirmação' : 'Prevista') : 'Não realizada';
+      const mot = x => x.k !== 'nao' ? '' : x.d.status === 'Realizada em outra empresa' ? 'A técnica foi em ' + nomeEmp(empresa(x.d.empresaRealizada)) : x.d.justificativa || 'Motivo não informado';
+      const tx = x => sit(x) + (mot(x) ? '. Motivo: ' + mot(x) : ''), quem = x => x.d ? nomeUsr(x.d.tecnico) : 'Histórico (planilha)', L = (s, c) => Math.ceil(String(s).length / c);
+      const g = rpGrupos(l, x => 14 + 16 * Math.max(1, um ? 0 : L(nomeEmp(x.e), 19), L(quem(x), 14), L(fez(x), um ? 38 : 27), L(tx(x), um ? 34 : 24)), 730, 830), per = `Período de ${fmtD(de)} a ${fmtD(ate)}` + (t ? ' · técnica: ' + esc(nomeUsr(t)) : '') + (!livre && !um ? ' · ' + esc(filtros) : '');
+      const pg = g.map((p, i) => ['Relatório de visitas', i ? 'Continuação' : per, `${i ? '' : `<div class="rpKp">${inc.real ? kpi(n('real'), 'Realizadas') : ''}${inc.nao ? kpi(n('nao'), 'Não realizadas', n('nao') ? RP.red : '') : ''}${inc.prev ? kpi(n('prev'), 'Previstas e sem confirmação') : ''}</div>`}<table class="rpTb rpEs"><tr><th style="width:80px">Data</th>${um ? '' : '<th style="width:150px">Empresa</th>'}<th style="width:112px">Técnica</th><th>O que foi feito</th><th style="width:${um ? 235 : 175}px">Situação e motivo</th></tr>${p.map(x => `<tr><td>${fmtD(x.data)}</td>${um ? '' : `<td>${esc(nomeEmp(x.e))}</td>`}<td>${esc(quem(x))}</td><td>${esc(fez(x)) || '—'}</td><td><b style="color:${x.k === 'nao' ? RP.red : x.k === 'real' ? RP.ac : RP.mut}">${esc(sit(x))}</b>${mot(x) ? '<br>Motivo: ' + esc(mot(x)) : ''}</td></tr>`).join('')}</table>`]);
+      pdfRel(CSS_ESQ + rpFolhas(um || { fantasia: livre ? 'Todas as empresas' : `${emps.length} empresas`, razao: 'Romseg · Segurança e Saúde do Trabalho' }, 'Relatório de visitas', pg), `Relatorio_de_visitas_${de}_a_${ate}${um ? '_' + nomeEmp(um).replace(/[^\wÀ-ú]+/g, '_').slice(0, 30) : ''}.pdf`);
     };
   });
 }
@@ -6607,18 +6611,27 @@ function sitBk() {
   if (Date.now() - Date.parse(b.em || 0) > 2 * 864e5) return ['s-nc', 'Backup atrasado', em ? `Última cópia em ${em}. Execute <b>ativarBackup</b> de novo no Apps Script.` : 'Nenhuma cópia ainda.'];
   return ['s-ok', 'Backup em dia', `Roda todas as noites, entre 22h e 6h. Última cópia: ${em}, no Drive, em Portal ROMSEG › Backups. Fotos e documentos: ${+b.fotos ? esc(b.fotos) + ' aguardando cópia' : 'todos copiados'}.`];
 }
+/* Relatórios gerais da Romseg (administrador), um botão por relatório, em ordem alfabética */
+function relIndicadores() {
+  if (!isAdm()) return mural();
+  VIEW = relIndicadores; menu('ajuste');
+  const L = [['Relatório de visitas', 'O que foi feito, o que não foi realizado e o motivo. Filtro por empresa, técnica e período', 'cal', () => relatorioVisitas()]].sort((a, b) => a[0].localeCompare(b[0], 'pt-BR'));
+  $('#view').innerHTML = topo('Relatórios de indicadores') + `<div class="tiles">${L.map((x, i) => `<button class="tile adm" data-rl="${i}"><div class="ic"><em class="i i-${x[2]}"></em></div><div><b>${x[0]}</b><span>${x[1]}</span></div></button>`).join('')}</div>`;
+  ligaVolta(administracao); $$('[data-rl]').forEach(b => b.onclick = () => L[+b.dataset.rl][3]()); window.scrollTo(0, 0);
+}
 function administracao() {
   if (!isAdm()) return mural();
   VIEW = administracao; menu('ajuste');
   $('#view').innerHTML = '<div class="cab"><h1>Administração</h1></div>' + `<div class="tiles">
-   <button class="tile adm" data-a="usr"><div class="ic"><em class="i i-user"></em></div><div><b>Usuários e perfis</b><span>Acessos, aprovações e senhas</span></div>${pendUsr() ? `<i class="badge">${pendUsr()}</i>` : ''}</button>
-   <button class="tile adm" data-a="docs"><div class="ic"><em class="i i-cal"></em></div><div><b>Documentos e prazos</b><span>Lista do controle de validades</span></div></button>
    <button class="tile adm" data-a="cfg"><div class="ic"><em class="i i-ajuste"></em></div><div><b>Configurações do RIO</b><span>Documento de referência e revisão</span></div></button>
+   <button class="tile adm" data-a="docs"><div class="ic"><em class="i i-cal"></em></div><div><b>Documentos e prazos</b><span>Lista do controle de validades</span></div></button>
+   <button class="tile adm" data-a="imp"><div class="ic"><em class="i i-empresa"></em></div><div><b>Importar empresas</b><span>Planilha de cadastro (.xlsx)</span></div></button>
    <button class="tile adm" data-a="cro"><div class="ic"><em class="i i-cal"></em></div><div><b>Limpar cronograma e últimas visitas</b><span>Para recomeçar o controle de visitas do zero</span></div></button>
-   <button class="tile adm" data-a="imp"><div class="ic"><em class="i i-empresa"></em></div><div><b>Importar empresas</b><span>Planilha de cadastro (.xlsx)</span></div></button></div>
+   <button class="tile adm" data-a="rel"><div class="ic"><em class="i i-graf"></em></div><div><b>Relatórios de indicadores</b><span>Visitas por empresa, técnica e período</span></div></button>
+   <button class="tile adm" data-a="usr"><div class="ic"><em class="i i-user"></em></div><div><b>Usuários e perfis</b><span>Acessos, aprovações e senhas</span></div>${pendUsr() ? `<i class="badge">${pendUsr()}</i>` : ''}</button></div>
    <p class="hint" style="margin-top:18px">${sitBk()[0] ? `<span class="tag ${sitBk()[0]}">${sitBk()[1]}</span> ` : ''}${sitBk()[2]}</p>`;
   ligaVolta(mural);
-  const A = { usr: abrirUsuarios, docs: docsConfig, cfg: cfgRio, cro: limpaCrono, imp: telaImportar, vis: telaImportarVisitas };
+  const A = { usr: abrirUsuarios, docs: docsConfig, cfg: cfgRio, cro: limpaCrono, imp: telaImportar, vis: telaImportarVisitas, rel: relIndicadores };
   $$('[data-a]').forEach(b => b.onclick = () => A[b.dataset.a]());
 }
 
