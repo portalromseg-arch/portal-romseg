@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 34;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 35;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 30;              // sem usar por 30 dias, precisa entrar de novo; cada uso renova
 const TENTATIVAS = 5, MIN_BLOQUEIO = 15;   // senha errada: 5 tentativas e o usuário fica 15 minutos bloqueado
@@ -58,7 +58,7 @@ const PERM = {
   'Secretária': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: 'ver', interno: true, sol: true, tar: 'psico', trei: true },
   'Cliente': { lancar: false, editar: false, excluir: false, admin: false, agenda: false, cliente: true }
 };
-const MODULOS = ['rio', 'riorasc', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao', 'indicador', 'interno', 'pendencia', 'solicitacao', 'tarefa', 'pgrcampo', 'pgrcliente', 'pgrentrev', 'servico', 'comportamental', 'extintor', 'funcionarios'];
+const MODULOS = ['rio', 'riorasc', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao', 'indicador', 'interno', 'pendencia', 'solicitacao', 'tarefa', 'pgrcampo', 'pgrcliente', 'pgrentrev', 'servico', 'comportamental', 'extintor', 'funcionarios', 'dds'];
 /* módulos que só vão para quem tem a permissão indicada */
 const RESTRITOS = { treinamento: 'trei', interno: 'interno', pendencia: 'pend', solicitacao: 'sol', tarefa: 'tar', pgrcampo: 'tar', pgrcliente: 'tar', pgrentrev: 'tar' };
 /* RIO começado e ainda não salvo (riorasc): só quem começou e o administrador recebem */
@@ -602,6 +602,13 @@ function salvarRegistro_(u, o, todos) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data || '')) throw Error('RIO sem data da ocorrência.');
     if (['Acidente', 'Incidente', 'Desvio crítico'].indexOf(d.tipoOcorr) < 0) throw Error('RIO sem tipo de ocorrência.');
     if (!String(d.descricao || '').trim()) throw Error('RIO sem descrição.');
+  }
+  if (o.modulo === 'dds') {
+    const d = o.dados || {};
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data || '')) throw Error('Registro sem data.');
+    if (d.tipo !== 'DDS' && d.tipo !== 'Campanha') throw Error('Informe se é DDS ou campanha.');
+    if (!String(d.tema || '').trim() || String(d.tema).length > 150) throw Error('Registro sem tema.');
+    if (!Array.isArray(d.anexos) || !d.anexos.length || d.anexos.length > 10) throw Error('Registro sem foto ou lista de presença.');
   }
   if (ex) {
     if (!(perm.editar === true || (perm.editar === 'proprios' && (ex.criadoPorId ? ex.criadoPorId === u.id : ex.criadoPor === u.login))) && !soMinhasAcoes_(u, ex, o) && !soMaisArquivos_(u, ex, o)) throw Error('Sem permissão para alterar este registro.');
@@ -1357,11 +1364,11 @@ function salvarMidia_(u, op) {
   const msg = /^msg:/.test(String(op.registro || ''));   // anexo de mensagem: 'msg:quem enviou:quem recebe'
   if (msg && String(op.registro).split(':')[1] !== u.id) throw Error('Sem permissão.');
   if ((msg ? Object.keys(ANEXOS_).map(k => ANEXOS_[k]) : ['image/jpeg', 'image/png', 'application/pdf']).indexOf(mime) < 0) throw Error('Tipo de arquivo não aceito.');
-  const vis = /^visita:/.test(String(op.registro || ''));   // foto ou PDF da visita técnica: PDF de até 10 MB
+  const vis = /^(visita|dds):/.test(String(op.registro || ''));   // foto ou PDF da visita técnica ou do DDS: PDF de até 10 MB
   if (b64.length > (msg || (vis && mime === 'application/pdf') ? 14000000 : 700000) || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) throw Error('Arquivo inválido ou muito grande.');
   if (rows_('Midias').some(x => x.chave === chave)) return {};          // já recebida (reenvio)
   const blob = Utilities.newBlob(Utilities.base64Decode(b64), mime, (vis || msg) && op.nome ? limpaNome_(op.nome) : chave + (EXT_[mime] || ''));
-  let pasta = pastaMidias_(); if (vis) { const e = rows_('Empresas').find(x => x.id === String(op.registro).slice(7)); if (e) pasta = subPasta_(subPasta_(pasta, limpaNome_((e.fantasia || e.razao || 'Sem empresa') + (e.codigo ? ' (cód. ' + e.codigo + ')' : ''))), 'Visitas'); }
+  let pasta = pastaMidias_(); if (vis) { const e = rows_('Empresas').find(x => x.id === String(op.registro).split(':')[1]); if (e) pasta = subPasta_(subPasta_(pasta, limpaNome_((e.fantasia || e.razao || 'Sem empresa') + (e.codigo ? ' (cód. ' + e.codigo + ')' : ''))), /^dds:/.test(op.registro) ? 'DDS e campanhas' : 'Visitas'); }
   if (msg) pasta = subPasta_(pasta, 'Mensagens');
   const arq = pasta.createFile(blob);
   append_('Midias', { chave: chave, arquivo: arq.getId(), registro: String(op.registro || ''), mime: mime, criado: agora_(), criadoPor: u.login });

@@ -3,8 +3,8 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.21.2';
-const VERSAO_SERVIDOR = 34;   // versão do Codigo.gs que este app espera
+const VERSAO_APP = '0.22.0';
+const VERSAO_SERVIDOR = 35;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -304,8 +304,8 @@ async function limpaCliente() {
 let AREA = 'mural', DENTRO = false, MODAT = '';   // DENTRO: há uma empresa aberta; MODAT: módulo aberto, destacado no menu lateral
 /* módulos da empresa que a pessoa pode abrir, e a tela de cada um */
 const modsPode = () => MODS.filter(m => (m.id !== 'tarefa' || perm().tar) && (m.id !== 'treinamento' || perm().trei));
-const abreMod = k => ({ plano, rio: () => { RQ = ''; rioLista(); }, validade: validades, inspecao: inspLista, cipa: cipaLista, auditoria: compLista, extintor: () => { XF = XQ = ''; extLista(); }, indicador: indLista, tarefa: () => tarLista(S.empresaId), treinamento: () => trTela(S.empresaId) })[k]();
-const MOD_CURTO = { rio: 'Acidentes (RIO)', inspecao: 'Inspeções', validade: 'Validades', plano: 'Plano de ação' };
+const abreMod = k => ({ plano, rio: () => { RQ = ''; rioLista(); }, validade: validades, inspecao: inspLista, cipa: cipaLista, auditoria: compLista, extintor: () => { XF = XQ = ''; extLista(); }, indicador: indLista, dds: ddsLista, tarefa: () => tarLista(S.empresaId), treinamento: () => trTela(S.empresaId) })[k]();
+const MOD_CURTO = { rio: 'Acidentes (RIO)', inspecao: 'Inspeções', validade: 'Validades', plano: 'Plano de ação', dds: 'DDS/Campanha' };
 function modAt(k) { if (ehCliente()) return; MODAT = k; DENTRO = true; menu('empresa'); }
 const subMenu = () => { const e = AREA === 'empresa' && DENTRO && !ehCliente() && empresa(S.empresaId); if (!e) return '';
   return `<div class="subm" role="group" aria-label="Módulos de ${esc(nomeEmp(e))}"><button class="sme${MODAT ? '' : ' on'}" data-sub="" ${MODAT ? '' : 'aria-current="page"'}>${esc(nomeEmp(e))}</button>${modsPode().map(m => [m, MOD_CURTO[m.id] || m.nome]).sort((a, b) => a[1].localeCompare(b[1], 'pt-BR')).map(([m, n]) => `<button class="${m.id === MODAT ? 'on' : ''}" ${m.id === MODAT ? 'aria-current="page"' : ''} data-sub="${m.id}">${esc(n)}</button>`).join('')}</div>`; };
@@ -601,6 +601,7 @@ const MODS = [
   { id: 'cipa', ic: 'cipa', nome: 'Processo da CIPA', desc: 'Eleição eletrônica, posse, reuniões e treinamento', ok: true },
   { id: 'inspecao', ic: 'inspecao', nome: 'Inspeções (check lists)', desc: 'Posto, GRO e auditoria geral por NR, com gráfico e PDF', ok: true },
   { id: 'auditoria', ic: 'auditoria', nome: 'Auditorias de segurança', desc: 'Auditoria comportamental e patrulha, com relatório e plano de ação', ok: true },
+  { id: 'dds', ic: 'msg', nome: 'DDS/Campanha', desc: 'Data, tema, fotos e lista de presença', ok: true },
   { id: 'extintor', ic: 'extintor', nome: 'Extintores e hidrantes', desc: 'Opcional: cadastro, validades e inspeção mensal', ok: true },
   { id: 'validade', ic: 'cal', nome: 'Controle de validades', desc: 'PGR, PCMSO, laudos, AVCB, brigada', ok: true },
   { id: 'plano', ic: 'plano', nome: 'Plano de ação integrado', desc: 'Todas as ações da empresa', ok: true },
@@ -681,7 +682,94 @@ async function sairTela(fn) {
   if (SUJO && rioNaoSalvo()) { let ok = false; try { ok = await guardaRasc(); } catch (e) { } if (ok) { SUJO = false; enviaRasc().catch(() => { }); toast('RIO não salvo: ficou em aberto para você continuar neste aparelho.', 5000); return fn(); } }
   if (SUJO && !(await confirma('Há alterações não salvas. Sair mesmo assim?', 'Sair'))) return; SUJO = false; fn(); }
 function ligaVolta(fn) { const b = $('#bVolta'); if (b) b.onclick = () => sairTela(fn || home); }
-function tituloReg(r) { if (!r) return ''; const d = r.dados || {}; return r.modulo === 'extintor' ? (d.k === 'insp' ? 'Inspeção de extintores – ' + mesExt(d.mes) : extNome(d) + ' – ' + (d.local || '')) : r.modulo === 'comportamental' ? 'Auditoria comportamental – ' + fmtD(d.data) + ' – ' + (d.setor || '') : r.modulo === 'riorasc' ? 'RIO em aberto (não salvo)' : r.modulo === 'servico' ? 'Serviço – ' + fmtD(d.data) + ' – ' + nomeEmp(empresa(d.empresa)) : r.modulo === 'agenda' ? 'Cronograma – ' + fmtD(d.data) + ' – ' + ondeVisita(d) : r.modulo === 'treinamento' ? 'Treinamento – ' + (d.curso || d.nome || 'acompanhamento') : r.modulo === 'tarefa' ? 'Processo – ' + (d.k === 'modelo' ? 'tipo ' + d.nome : (modTar(d) || {}).nome || '') : r.modulo === 'pgrcampo' ? 'PGR – campo: ' + (d.setor || '') + ' / ' + (d.funcao || '') : r.modulo === 'pgrentrev' ? 'PGR – check list de riscos psicossociais' : r.modulo === 'pgrcliente' ? 'PGR – formulário do cliente' : r.modulo === 'solicitacao' ? 'Solicitação – ' + d.tipo + ' em ' + fmtD(d.data) : r.modulo === 'pendencia' ? 'Pendência – ' + String(d.texto || '').slice(0, 60) : r.modulo === 'interno' ? 'Controle interno – ' + (d.nome || '') : r.modulo === 'indicador' ? 'Dados mensais – ' + mesExt(d.mes) : r.modulo === 'auditoria' ? 'Patrulha – ' + fmtD(d.data) : r.modulo === 'validade' ? 'Validade – ' + (d.doc || '') : r.modulo === 'cipa' ? (d.tipo === 'reuniao' ? 'CIPA – reunião ' + fmtD(d.data) : d.tipo === 'urna' ? 'CIPA – ' + (d.nome || 'urna') : d.tipo === 'cipistas' ? 'CIPA – lista de cipistas atuais' : 'CIPA – Gestão ' + (d.gestao || '')) : r.modulo === 'inspecao' ? 'Inspeção – ' + fmtD(d.data) + ' – ' + ((CHECKLISTS[d.modelo] || {}).nome || '') : r.modulo === 'rio' ? 'RIO ' + numStr(d) + ' – ' + (d.tipoOcorr || '') + (d.local ? ' – ' + d.local : '') : d.acao || d.titulo || d.descricao || r.modulo; }
+function tituloReg(r) { if (!r) return ''; const d = r.dados || {}; return r.modulo === 'dds' ? ddsTipo(r) + ' – ' + fmtD(d.data) + ' – ' + (d.tema || '') : r.modulo === 'extintor' ? (d.k === 'insp' ? 'Inspeção de extintores – ' + mesExt(d.mes) : extNome(d) + ' – ' + (d.local || '')) : r.modulo === 'comportamental' ? 'Auditoria comportamental – ' + fmtD(d.data) + ' – ' + (d.setor || '') : r.modulo === 'riorasc' ? 'RIO em aberto (não salvo)' : r.modulo === 'servico' ? 'Serviço – ' + fmtD(d.data) + ' – ' + nomeEmp(empresa(d.empresa)) : r.modulo === 'agenda' ? 'Cronograma – ' + fmtD(d.data) + ' – ' + ondeVisita(d) : r.modulo === 'treinamento' ? 'Treinamento – ' + (d.curso || d.nome || 'acompanhamento') : r.modulo === 'tarefa' ? 'Processo – ' + (d.k === 'modelo' ? 'tipo ' + d.nome : (modTar(d) || {}).nome || '') : r.modulo === 'pgrcampo' ? 'PGR – campo: ' + (d.setor || '') + ' / ' + (d.funcao || '') : r.modulo === 'pgrentrev' ? 'PGR – check list de riscos psicossociais' : r.modulo === 'pgrcliente' ? 'PGR – formulário do cliente' : r.modulo === 'solicitacao' ? 'Solicitação – ' + d.tipo + ' em ' + fmtD(d.data) : r.modulo === 'pendencia' ? 'Pendência – ' + String(d.texto || '').slice(0, 60) : r.modulo === 'interno' ? 'Controle interno – ' + (d.nome || '') : r.modulo === 'indicador' ? 'Dados mensais – ' + mesExt(d.mes) : r.modulo === 'auditoria' ? 'Patrulha – ' + fmtD(d.data) : r.modulo === 'validade' ? 'Validade – ' + (d.doc || '') : r.modulo === 'cipa' ? (d.tipo === 'reuniao' ? 'CIPA – reunião ' + fmtD(d.data) : d.tipo === 'urna' ? 'CIPA – ' + (d.nome || 'urna') : d.tipo === 'cipistas' ? 'CIPA – lista de cipistas atuais' : 'CIPA – Gestão ' + (d.gestao || '')) : r.modulo === 'inspecao' ? 'Inspeção – ' + fmtD(d.data) + ' – ' + ((CHECKLISTS[d.modelo] || {}).nome || '') : r.modulo === 'rio' ? 'RIO ' + numStr(d) + ' – ' + (d.tipoOcorr || '') + (d.local ? ' – ' + d.local : '') : d.acao || d.titulo || d.descricao || r.modulo; }
+
+/* ===================== DDS/CAMPANHA =====================
+   A técnica escolhe o tipo (DDS ou Campanha), registra a data, o tema e anexa foto e/ou lista de presença. Cada anexo guarda em "k" se é foto ou lista. */
+let DDQ = '';
+const ddsTipo = r => r.dados.tipo === 'Campanha' ? 'Campanha' : 'DDS', soDds = l => l.filter(r => ddsTipo(r) === 'DDS'), soCamp = l => l.filter(r => ddsTipo(r) === 'Campanha');
+const ddsQtd = l => { const a = soDds(l).length, b = l.length - a; return [a && `${a} DDS`, b && `${b} ${b === 1 ? 'campanha' : 'campanhas'}`].filter(Boolean).join(' e '); };
+const ddsNome = r => `${r.dados.data}|${r.criado || ''}`;
+function ddsLista() {
+  VIEW = ddsLista; SUJO = false; modAt('dds');
+  const l = regsEmp('dds').sort((a, b) => ddsNome(b).localeCompare(ddsNome(a))), mes = hoje().slice(0, 7), n = ddsQtd(l.filter(r => r.dados.data.slice(0, 7) === mes)), q = norm(DDQ), v = l.filter(r => !q || norm(r.dados.tema).includes(q));
+  const conta = (r, k) => (r.dados.anexos || []).filter(a => a.k === k).length, tem = (x, um, mais) => x ? `${x} ${x === 1 ? um : mais}` : '—';
+  $('#view').innerHTML = topo('DDS/Campanha') + `
+   <p class="hint" style="margin-top:-6px">${esc(nomeEmp(empresa(S.empresaId)))} · ${n ? `Neste mês: ${n}.` : 'Nada registrado neste mês.'}</p>
+   <div class="cbtns" style="margin-bottom:14px">${perm().lancar ? '<button class="pri" id="dN1">+ Novo registro</button>' : ''}${l.length ? '<button id="dR"><em class="i i-doc"></em> Relatório por período</button>' : ''}${l.length > 5 ? `<input id="dQ" placeholder="Buscar pelo tema" aria-label="Buscar pelo tema" value="${esc(DDQ)}" style="max-width:280px">` : ''}</div>
+   ${v.length ? tabCol(['Tema', 'Tipo', 'Data', 'Fotos', 'Lista de presença', 'Registrado por'], v.map(r => `<tr class="cl" data-id="${esc(r.id)}"><td><b>${esc(r.dados.tema)}</b>${r._pendente ? ' <span class="tag s-na"><em class="i i-relogio"></em></span>' : ''}</td><td data-l="Tipo">${ddsTipo(r)}</td><td data-l="Data">${fmtD(r.dados.data)}</td><td data-l="Fotos">${tem(conta(r, 'foto'), 'foto', 'fotos')}</td><td data-l="Lista de presença">${tem(conta(r, 'lista'), 'arquivo', 'arquivos')}</td><td data-l="Registrado por">${esc(nomeUsr(r.criadoPorId))}</td></tr>`)) : `<div class="sec"><p class="hint" style="padding:18px 20px;margin:0">${q ? 'Nenhum registro com este tema.' : 'Nenhum DDS ou campanha registrado nesta empresa.'}</p></div>`}`;
+  ligaVolta(); if ($('#dN1')) $('#dN1').onclick = () => ddsForm(); if ($('#dR')) $('#dR').onclick = ddsRel;
+  if ($('#dQ')) $('#dQ').oninput = e => { DDQ = e.target.value; const p = e.target.selectionStart; ddsLista(); $('#dQ').focus(); $('#dQ').setSelectionRange(p, p); };
+  $$('tr[data-id]').forEach(t => t.onclick = () => ddsForm(S.registros.find(r => r.id === t.dataset.id)));
+  window.scrollTo(0, 0);
+}
+/* temas sem repetir (maiúsculas, acentos e espaços não contam), com as datas de cada um */
+const ddsTemas = l => { const m = {}; l.slice().sort((a, b) => ddsNome(a).localeCompare(ddsNome(b))).forEach(r => { const k = ddsTipo(r) + norm(r.dados.tema).replace(/\s+/g, ' ').trim(); (m[k] = m[k] || { tipo: ddsTipo(r), tema: r.dados.tema, datas: [] }).datas.push(r.dados.data); }); return Object.values(m); };
+/* divide a lista em páginas pela altura estimada de cada linha */
+function rpGrupos(l, alt, max1, max) { const g = []; let h = 0; l.forEach(x => { const a = alt(x); if (!g.length || h + a > (g.length === 1 ? max1 : max)) { g.push([]); h = 0; } g[g.length - 1].push(x); h += a; }); return g; }
+function ddsRel() {
+  const h = hoje();
+  dialogo(`<h3 style="margin-top:0">Relatório de DDS e campanhas</h3><p class="hint">${esc(nomeEmp(empresa(S.empresaId)))}</p>
+   <div class="in2"><div class="f"><label for="rD">De</label><input type="date" id="rD" value="${h.slice(0, 7)}-01"></div><div class="f"><label for="rA">Até</label><input type="date" id="rA" value="${h}"></div></div>
+   <div class="opts" style="margin-top:10px"><label><input type="checkbox" id="rF1" checked>Incluir as fotos e as listas de presença</label></div><p class="hint" id="rN" style="margin-bottom:0"></p>
+   <div class="dlgbar"><button id="rF">Cancelar</button><button class="pri" id="rI"><em class="i i-doc"></em> Baixar PDF</button></div>`, fim => {
+    const sel = () => { const de = $('#rD').value, ate = $('#rA').value; return regsEmp('dds').filter(r => de && ate && r.dados.data >= de && r.dados.data <= ate).sort((a, b) => ddsNome(a).localeCompare(ddsNome(b))); };
+    const conta = () => { const n = sel().length, qt = ddsQtd(sel()); $('#rN').textContent = $('#rD').value > $('#rA').value ? 'A data inicial está depois da final.' : n ? `No período: ${qt}.` : 'Nenhum registro no período.'; $('#rI').disabled = !n; }; conta(); $('#rD').onchange = $('#rA').onchange = conta;
+    $('#rF').onclick = () => fim();
+    $('#rI').onclick = async () => {
+      const l = sel(), de = $('#rD').value, ate = $('#rA').value, img = $('#rF1').checked; if (!l.length) return; fim();
+      const e = empresa(S.empresaId), per = `${fmtD(de)} a ${fmtD(ate)}`, W = r => r.dados.anexos || [], q = (r, k) => W(r).filter(a => a.k === k), pg = [];
+      const kpi = (v, t) => `<div class="rpK"><b style="color:${RP.nav}">${v}</b><span>${t}</span></div>`, tx = r => [q(r, 'foto').length ? (n => `${n} ${n === 1 ? 'foto' : 'fotos'}`)(q(r, 'foto').length) : '', q(r, 'lista').length ? 'lista de presença' : ''].filter(Boolean).join(' e ');
+      const g = rpGrupos(l, r => 14 + 16 * Math.max(Math.ceil(r.dados.tema.length / 36), 2), 760, 850);
+      g.forEach((x, i) => pg.push(['Relatório de DDS e campanhas', i ? 'Continuação' : `Período de ${per}`, `${i ? '' : `<div class="rpKp">${kpi(soDds(l).length, 'DDS realizados')}${kpi(soCamp(l).length, 'Campanhas realizadas')}${kpi(new Set(l.map(r => norm(r.dados.tema).replace(/\s+/g, ' ').trim())).size, 'Temas trabalhados')}${kpi(l.filter(r => q(r, 'lista').length).length, 'Com lista de presença')}</div>`}<table class="rpTb rpEs"><tr><th style="width:80px">Data</th><th style="width:80px">Tipo</th><th>Tema</th><th style="width:150px">Registrado por</th><th style="width:140px">Anexos</th></tr>${x.map(r => `<tr><td>${fmtD(r.dados.data)}</td><td>${ddsTipo(r)}</td><td>${esc(r.dados.tema)}</td><td>${esc(nomeUsr(r.criadoPorId))}</td><td>${tx(r)}</td></tr>`).join('')}</table>`]));
+      let falta = 0, pdfs = 0;
+      if (img) {
+        const its = l.flatMap(r => W(r).map(a => Object.assign({ r }, a))), im = its.filter(a => !/pdf/.test(a.mime)); pdfs = its.length - im.length; let m = {};
+        busy(true, 'Abrindo fotos…'); try { m = await obterMidias(im.map(a => a.chave)); } catch (x) { } finally { busy(false); }
+        const ok = im.filter(a => m[a.chave]); falta = im.length - ok.length;
+        [['foto', 'Fotos', 6, 'width:349px;height:262px'], ['lista', 'Listas de presença', 2, 'width:713px;height:410px']].forEach(([k, t, n, st]) => { const a = ok.filter(x => x.k === k); for (let i = 0; i < a.length; i += n) pg.push([t, `Período de ${per}`, `<div style="display:flex;flex-wrap:wrap;gap:14px">${a.slice(i, i + n).map(x => `<div style="${st};border:1px solid #e4eae7;border-radius:10px;padding:8px;display:flex;flex-direction:column"><div style="flex:1;background:#f3f7f5 url(${m[x.chave]}) center/contain no-repeat;border-radius:6px"></div><div style="font-size:11.5px;margin-top:6px;height:30px;overflow:hidden"><b>${fmtD(x.r.dados.data)}</b> · ${ddsTipo(x.r)} · ${esc(x.r.dados.tema.length > 85 && n > 2 ? x.r.dados.tema.slice(0, 84) + '…' : x.r.dados.tema)}</div></div>`).join('')}</div>`]); });
+      }
+      const foi = await pdfRel('<style>.rpEs th,.rpEs td{text-align:left!important;vertical-align:top}</style>' + rpFolhas(e, 'Relatório de DDS e campanhas', pg), 'DDS_e_campanhas_' + de + '_a_' + ate + '_' + nomeEmp(e).replace(/[^\wÀ-ú]+/g, '_').slice(0, 30) + '.pdf');
+      if (foi && (falta || pdfs)) toast([falta ? `${falta} imagem(ns) não abriram e ficaram fora. Gere de novo com internet.` : '', pdfs ? `${pdfs} anexo(s) em PDF não saem no relatório; abra pelo registro.` : ''].filter(Boolean).join(' '), 8000);
+    };
+  });
+}
+function ddsForm(r) {
+  if (!r && S.versaoServ && S.versaoServ < 35) return toast('Para registrar, atualize antes o servidor (Código.gs, versão 35).', 6000);
+  const d = r ? r.dados : { data: hoje(), tema: '', tipo: 'DDS' }, pode = r ? podeEditar(r) : perm().lancar, dis = pode ? '' : 'disabled', emp = r ? r.empresa : S.empresaId;
+  const temas = [...new Set(S.registros.filter(x => x.modulo === 'dds' && !x.excluido).map(x => x.dados.tema))].sort((a, b) => a.localeCompare(b, 'pt-BR')).slice(0, 200);
+  const bloco = (k, t) => `<div class="f" style="margin-top:14px"><label>${t}</label><div id="dA_${k}"></div>${pode ? `<div class="cbtns" style="margin-top:6px"><label class="btn sm"><em class="i i-camera"></em> Tirar foto<input type="file" accept="image/*" capture="environment" data-da="${k}" hidden></label><label class="btn sm"><em class="i i-clipe"></em> Anexar imagem ou PDF<input type="file" accept="image/*,.pdf,application/pdf" multiple data-da="${k}" hidden></label></div>` : ''}</div>`;
+  dialogo(`<h3 style="margin-top:0">${r ? ddsTipo(r) : 'Registrar DDS ou campanha'}</h3><p class="hint">${esc(nomeEmp(empresa(emp)))}${r ? ` · registrado por ${esc(nomeUsr(r.criadoPorId))}` : ''}</p>
+   <div class="f"><label>Tipo *</label><div class="opts">${['DDS', 'Campanha'].map(t => `<label><input type="radio" name="dP" value="${t}" ${(d.tipo || 'DDS') === t ? 'checked' : ''} ${dis}>${t}</label>`).join('')}</div></div>
+   <div class="in2" style="margin-top:14px"><div class="f"><label for="dD">Data em que foi realizado *</label><input type="date" id="dD" max="${hoje()}" value="${esc(d.data)}" ${dis}></div>
+   <div class="f"><label for="dT">Tema *</label><input id="dT" maxlength="150" list="dTl" autocomplete="off" value="${esc(d.tema)}" placeholder="Ex.: Uso correto do cinto de segurança" ${dis}><datalist id="dTl">${temas.map(t => `<option value="${esc(t)}">`).join('')}</datalist></div></div>
+   ${bloco('foto', 'Fotos')}${bloco('lista', 'Lista de presença')}${pode ? '<p class="hint" style="margin-bottom:0">Anexe a foto, a lista de presença ou as duas.</p>' : ''}
+   <div class="dlgbar">${r && perm().excluir ? '<button class="dan" id="dX">Excluir</button><div style="flex:1"></div>' : ''}<button id="dF">${pode ? 'Cancelar' : 'Fechar'}</button>${pode ? '<button class="pri" id="dS">Salvar</button>' : ''}</div>`, fim => {
+    let anx = (d.anexos || []).slice();
+    const mostra = () => ['foto', 'lista'].forEach(k => { const l = anx.filter(a => a.k === k), cx = $('#dA_' + k); cx.innerHTML = l.length ? anexosVis({ anexos: l }, pode) : pode ? '' : '<span class="hint">Sem arquivo.</span>';
+      cx.querySelectorAll('[data-at]').forEach(b => b.onclick = () => { anx = anx.filter(a => a !== l[+b.dataset.at]); mostra(); }); cx.querySelectorAll('[data-av=""]').forEach(b => b.disabled = true); }); mostra();
+    $$('[data-da]').forEach(el => el.onchange = async () => { const fs = [...el.files], k = el.dataset.da; el.value = '';
+      for (const f of fs) { if (anx.length >= 10) { toast('São até 10 arquivos por registro.', 4000); break; } const pdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+        if (pdf && f.size > 10e6) { toast(`${f.name}: o PDF precisa ter até 10 MB.`, 5000); continue; } busy(true, 'Preparando arquivo…');
+        try { const b64 = pdf ? await lerB64(f) : await prepararFoto(f); if (pdf && !b64.startsWith('JVBER')) throw Error(`${f.name} não é um PDF válido.`);
+          let i = 1; const nm = () => `${k === 'foto' ? 'Foto' : 'Lista de presença'} ${i}.jpg`; while (anx.some(a => a.nome === nm())) i++;
+          anx.push({ k, chave: '', nome: pdf ? f.name.slice(0, 90) : nm(), mime: pdf ? 'application/pdf' : 'image/jpeg', _b64: b64 }); } catch (e) { toast(e.message || 'Não foi possível ler o arquivo.', 5000); } finally { busy(false); } }
+      mostra(); });
+    $('#dF').onclick = () => fim();
+    if ($('#dX')) $('#dX').onclick = async () => { fim(); if (!(await confirma('Excluir este registro?', 'Excluir'))) return; await excluirRegistro(r); toast('Registro excluído'); ddsLista(); };
+    if ($('#dS')) $('#dS').onclick = async () => {
+      const tipo = $('input[name=dP]:checked').value, data = $('#dD').value, tema = $('#dT').value.trim().replace(/\s+/g, ' ');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return toast('Informe a data em que foi realizado.'); if (data > hoje()) return toast('A data não pode ser depois de hoje.');
+      if (!tema) return toast('Escreva o tema.'); if (!anx.length) return toast('Anexe a foto ou a lista de presença.');
+      $('#dS').disabled = true;
+      try {
+        const anexos = []; for (const a of anx) anexos.push(a._b64 ? { k: a.k, chave: await guardarMidia(a._b64, a.mime, 'dds:' + emp, `${tipo} ${data} - ${a.nome}`), nome: a.nome, mime: a.mime, por: S.user.nome, em: hoje() } : a);
+        await salvarRegistro('dds', r && r.id, data, { tipo, data, tema, anexos }, emp);
+      } catch (e) { if ($('#dS')) $('#dS').disabled = false; return toast('Não foi possível salvar. Tente de novo.', 5000); }
+      fim(); toast(navigator.onLine ? tipo === 'DDS' ? 'DDS salvo' : 'Campanha salva' : 'Salvo no aparelho. Será enviado quando houver internet.'); ddsLista();
+    };
+  });
+}
 
 /* ===================== PLANO DE AÇÃO INTEGRADO ===================== */
 const ST_PLANO = ['Aberta', 'Em andamento', 'Concluída'];
@@ -2697,6 +2785,8 @@ function dadosRel(emp, mes) {
   if (perm().trei) eventosTr(emp).filter(r => fimTr(r.dados).slice(0, 7) === mes).forEach(r => poe(r.dados.curso, (r.dados.participantes || []).filter(p => r.dados.k === 'hist' || p.ok).length));
   ((L[mi - 1] || {}).treinos || []).forEach(x => poe(x.nome, +x.qtd || 0, x.foto));
   D.treinos = Object.values(te).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'pt-BR'));
+  const dd = S.registros.filter(r => r.modulo === 'dds' && !r.excluido && r.empresa === emp && r.dados.data.slice(0, 4) === ano && +r.dados.data.slice(5, 7) <= mi);
+  const d1 = S.registros.filter(r => r.modulo === 'dds' && !r.excluido && r.empresa === emp).map(r => r.dados.data.slice(0, 7)).sort()[0] || '9', porMes = l => L.map((_, i) => i < mi && `${ano}-${String(i + 1).padStart(2, '0')}` >= d1 ? l.filter(r => +r.dados.data.slice(5, 7) === i + 1).length : null); D.dds = porMes(soDds(dd)); D.camp = porMes(soCamp(dd)); D.temas = ddsTemas(dd.filter(r => r.dados.data.slice(0, 7) === mes));
   D.falta = L.slice(0, mi).map((d, i) => d ? faltaInd(d) ? RP_M[i] + ' (incompleto)' : '' : RP_M[i]).filter(Boolean);
   return D;
 }
@@ -2717,6 +2807,8 @@ const CSS_REL = `<style>
  .rpAr{border-top:1px solid #dfe6e3;margin-top:8px;padding-top:8px}.rpAr p{margin:0 0 4px;font-size:12.5px;line-height:1.45;color:#2c3b35}
  .rpNt{font-size:11.5px;color:#5a6963;margin:0 0 8px}.rpFt{position:absolute;left:40px;right:40px;bottom:16px;display:flex;justify-content:space-between;font-size:11px;color:#5a6963;border-top:1px solid #e4eae7;padding-top:8px}
 </style>`;
+/* folhas A4 dos relatórios: cada página é [título, subtítulo, conteúdo] */
+const rpFolhas = (e, nome, pags) => pags.map(([t, s, c], i) => `<section class="rp"><div class="rpTop"><i></i></div><div class="rpHd"><div><div class="rpEy">${nome} · ${esc(nomeEmp(e))}</div><h1>${t}</h1>${s ? `<p class="rpSb">${s}</p>` : ''}</div><div class="rpLg"><img src="img/simbolo.png" alt=""><img src="img/nome.png" alt="Romseg"></div></div>${c}<div class="rpFt"><span>${esc(e.razao || nomeEmp(e))}${e.cnpj ? ' · CNPJ ' + esc(e.cnpj) : ''}</span><span>Emitido em ${fmtD(hoje())} · página ${i + 1} de ${pags.length}</span></div></section>`).join('');
 const FOTOS_REL = {};   // fotos dos treinamentos já carregadas neste aparelho (null: não foi possível baixar)
 function rpPaginas(emp, mes) {
   const D = dadosRel(emp, mes), e = empresa(emp) || {}, mi = D.mi, Mes = mesExt(mes).split(' ')[0], mL = Mes.toLowerCase(), W = 683, ate = a => a.map((v, i) => i < mi ? v : null), nd = '–';
@@ -2754,10 +2846,14 @@ function rpPaginas(emp, mes) {
    <div class="rpCard">${rpGraf(W, 320, { vals: ate(D.pTrei), cor: RP.ac, min: 1, fy: v => rpN(v, 1) + '%', fv: v => rpN(v, 2) + '%', ml: 52 })}</div>
    ${tabTr(grT[0] || [], `Treinamentos realizados em ${mL}`)}`);
   grT.slice(1).forEach(l => pag('Capacitação', 'Continuação', tabTr(l, `Treinamentos realizados em ${mL} (continuação)`)));
+  // DDS e campanhas: quantidade por mês e temas trabalhados no mês. Só sai se houver registro no ano
+  if (D.soma(D.dds) + D.soma(D.camp)) { const g = rpGrupos(D.temas, t => 14 + 16 * Math.max(Math.ceil(t.tema.length / 42), Math.ceil(t.datas.length / 5)), 440, 830), tb = l => `<div class="rpCard"><div class="rpCt">Temas trabalhados em ${mL}</div>${l.length ? `<table class="rpTb"><tr><th>Tema</th><th style="width:90px">Tipo</th><th style="width:60px">Vezes</th><th style="width:200px">Datas</th></tr>${l.map(t => `<tr><td>${esc(t.tema)}</td><td>${t.tipo}</td><td>${t.datas.length}</td><td>${t.datas.map(x => fmtD(x).slice(0, 5)).join(', ')}</td></tr>`).join('')}</table>` : '<p class="rpVz">Nenhum DDS ou campanha registrado no mês.</p>'}</div>`;
+    pag('DDS e campanhas', 'Quantidade por mês e temas trabalhados', `<div class="rpKp">${kpi(v0(D.mesDe(D.dds)), 'DDS em ' + mL)}${kpi(rpN(D.soma(D.dds)), 'DDS no ano')}${kpi(v0(D.mesDe(D.camp)), 'Campanhas em ' + mL)}${kpi(rpN(D.soma(D.camp)), 'Campanhas no ano')}</div><div class="rpCard"><div class="rpCt">DDS e campanhas em ${D.ano}</div>${rpGraf(W, 270, { pilha: [{ v: ate(D.dds), c: RP.ac }, { v: ate(D.camp), c: RP.blue }], min: 3, int: 1 })}<div class="rpLgd"><i style="background:${RP.ac}"></i>DDS<i style="background:${RP.blue}"></i>Campanhas</div></div>${tb(g[0] || [])}`);
+    g.slice(1).forEach(l => pag('DDS e campanhas', 'Continuação', tb(l))); }
   const eA = D.soma(D.custoEpi), eM = D.mesDe(D.custoEpi), efM = D.mesDe(D.efetivo), nE = D.custoEpi.filter(v => v != null).length;
   if (nE) pag('Investimento em EPI', 'Custo mensal informado pela empresa', `<div class="rpKp">${kpi(rpR(eA), 'No ano')}${kpi(eM == null ? nd : rpR(eM), 'Em ' + mL)}${kpi(nE ? rpR(eA / nE) : nd, 'Média mensal')}${kpi(eM != null && efM ? rpR(eM / efM) : nd, 'Por empregado em ' + mL)}</div>
    <div class="rpCard"><div class="rpCt">Custo por mês (R$)</div>${rpGraf(W, 400, { vals: ate(D.custoEpi), cor: RP.ac, ml: 60 })}</div>`);
-  return { D, html: pags.map(([t, s, c], i) => `<section class="rp"><div class="rpTop"><i></i></div><div class="rpHd"><div><div class="rpEy">Relatório mensal de SST · ${mesExt(mes)} · ${esc(nomeEmp(e))}</div><h1>${t}</h1>${s ? `<p class="rpSb">${s}</p>` : ''}</div><div class="rpLg"><img src="img/simbolo.png" alt=""><img src="img/nome.png" alt="Romseg"></div></div>${c}<div class="rpFt"><span>${esc(e.razao || nomeEmp(e))}${e.cnpj ? ' · CNPJ ' + esc(e.cnpj) : ''}</span><span>Emitido em ${fmtD(hoje())} · página ${i + 1} de ${pags.length}</span></div></section>`).join('') };
+  return { D, html: rpFolhas(e, `Relatório mensal de SST · ${mesExt(mes)}`, pags) };
 }
 let RELM = '';
 function relMensal(mes) {
@@ -2767,7 +2863,7 @@ function relMensal(mes) {
   RELM = mes || (ops.includes(com[com.length - 1]) ? com[com.length - 1] : addMeses(h + '-01', -1).slice(0, 7));
   { const ch = ((((S.registros.find(x => x.id === 'ind-' + S.empresaId + '-' + RELM && !x.excluido) || {}).dados || {}).treinos) || []).map(x => x.foto).filter(k => k && !FOTOS_REL[k]), eu = RELM, em = S.empresaId;
     if (ch.length && !relMensal.tentou) { busy(true, 'Abrindo fotos…'); relMensal.tentou = true; obterMidias(ch).then(m => Object.assign(FOTOS_REL, m)).catch(() => { }).finally(() => { busy(false); if (RELM === eu && S.empresaId === em) relMensal(eu); relMensal.tentou = false; }); return; } }
-  VIEW = () => relMensal(RELM); SUJO = false; menu('empresa'); const { D, html } = rpPaginas(S.empresaId, RELM), tem = D.L.some(Boolean) || D.hPortal.some(Boolean) || D.desvios.some(v => v != null);
+  VIEW = () => relMensal(RELM); SUJO = false; menu('empresa'); const { D, html } = rpPaginas(S.empresaId, RELM), tem = D.L.some(Boolean) || D.hPortal.some(Boolean) || D.desvios.some(v => v != null) || D.dds.concat(D.camp).some(Boolean);
   $('#view').innerHTML = topo('Relatório mensal') + `${lim > h ? '<p class="hint" style="margin-top:-8px">Empresa de simulação: aqui dá para lançar dados e ver relatórios de meses futuros.</p>' : ''}<div class="toolbar"><select id="rM" aria-label="Mês do relatório" style="flex:0 1 240px">${ops.map(m => `<option value="${m}" ${m === RELM ? 'selected' : ''}>${mesExt(m)}${com.includes(m) ? '' : ' (sem dados)'}</option>`).join('')}</select><div class="sp"></div>${tem ? '<button class="pri" id="rP"><em class="i i-doc"></em> Baixar PDF</button>' : ''}</div>
    ${tem && D.falta.length ? `<div class="aviso"><b>Dados que faltam:</b> ${D.falta.join(', ')}. O relatório sai com o que foi informado e avisa os meses que faltam.</div>` : ''}
    ${tem ? `<div id="rPg">${CSS_REL}${html}</div>` : `<div class="empty">Nenhum dado mensal lançado em ${RELM.slice(0, 4)} até este mês.<br><br><button class="pri" id="rL">Lançar dados</button></div>`}`;
@@ -2784,7 +2880,7 @@ async function pdfRel(html, nome) {
   try {
     await libPdf(); w.style.cssText = 'position:fixed;left:-12000px;top:0;width:793px;background:#fff'; w.innerHTML = CSS_REL + html; document.body.appendChild(w);
     await Promise.all([...w.querySelectorAll('img')].map(i => i.complete ? 1 : new Promise(z => { i.onload = i.onerror = z; }))); if (document.fonts) await document.fonts.ready;
-    const v = document.createElement('div'); v.textContent = '.'; const pdf = await html2pdf().set({ margin: 0, html2canvas: { scale: 1 }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(v).toPdf().get('pdf'), ps = [...w.querySelectorAll('.rp')], css = w.querySelector('style').outerHTML;
+    const v = document.createElement('div'); v.textContent = '.'; const pdf = await html2pdf().set({ margin: 0, html2canvas: { scale: 1 }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(v).toPdf().get('pdf'), ps = [...w.querySelectorAll('.rp')], css = [...w.querySelectorAll('style')].map(x => x.outerHTML).join('');
     for (let i = 0; i < ps.length; i++) {
       $('#busyT').textContent = `Gerando PDF… página ${i + 1} de ${ps.length}`; const b = document.createElement('div'); b.innerHTML = css + ps[i].outerHTML;
       const cv = await html2pdf().set({ margin: 0, html2canvas: { scale: 2, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0, windowWidth: document.documentElement.clientWidth }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(b).toCanvas().get('canvas');
