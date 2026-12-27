@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.94';
+const VERSAO_APP = '0.20.95';
 const VERSAO_SERVIDOR = 29;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -4889,7 +4889,7 @@ function respCli(id) {
    <div class="grp">Identificação da empresa</div>${t1}<div class="grp">Setores, funções e atividades · ${c.funcoes.length}</div><div style="overflow:auto">${t2}</div>`;
   ligaVolta(() => tarVer(id)); const limpa = t => t.replace(' class="list"', ' style="border-collapse:collapse"');
   $('#cC1').onclick = () => copiaTabela(limpa(t1)); $('#cC2').onclick = () => copiaTabela(limpa(t2));
-  $('#cP').onclick = () => pdfHtml(`<div class="cdoc">${CSS_DOC}${cabDoc()}<h1>FORMULÁRIO PARA PGR</h1><p><b>1 – Identificação da empresa</b></p>${limpa(t1)}<p><b>2 – Setores, funções e atividades</b></p>${limpa(t2)}</div>`, 'Formulario_cliente_PGR_' + nomeEmp(empresa(r.empresa)).replace(/[^\wÀ-ú]+/g, '_').slice(0, 30) + '.pdf');
+  $('#cP').onclick = () => pdfHtml(`<div class="cdoc">${CSS_DOC}${cabDoc()}<h1>FORMULÁRIO PARA A ELABORAÇÃO DO PGR</h1><p><b>1 – Identificação da empresa</b></p>${limpa(t1)}<p><b>2 – Setores, funções e atividades</b></p>${limpa(t2)}</div>`, 'Formulario_para_elaboracao_do_PGR_' + nomeEmp(empresa(r.empresa)).replace(/[^\wÀ-ú]+/g, '_').slice(0, 30) + '.pdf');
   if ($('#cL')) $('#cL').onclick = async () => { let f; try { f = await call('Baixando…', 'baixarAnexo', S.token, c.logo); } catch (e) { return; } const l = document.createElement('a'); l.href = 'data:' + f.mime + ';base64,' + f.b64; l.download = 'Logomarca.' + (f.mime === 'image/png' ? 'png' : 'jpg'); l.click(); };
   window.scrollTo(0, 0);
 }
