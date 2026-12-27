@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.81';
+const VERSAO_APP = '0.20.82';
 const VERSAO_SERVIDOR = 28;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -200,7 +200,7 @@ async function sincronizar(manual) {
       });
       const res = await api('sincronizar', S.token, { desde, limpeza: (await kv.get('limpeza')) || '', ops: lote.map(f => { const c = Object.assign({}, f); delete c.enviados; return c; }) });
       if (S.token !== tk) return;   // saiu enquanto esperava a resposta: não grava nada no aparelho
-      if (res.backup) await kv.set('backup', S.backup = res.backup);
+      if (res.backup) { const antes = JSON.stringify(S.backup || ''); S.backup = res.backup; if (antes !== JSON.stringify(S.backup) && [mural, administracao].includes(VIEW)) mudou = true; }   // redesenha a tela com a situação que veio agora do servidor
       if (res.limpar) { await umPorVez(() => limpaAparelho(res.limpar)); await carregarMemoria(); mudou = true; continue; }
       await umPorVez(async () => {
       for (const r of res.resultados) {
@@ -6013,8 +6013,9 @@ function limpaCrono() {
     };
   });
 }
-/* situação do backup noturno: [cor, etiqueta, explicação] */
+/* situação do backup noturno: [cor, etiqueta, explicação]. Só vale a que veio do servidor nesta abertura: nada fica guardado no aparelho, para não alarmar com data antiga */
 function sitBk() {
+  if (!S.backup) return ['', '', 'A situação do backup aparece depois de sincronizar.'];
   const b = S.backup || {}, em = b.em ? new Date(b.em).toLocaleString('pt-BR') : '';
   if (!b.ativo) return ['s-ab', 'Backup não programado', 'No editor do Apps Script, execute a função <b>ativarBackup</b> uma vez. Ele passa a rodar todas as noites, entre 22h e 6h.'];
   if (b.erro) return ['s-nc', 'Backup com erro', esc(b.erro) + (em ? ` · última cópia em ${em}` : '')];
@@ -6225,7 +6226,7 @@ async function iniciar() {
   S.user = (await kv.get('user')) || null;
   S.empresaId = (await kv.get('empresa')) || '';
   S.sync.ultima = (await kv.get('ultimaSync')) || '';
-  S.cfg = (await kv.get('cfg')) || {}; S.backup = await kv.get('backup');
+  S.cfg = (await kv.get('cfg')) || {};
   await carregarMemoria(); await lerRasc(); status();
   $$('[data-sync]').forEach(b => b.onclick = () => S.token ? sairTela(telaSync) : null);
   $('#bSair').onclick = () => S.token ? sairTela(sair) : null;
