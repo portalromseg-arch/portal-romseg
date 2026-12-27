@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 32;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 33;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 30;              // sem usar por 30 dias, precisa entrar de novo; cada uso renova
 const TENTATIVAS = 5, MIN_BLOQUEIO = 15;   // senha errada: 5 tentativas e o usuário fica 15 minutos bloqueado
@@ -1072,7 +1072,7 @@ function formPsico(token) {
 /* ---------- questionário psicossocial dos funcionários ----------
    O funcionário abre pelo link, sem login. A resposta fica na aba "Psico" sem nome, data, hora ou aparelho.
    O portal nunca recebe a resposta de uma pessoa: só a contagem enquanto está aberto e, depois de encerrado, o resultado somado.
-   Com menos de MIN_PSICO respostas, no total ou em uma função, o resultado não aparece. */
+   O resultado geral aparece com qualquer número de respostas (há empresas com poucos funcionários). Por função, só com MIN_PSICO respostas ou mais. */
 const MIN_PSICO = 5, QTD_PSICO = 31, MAX_PSICO = 5000;
 const contaPsico_ = id => Number(PropertiesService.getScriptProperties().getProperty('PSI_' + id)) || 0;
 function psiDoLink_(t) {
@@ -1085,7 +1085,7 @@ function psiDoLink_(t) {
 function psicoAbrir(tk) {
   const t = psiDoLink_(tk), e = rows_('Empresas').find(x => x.id === t.r.empresa) || {}, f = lerForm_(t.r.id), vis = {}, l = [];
   ((f && f.funcoes) || []).forEach(x => { const n = String(x.funcao || '').replace(/\s+/g, ' ').trim(), k = normUser_(n); if (n && !vis[k]) { vis[k] = 1; l.push(n); } });
-  return { empresa: e.fantasia || e.razao || '', funcoes: l.sort((a, b) => a.localeCompare(b, 'pt-BR')) };
+  return { poucos: Number(t.d.psi.total) > 0 && Number(t.d.psi.total) < MIN_PSICO, empresa: e.fantasia || e.razao || '', funcoes: l.sort((a, b) => a.localeCompare(b, 'pt-BR')) };
 }
 function psicoEnviar(tk, q) {
   q = q || {}; const t = psiDoLink_(tk), v = Array.isArray(q.resp) ? q.resp.map(Number) : [];
@@ -1124,7 +1124,7 @@ function psicoResultado(token, id) {
   const r = rows_('Registros').find(x => x.id === String(id) && x.modulo === 'tarefa' && x.excluido !== 'Sim'); let d = {}; try { d = JSON.parse(r.json); } catch (e) { }
   if (!d.psi) throw Error('O questionário ainda não foi aberto.');
   if (!d.psi.fim) throw Error('O resultado aparece depois que o questionário for encerrado.');
-  const l = rows_('Psico').filter(x => x.tarefa === r.id); if (l.length < MIN_PSICO) return { n: l.length, pouco: true, min: MIN_PSICO };
+  const l = rows_('Psico').filter(x => x.tarefa === r.id); if (!l.length) return { n: 0, pouco: true, min: 1 };
   const soma = p => { const c = []; for (let i = 0; i < QTD_PSICO; i++) c.push([0, 0, 0, 0, 0, 0]); p.forEach(x => { for (let i = 0; i < QTD_PSICO; i++) c[i][Number(x.resp[i + 1]) || 0]++; }); return c; };   // c[pergunta][0] = preferiu não responder
   const g = {}; l.forEach(x => { const k = normUser_(x.funcao).replace(/\s+/g, ' ') || '?'; (g[k] = g[k] || { nome: x.funcao || 'Função não informada', l: [] }).l.push(x); });
   // funções com poucas respostas vão juntas; se ainda assim forem poucas, a menor das outras entra no grupo, para não dar para descobrir por subtração

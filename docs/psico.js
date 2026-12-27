@@ -33,7 +33,7 @@ function barra() {
 function inicio() {
   const lista = D.funcoes.length > 0, op = D.funcoes.map(f => `<option ${!R.outra && R.funcao === f ? 'selected' : ''}>${esc(f)}</option>`).join('');
   mostra(`<h1>Como está o seu trabalho?</h1><p>${esc(D.empresa)}<br>São ${N} perguntas rápidas. Leva poucos minutos.</p>
-   <div class="psa"><b>Não pedimos o seu nome.</b><br>Nem CPF, nem matrícula. A empresa vê só o resultado somado do grupo, nunca a resposta de uma pessoa.</div>
+   <div class="psa"><b>Não pedimos o seu nome.</b><br>Nem CPF, nem matrícula. A empresa recebe só o resultado somado das respostas.${D.poucos ? '<br><br><b>Como são poucos funcionários, pode dar para perceber quem respondeu.</b> Se não se sentir à vontade em alguma pergunta, use "Prefiro não responder".' : ''}</div>
    <div class="f"><label for="fu">Qual a sua função?</label>${lista ? `<select id="fu"><option value="">Escolha</option>${op}<option value="*" ${R.outra ? 'selected' : ''}>Outra função</option></select>` : ''}<input id="fo" maxlength="80" placeholder="Escreva a sua função" aria-label="Escreva a sua função" value="${esc(R.outra || !lista ? R.funcao : '')}" ${lista && !R.outra ? 'hidden' : ''}></div>
    <div class="f"><label>Há quanto tempo você trabalha nesta empresa?</label><div class="pso" role="group">${P.TEMPO.map((t, i) => `<button data-t="${i + 1}" aria-pressed="${R.tempo === String(i + 1)}">${t}</button>`).join('')}</div></div>
    <button class="psb" id="ir">Começar</button>`);
