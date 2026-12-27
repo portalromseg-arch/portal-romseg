@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.88';
+const VERSAO_APP = '0.20.89';
 const VERSAO_SERVIDOR = 28;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -4228,11 +4228,11 @@ let TRV = { emp: '', aba: 'turma', st: 'Em andamento', q: '', f: 'todos', k: '' 
 function trTela(emp, aba) {
   if (!perm().trei) return toast('Atualize o servidor (Código.gs) para usar os treinamentos.', 5000);
   if (typeof emp === 'string') { if (emp !== TRV.emp) TRV.q = ''; TRV.emp = emp; } if (aba) TRV.aba = aba;
-  const E = TRV.emp, abas = E ? (cfgTr(E).modo !== 'curso' ? [['mat', 'Matriz']] : []).concat([['val', 'Validades']]) : [['turma', 'Turmas']].concat(edTr() ? [['curso', 'Cursos'], ['instr', 'Instrutores']] : [], [['val', 'Vencimentos por empresa']]); if (!abas.some(x => x[0] === TRV.aba)) TRV.aba = abas[0][0];
+  const E = TRV.emp, abas = E ? (cfgTr(E).modo !== 'curso' ? [['mat', 'Matriz']] : []).concat([['val', 'Validades']]) : [['turma', 'Turmas']].concat(edTr() ? [['curso', 'Cursos'], ['instr', 'Instrutores']] : [], [['val', 'Vencimentos por empresa']], edTr() ? [['rel', 'Relatórios']] : []); if (!abas.some(x => x[0] === TRV.aba)) TRV.aba = abas[0][0];
   VIEW = trTela; SUJO = false; if (E) modAt('treinamento'); else menu('cap'); $('#empTopo').textContent = E ? nomeEmp(empresa(E)) : 'Treinamentos';
   $('#view').innerHTML = (E ? topo('Treinamentos da empresa') : `<div class="cab"><div><small>Da proposta ao certificado</small><h1>Treinamentos</h1></div>${edTr() ? '<button class="pri" id="trN">+ Nova turma</button>' : ''}</div>`) + `<div class="abas">${abas.map(([k, t]) => `<button class="${TRV.aba === k ? 'on' : ''}" data-ta="${k}">${t}</button>`).join('')}</div><div id="trC"></div>`;
   if (E) ligaVolta(); if ($('#trN')) $('#trN').onclick = () => trNova('');
-  $$('[data-ta]').forEach(b => b.onclick = () => trTela(undefined, b.dataset.ta)); ({ turma: trTurmas, mat: trMatriz, val: E ? trValEmp : trValGeral, curso: trCursos, instr: trInstr })[TRV.aba](); window.scrollTo(0, 0);
+  $$('[data-ta]').forEach(b => b.onclick = () => trTela(undefined, b.dataset.ta)); ({ turma: trTurmas, mat: trMatriz, val: E ? trValEmp : trValGeral, curso: trCursos, instr: trInstr, rel: trRelat })[TRV.aba](); window.scrollTo(0, 0);
 }
 function trTurmas() {
   const E = TRV.emp, l = trRegs('turma', E).filter(r => empresa(r.empresa) && (TRV.st === 'todas' || r.dados.status === TRV.st) && (!TRV.tq || norm([nomeEmp(empresa(r.empresa)), r.dados.curso].concat((r.dados.participantes || []).map(p => p.nome)).join(' ')).includes(norm(TRV.tq)))).sort((a, b) => TRV.st === 'Em andamento' ? (a.dados.data || a.dados.sug || '9').localeCompare(b.dados.data || b.dados.sug || '9') : (b.dados.data || '').localeCompare(a.dados.data || ''));
@@ -4412,6 +4412,61 @@ function histForm(E, r) {
 }
 
 /* ---------- cadastros ---------- */
+/* ---------- relatório dos treinamentos realizados (administrador e secretária) ----------
+   Entram as turmas com presença confirmada e o treinamento da CIPA concluído no processo. Os lançados no controle de validades sem turma
+   (feitos antes do portal) só entram se a pessoa marcar. Conta como treinado só quem esteve presente. */
+let TRL = null;
+const ORG_REL = [['', 'Data'], ['mes', 'Mês'], ['curso', 'Treinamento'], ['instr', 'Instrutor'], ['emp', 'Empresa']];
+const mesExtRel = d => { const [a, m] = String(d).split('-'); return MESES_EXT[m - 1].replace(/^./, c => c.toUpperCase()) + ' de ' + a; };
+function linhasRel() {
+  return S.empresas.flatMap(e => eventosTr(e.id).map(r => { const d = r.dados, ps = d.participantes || [], c = curso(d.cursoId), turma = d.k === 'turma';
+    const ins = turma ? nomeInstr(d) : r.cipa ? String(((S.registros.find(x => x.id === r.id) || { dados: {} }).dados.treino || {}).instrutor || '').trim() || '—' : '—';
+    return { ini: d.data || '', fim: d.dataFim && d.dataFim !== d.data ? d.dataFim : '', curso: c ? c.dados.nome : d.curso, instr: ins, emp: nomeEmp(e), empId: e.id, carga: Number(String(d.carga || '').replace(',', '.')) || 0, n: turma ? ps.filter(p => p.ok).length : ps.length, antigo: !turma && !r.cipa }; })).filter(x => x.ini);
+}
+function filtraRel(todas) {
+  const f = TRL, ig = (a, b) => !b || chNome(a) === chNome(b);
+  return todas.filter(x => (f.antigos || !x.antigo) && (!f.de || (x.fim || x.ini) >= f.de) && (!f.ate || x.ini <= f.ate) && ig(x.curso, f.curso) && ig(x.instr, f.instr) && (!f.emp || x.empId === f.emp)).sort((a, b) => a.ini.localeCompare(b.ini) || a.emp.localeCompare(b.emp, 'pt-BR'));
+}
+const somaRel = l => ({ t: l.length, n: l.reduce((a, x) => a + x.n, 0), h: Math.round(l.reduce((a, x) => a + x.carga, 0) * 10) / 10, e: new Set(l.map(x => x.empId)).size });
+const numRel = v => Number(v).toLocaleString('pt-BR');
+function gruposRel(l) {
+  const o = TRL.org; if (!o) return [['', l]];
+  const g = {}; l.forEach(x => { const k = o === 'mes' ? x.ini.slice(0, 7) : o === 'emp' ? x.emp + '|' + x.empId : chNome(x[o]); (g[k] = g[k] || { t: o === 'mes' ? mesExtRel(x.ini) : o === 'emp' ? x.emp : x[o], l: [] }).l.push(x); });
+  return Object.keys(g).sort((a, b) => a.localeCompare(b, 'pt-BR')).map(k => [g[k].t === '—' ? 'Instrutor não informado' : g[k].t, g[k].l]);
+}
+const perRel = x => fmtD(x.ini) + (x.fim ? ' a ' + fmtD(x.fim) : ''), cargaRel = x => x.carga ? numRel(x.carga) + ' h' : '—', plRel = (n, u, v) => `${numRel(n)} ${n === 1 ? u : v}`;
+const subRel = l => { const s = somaRel(l); return `${plRel(s.t, 'treinamento', 'treinamentos')} · ${plRel(s.n, 'pessoa treinada', 'pessoas treinadas')} · ${numRel(s.h)} h`; };
+function trRelat() {
+  if (!edTr()) return trTurmas();
+  TRL = TRL || { de: hoje().slice(0, 4) + '-01-01', ate: hoje(), curso: '', instr: '', emp: '', org: '', antigos: false };
+  const todas = linhasRel(), f = TRL, un = l => { const v = {}; l.forEach(x => { if (x && x !== '—' && !v[chNome(x)]) v[chNome(x)] = x; }); return Object.values(v).sort((a, b) => a.localeCompare(b, 'pt-BR')); };
+  const op = (l, s, t) => `<option value="">${t}</option>` + l.map(([v, n]) => `<option value="${esc(v)}" ${v === s ? 'selected' : ''}>${esc(n)}</option>`).join(''), emps = {}; todas.forEach(x => emps[x.empId] = x.emp);
+  const cs = un(todas.map(x => x.curso).concat(cursos().map(c => c.dados.nome))), is = un(todas.map(x => x.instr).concat(instrutores().map(i => i.dados.nome)));
+  $('#trC').innerHTML = `<div class="sec"><h2>Treinamentos realizados</h2><div class="in">
+    <div class="f c6"><label for="lDe">Período: de</label><input type="date" id="lDe" data-l="de" value="${esc(f.de)}"></div><div class="f c6"><label for="lAt">até</label><input type="date" id="lAt" data-l="ate" value="${esc(f.ate)}"></div>
+    <div class="f c6"><label for="lCu">Treinamento</label><select id="lCu" data-l="curso">${op(cs.map(x => [x, x]), f.curso, 'Todos os treinamentos')}</select></div><div class="f c6"><label for="lIn">Instrutor</label><select id="lIn" data-l="instr">${op(is.map(x => [x, x]), f.instr, 'Todos os instrutores')}</select></div>
+    <div class="f c6"><label for="lEm">Empresa</label><select id="lEm" data-l="emp">${op(Object.keys(emps).map(k => [k, emps[k]]).sort((a, b) => a[1].localeCompare(b[1], 'pt-BR')), f.emp, 'Todas as empresas')}</select></div><div class="f c6"><label for="lOr">Organizar por</label><select id="lOr" data-l="org">${ORG_REL.map(([v, n]) => `<option value="${v}" ${v === f.org ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+    <div class="f c12"><div class="opts"><label><input type="checkbox" id="lAn" ${f.antigos ? 'checked' : ''}>Incluir treinamentos lançados sem turma, feitos antes do portal</label></div></div></div></div><div id="lR"></div>`;
+  const mostra = () => {
+    const erro = f.de && f.ate && f.ate < f.de, l = erro ? [] : filtraRel(todas), s = somaRel(l);
+    $('#lR').innerHTML = `<div class="cards">${[[s.t, 'Treinamentos'], [s.n, 'Pessoas treinadas'], [s.h, 'Horas de treinamento'], [s.e, 'Empresas']].map(([n, t]) => `<div class="card"><b>${numRel(n)}</b><span>${t}</span></div>`).join('')}</div>
+     <div class="toolbar"><div style="flex:1" class="hint">Uma pessoa que fez mais de um treinamento conta uma vez em cada um.</div><button class="pri" id="lP" ${l.length ? '' : 'disabled'}><em class="i i-doc"></em> Gerar relatório em PDF</button></div>
+     ${l.length ? gruposRel(l).map(([t, g]) => `${t ? `<div class="grp" style="margin-bottom:4px">${esc(t)}</div><p class="hint" style="margin:0 0 10px">${subRel(g)}</p>` : ''}<div style="overflow:auto"><table class="list"><thead><tr><th>Data</th><th>Treinamento</th><th>Empresa</th><th class="hide-m">Instrutor</th><th class="hide-m">Carga</th><th>Treinados</th></tr></thead><tbody>${g.map(x => `<tr><td style="white-space:nowrap">${fmtD(x.ini)}${x.fim ? '<br><span class="hint">até ' + fmtD(x.fim) + '</span>' : ''}</td><td><b>${esc(x.curso)}</b></td><td>${esc(x.emp)}</td><td class="hide-m">${esc(x.instr)}</td><td class="hide-m">${cargaRel(x)}</td><td>${numRel(x.n)}</td></tr>`).join('')}</tbody></table></div>`).join('')
+      : `<div class="empty">${erro ? 'A data final não pode ser antes da inicial.' : 'Nenhum treinamento realizado com estes filtros. Só entram as turmas com presença confirmada.'}</div>`}`;
+    $('#lP').onclick = () => pdfRelTr(l);
+  };
+  $$('#trC [data-l]').forEach(x => x.onchange = () => { f[x.dataset.l] = x.value; mostra(); }); $('#lAn').onchange = e => { f.antigos = e.target.checked; mostra(); }; mostra();
+}
+function pdfRelTr(l) {
+  const f = TRL, s = somaRel(l), li = (a, b) => `<div><small>${a}</small><b>${b}</b></div>`;
+  const per = f.de && f.ate ? `${fmtD(f.de)} a ${fmtD(f.ate)}` : f.de ? 'A partir de ' + fmtD(f.de) : f.ate ? 'Até ' + fmtD(f.ate) : 'Todo o período';
+  return pdfHtml(`<div class="insp">${CSS_INSP}<style>.insp .ivt{page-break-inside:auto}.insp .ivt .d{text-align:right}</style><div class="ih"><img src="img/logo-doc.png"><div style="flex:1"><div class="ik">Romseg · Segurança e Saúde do Trabalho</div><h1>Relatório de treinamentos realizados</h1></div></div>
+   <div class="igrid">${li('Período', per)}${li('Treinamento', esc(f.curso || 'Todos'))}${li('Instrutor', esc(f.instr || 'Todos'))}${li('Empresa', esc(f.emp ? nomeEmp(empresa(f.emp)) : 'Todas'))}</div>
+   <div class="igrid">${li('Treinamentos', numRel(s.t))}${li('Pessoas treinadas', numRel(s.n))}${li('Horas de treinamento', numRel(s.h))}${li('Empresas atendidas', numRel(s.e))}</div>
+   ${gruposRel(l).map(([t, g]) => `${t ? `<div style="page-break-inside:avoid" class="pq"><h2 style="margin:14px 0 0">${esc(t)}</h2><div style="font-size:8.5pt;color:#5d6b66">${subRel(g)}</div></div>` : ''}<table class="ivt"><tr><th style="width:${g.some(x => x.fim) ? 17 : 9}%">Data</th><th style="width:27%">Treinamento</th><th>Empresa</th><th style="width:18%">Instrutor</th><th class="d" style="width:7%">Carga</th><th class="d" style="width:8%">Treinados</th></tr>${g.map(x => `<tr><td style="white-space:nowrap">${perRel(x)}</td><td><b>${esc(x.curso)}</b></td><td>${esc(x.emp)}</td><td>${esc(x.instr)}</td><td class="d">${cargaRel(x)}</td><td class="d">${numRel(x.n)}</td></tr>`).join('')}</table>`).join('')}
+   <p style="font-size:8pt;color:#5d6b66;margin:10px 0 0">Conta como treinado só quem teve a presença confirmada. Uma pessoa que fez mais de um treinamento conta uma vez em cada um.</p><div class="irod">Emitido em ${fmtD(hoje())} por ${esc(S.user.nome)} · Portal ROMSEG</div></div>`,
+   'Relatorio_de_treinamentos_' + [f.de, f.ate].filter(Boolean).join('_a_') + '.pdf', true);
+}
 function trCursos() {
   $('#trC').innerHTML = `<div class="toolbar"><div class="sp"></div><button class="pri" id="cN">+ Curso</button></div><div style="overflow:auto"><table class="list"><thead><tr><th>Curso</th><th>Carga horária</th><th>Validade</th></tr></thead><tbody>${cursos().map(c => `<tr class="cl" data-c="${esc(c.id)}"><td><b>${esc(c.dados.nome)}</b></td><td>${c.dados.carga ? esc(c.dados.carga) + ' h' : '—'}</td><td>${+c.dados.meses ? c.dados.meses + ' meses' : c.dados.meses === 0 ? 'Não vence' : '<span class="tag s-ab">A definir</span>'}</td></tr>`).join('')}</tbody></table></div>`;
   $('#cN').onclick = () => cursoForm(); $$('tr[data-c]').forEach(t => t.onclick = () => cursoForm(t.dataset.c));
