@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 36;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 37;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 30;              // sem usar por 30 dias, precisa entrar de novo; cada uso renova
 const TENTATIVAS = 5, MIN_BLOQUEIO = 15;   // senha errada: 5 tentativas e o usuário fica 15 minutos bloqueado
@@ -556,7 +556,9 @@ function soMinhasAcoes_(u, ex, o) {
   let a, b; try { a = JSON.parse(ex.json || '{}'); b = JSON.parse(JSON.stringify(o.dados || {})); } catch (e) { return false; }
   const livre = (x, campos) => { campos.forEach(c => delete x[c]); }, igual = v => JSON.stringify(v, (c, y) => y && typeof y === 'object' && !Array.isArray(y) ? Object.keys(y).sort().reduce((n, z) => { n[z] = y[z]; return n; }, {}) : y);
   const st = ['Aberta', 'Pendente', 'Em andamento', 'Concluída'];
-  if (ex.modulo === 'plano') { if (!meu(a.responsavel) || st.indexOf(b.status) < 0) return false; livre(a, ['status', 'conclusao']); livre(b, ['status', 'conclusao']); return igual(a) === igual(b); }
+  if (ex.modulo === 'plano') { if (!meu(a.responsavel) || st.indexOf(b.status) < 0) return false;
+    const x = a.anexos || [], y = b.anexos || []; if (!Array.isArray(y) || y.length > 10 || !x.every((f, i) => igual(f) === igual(y[i]))) return false;   // evidências: o responsável acrescenta, mas não retira as que já estavam
+    livre(a, ['status', 'conclusao', 'anexos']); livre(b, ['status', 'conclusao', 'anexos']); return igual(a) === igual(b); }
   if (!k || !Array.isArray(a[k]) || !Array.isArray(b[k]) || a[k].length !== b[k].length) return false;
   let n = 0;
   a[k].forEach((x, i) => { const y = b[k][i]; if (x && y && x.acao && meu(x.resp) && st.indexOf(y.status) >= 0) { n++; livre(x, ['status', 'feitaEm']); livre(y, ['status', 'feitaEm']); } });
@@ -1364,11 +1366,11 @@ function salvarMidia_(u, op) {
   const msg = /^msg:/.test(String(op.registro || ''));   // anexo de mensagem: 'msg:quem enviou:quem recebe'
   if (msg && String(op.registro).split(':')[1] !== u.id) throw Error('Sem permissão.');
   if ((msg ? Object.keys(ANEXOS_).map(k => ANEXOS_[k]) : ['image/jpeg', 'image/png', 'application/pdf']).indexOf(mime) < 0) throw Error('Tipo de arquivo não aceito.');
-  const vis = /^(visita|dds):/.test(String(op.registro || ''));   // foto ou PDF da visita técnica ou do DDS: PDF de até 10 MB
+  const vis = /^(visita|dds|plano):/.test(String(op.registro || ''));   // foto ou PDF da visita técnica, do DDS ou da ação do plano: PDF de até 10 MB
   if (b64.length > (msg || (vis && mime === 'application/pdf') ? 14000000 : 700000) || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) throw Error('Arquivo inválido ou muito grande.');
   if (rows_('Midias').some(x => x.chave === chave)) return {};          // já recebida (reenvio)
   const blob = Utilities.newBlob(Utilities.base64Decode(b64), mime, (vis || msg) && op.nome ? limpaNome_(op.nome) : chave + (EXT_[mime] || ''));
-  let pasta = pastaMidias_(); if (vis) { const e = rows_('Empresas').find(x => x.id === String(op.registro).split(':')[1]); if (e) pasta = subPasta_(subPasta_(pasta, limpaNome_((e.fantasia || e.razao || 'Sem empresa') + (e.codigo ? ' (cód. ' + e.codigo + ')' : ''))), /^dds:/.test(op.registro) ? 'DDS e campanhas' : 'Visitas'); }
+  let pasta = pastaMidias_(); if (vis) { const e = rows_('Empresas').find(x => x.id === String(op.registro).split(':')[1]); if (e) pasta = subPasta_(subPasta_(pasta, limpaNome_((e.fantasia || e.razao || 'Sem empresa') + (e.codigo ? ' (cód. ' + e.codigo + ')' : ''))), /^dds:/.test(op.registro) ? 'DDS e campanhas' : /^plano:/.test(op.registro) ? 'Plano de ação' : 'Visitas'); }
   if (msg) pasta = subPasta_(pasta, 'Mensagens');
   const arq = pasta.createFile(blob);
   append_('Midias', { chave: chave, arquivo: arq.getId(), registro: String(op.registro || ''), mime: mime, criado: agora_(), criadoPor: u.login });

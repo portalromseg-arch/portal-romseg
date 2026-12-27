@@ -3,8 +3,8 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.22.1';
-const VERSAO_SERVIDOR = 36;   // versão do Codigo.gs que este app espera
+const VERSAO_APP = '0.22.2';
+const VERSAO_SERVIDOR = 37;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -829,13 +829,16 @@ function abreAcao(id, i, volta) {
   r.modulo === 'rio' ? acaoRio(r, +i) : r.modulo === 'auditoria' ? acaoAud(r, +i) : planoForm(r, volta);
 }
 /* relatório do plano de ação da empresa aberta, com o que estiver filtrado na tela: PDF ou impressão */
-function montaPlano(l) {
+const evidDe = x => x.r.modulo === 'plano' ? x.r.dados.anexos || [] : [];
+/* miniaturas das fotos de evidência, para o PDF e a impressão */
+async function fotosPlano(l) { const ks = l.flatMap(evidDe).filter(a => !/pdf/.test(a.mime)).map(a => a.chave), f = {}; if (!ks.length) return f; busy(true, 'Abrindo fotos…'); try { for (let i = 0; i < ks.length; i += 4) { const p = ks.slice(i, i + 4), m = await obterMidias(p); for (const k of p) if (m[k]) f[k] = await fotoRel(m[k], 520); } } catch (e) { } finally { busy(false); } return f; }
+function montaPlano(l, f = {}) {
   const e = empresa(S.empresaId) || {}, li = (a, b) => `<div><small>${a}</small><b>${b}</b></div>`, sit = a => atrasada(a) ? 'Atrasada' : a.status || 'Aberta', q = s => l.filter(x => sit(x.a) === s).length, cor = { 'Atrasada': 'NC', 'Concluída': 'C', 'Aberta': 'AV' };
   return `<div class="insp">${CSS_INSP}<style>.insp .ivt{page-break-inside:auto}.insp .ivt td{vertical-align:top}.insp .ivt tr{page-break-inside:avoid}</style><div class="ih"><img src="img/logo-doc.png"><div style="flex:1"><div class="ik">Romseg · Segurança e Saúde do Trabalho</div><h1>Plano de ação integrado</h1></div></div>
    <div class="igrid"><div style="flex:2"><small>Empresa</small><b>${esc(e.razao || nomeEmp(e))}</b>${e.cnpj ? `<div style="font-size:8pt;color:#5d6b66">CNPJ ${esc(e.cnpj)}</div>` : ''}</div>${li('Situação em', fmtD(hoje()))}${li('Ações incluídas', FILTRO_PLANO[PF])}${PQ.trim() ? li('Busca', esc(PQ.trim())) : ''}</div>
    <div class="igrid">${li('Ações', l.length)}${li('Abertas', q('Aberta'))}${li('Em andamento', q('Em andamento'))}${li('Atrasadas', q('Atrasada'))}${li('Concluídas', q('Concluída'))}</div>
    <table class="ivt"><tr><th style="width:4%">Nº</th><th>Ação</th><th style="width:21%">Origem</th><th style="width:15%">Responsável</th><th style="width:9%">Prazo</th><th style="width:9%">Concluída</th><th style="width:11%">Situação</th></tr>
-   ${l.map((x, i) => { const a = x.a, s = sit(a); return `<tr><td>${String(i + 1).padStart(2, '0')}</td><td><b>${esc(a.acao)}</b>${a.obs ? `<div style="color:#5d6b66;font-size:8pt">${esc(a.obs).replace(/\n/g, '<br>')}</div>` : ''}</td><td>${esc(a.origem) || '—'}</td><td>${esc(a.responsavel) || '—'}</td><td style="white-space:nowrap">${fmtD(a.prazo) || '—'}</td><td style="white-space:nowrap">${s === 'Concluída' && fmtD(x.feita) || '—'}</td><td><span class="ich ${cor[s] || ''}">${esc(s)}</span></td></tr>`; }).join('')}</table>
+   ${l.map((x, i) => { const a = x.a, s = sit(a); return `<tr><td>${String(i + 1).padStart(2, '0')}</td><td><b>${esc(a.acao)}</b>${a.obs ? `<div style="color:#5d6b66;font-size:8pt">${esc(a.obs).replace(/\n/g, '<br>')}</div>` : ''}${(ev => ev.length ? `<div style="color:#5d6b66;font-size:8pt;margin-top:4px">Evidências:${ev.filter(y => !f[y.chave]).map(y => ' ' + esc(y.nome)).join(';')}</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px">${ev.filter(y => f[y.chave]).map(y => `<img src="${f[y.chave]}" alt="" style="max-width:170px;max-height:115px;border-radius:4px">`).join('')}</div>` : '')(evidDe(x))}</td><td>${esc(a.origem) || '—'}</td><td>${esc(a.responsavel) || '—'}</td><td style="white-space:nowrap">${fmtD(a.prazo) || '—'}</td><td style="white-space:nowrap">${s === 'Concluída' && fmtD(x.feita) || '—'}</td><td><span class="ich ${cor[s] || ''}">${esc(s)}</span></td></tr>`; }).join('')}</table>
    <div class="irod">Emitido em ${fmtD(hoje())} por ${esc(S.user.nome)} · Portal ROMSEG</div></div>`;
 }
 function plano() {
@@ -855,14 +858,14 @@ function plano() {
     ${lista.length ? '<button id="plI"><em class="i i-print"></em> Imprimir</button><button id="plP"><em class="i i-doc"></em> Gerar PDF</button>' : ''}${perm().lancar ? '<button class="pri" id="bNova">+ Nova ação</button>' : ''}
    </div>
    ${lista.length ? `<div style="overflow:auto"><table class="list"><thead><tr><th>Ação</th><th class="hide-m">Origem</th><th class="hide-m">Responsável</th><th>Prazo</th><th>Situação</th></tr></thead><tbody>
-    ${lista.map(x => { const a = x.a, r = x.r; return `<tr class="cl" data-id="${esc(r.id)}" data-i="${['rio', 'auditoria', 'comportamental', 'extintor'].includes(x.tipo) ? x.i : ''}"><td>${esc(a.acao)}${r._pendente ? ' <span class="tag s-na" title="Ainda não enviada ao servidor"><em class="i i-relogio"></em></span>' : ''}</td><td class="hide-m">${esc(a.origem) || '—'}</td><td class="hide-m">${esc(a.responsavel) || '—'}</td>
+    ${lista.map(x => { const a = x.a, r = x.r; return `<tr class="cl" data-id="${esc(r.id)}" data-i="${['rio', 'auditoria', 'comportamental', 'extintor'].includes(x.tipo) ? x.i : ''}"><td>${esc(a.acao)}${r._pendente ? ' <span class="tag s-na" title="Ainda não enviada ao servidor"><em class="i i-relogio"></em></span>' : ''}${(evidDe(x)).length ? `<br><span class="hint"><em class="i i-clipe" style="width:14px;height:14px"></em> ${evidDe(x).length === 1 ? '1 evidência' : evidDe(x).length + ' evidências'}</span>` : ''}</td><td class="hide-m">${esc(a.origem) || '—'}</td><td class="hide-m">${esc(a.responsavel) || '—'}</td>
      <td class="${atrasada(a) ? 'late' : ''}" style="white-space:nowrap">${fmtD(a.prazo) || '—'}</td><td><span class="tag ${tag(a)}">${atrasada(a) ? 'Atrasada' : esc(a.status)}</span></td></tr>`; }).join('')}
    </tbody></table></div>` : `<div class="empty">${todas.length ? 'Nenhuma ação neste filtro.' : 'Nenhuma ação cadastrada para esta empresa.'}</div>`}`;
   ligaVolta();
   $('#fP').onchange = e => { PF = e.target.value; plano(); };
   $('#q').oninput = e => { PQ = e.target.value; const p = e.target.selectionStart; plano(); $('#q').focus(); $('#q').setSelectionRange(p, p); };
   if ($('#bNova')) $('#bNova').onclick = () => planoForm();
-  if ($('#plP')) { $('#plP').onclick = () => pdfHtml(montaPlano(lista), 'Plano_de_acao_' + nomeEmp(empresa(S.empresaId)).replace(/[^\wÀ-ú]+/g, '_').slice(0, 40) + '_' + hoje() + '.pdf', true); $('#plI').onclick = () => imprimir('<style>@page{size:A4 landscape}</style>' + montaPlano(lista)); }
+  if ($('#plP')) { $('#plP').onclick = async () => pdfHtml(montaPlano(lista, await fotosPlano(lista)), 'Plano_de_acao_' + nomeEmp(empresa(S.empresaId)).replace(/[^\wÀ-ú]+/g, '_').slice(0, 40) + '_' + hoje() + '.pdf', true); $('#plI').onclick = async () => imprimir('<style>@page{size:A4 landscape}</style>' + montaPlano(lista, await fotosPlano(lista))); }
   $$('tr[data-id]').forEach(tr => tr.onclick = () => abreAcao(tr.dataset.id, tr.dataset.i));
   window.scrollTo(0, 0);
 }
@@ -872,10 +875,13 @@ function acaoPend(x, volta) {
   dialogo(`<h3 style="margin-top:0">Ação</h3><p class="hint" style="margin-bottom:4px">${esc(nomeEmp(empresa(r.empresa)))} · ${esc(fonteAc(x))}</p><p style="margin-top:0"><b>${esc(a.acao)}</b></p>
    <p class="hint">Responsável: ${esc(a.responsavel) || '—'} · Prazo: ${fmtD(a.prazo) || 'sem prazo'} · Pedida por ${esc(nomeUsr(r.criadoPorId))}</p>
    <div class="f"><label>Situação</label><select id="aSt" ${pode ? '' : 'disabled'}>${ST_PLANO.map(t => `<option ${(a.status || 'Aberta') === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+   ${r.modulo === 'plano' ? htmlEvid(pode, 'margin-top:14px') : ''}
    <div class="dlgbar"><button id="aF">Fechar</button><button id="aR">Abrir a origem</button>${pode ? '<button id="aS">Salvar</button>' + (a.status === 'Concluída' ? '' : '<button class="pri" id="aC">Concluir</button>') : ''}</div>`, fim => {
+    const evid = r.modulo === 'plano' ? ligaEvid(r.dados.anexos, pode, !podeEditar(r)) : null; let indo = false;
     const grava = async st => {
+      if (indo) return; indo = true;
       const n = S.registros.find(y => y.id === r.id), d = JSON.parse(JSON.stringify(n.dados));
-      if (r.modulo === 'plano') { d.status = st; d.conclusao = st === 'Concluída' ? d.conclusao || hoje() : ''; }
+      if (r.modulo === 'plano') { d.status = st; d.conclusao = st === 'Concluída' ? d.conclusao || hoje() : ''; const l = await evid(r.empresa); if (l.length || d.anexos) d.anexos = l; }
       else { const p = (d[LISTA_ACOES[r.modulo]] || [])[x.i]; if (!p || p.acao !== a.acao) { fim(); toast('Este registro mudou. Abra a ação de novo.', 5000); return volta(); } p.status = ['auditoria', 'comportamental', 'extintor'].includes(r.modulo) ? st : ST_PARA_RIO(st); }
       fim(); await salvarRegistro(r.modulo, r.id, n.data, d); toast(st === 'Concluída' ? 'Ação concluída' : 'Situação atualizada'); volta();
     };
@@ -912,6 +918,21 @@ function acaoAud(r, i) {
     };
   });
 }
+/* Evidências da ação do plano (fotos e PDFs, dados.anexos). fixo: quem só responde pela ação acrescenta, mas não retira o que já estava */
+const htmlEvid = (pode, sty) => `<div class="f c12" style="${sty || ''}"><label>Evidências (opcional)</label><div id="eL"></div>${pode ? '<div class="cbtns" style="margin-top:6px"><label class="btn sm"><em class="i i-camera"></em> Tirar foto<input type="file" accept="image/*" capture="environment" data-ea hidden></label><label class="btn sm"><em class="i i-clipe"></em> Anexar imagem ou PDF<input type="file" accept="image/*,.pdf,application/pdf" multiple data-ea hidden></label></div>' : ''}</div>`;
+function ligaEvid(ini, pode, fixo, mudou) {
+  const anx = (ini || []).slice(), n0 = fixo ? anx.length : 0;
+  const mostra = () => { const cx = $('#eL'); if (!cx) return; cx.innerHTML = anx.length ? anx.map((a, i) => anexosVis({ anexos: [a] }, pode && i >= n0)).join('') : pode ? '' : '<span class="hint">Nenhuma evidência anexada.</span>';
+    let j = n0; cx.querySelectorAll('[data-at]').forEach(b => { const i = j++; b.onclick = () => { anx.splice(i, 1); mostra(); mudou && mudou(); }; }); cx.querySelectorAll('[data-av=""]').forEach(b => b.disabled = true); }; mostra();
+  $$('[data-ea]').forEach(el => el.onchange = async ev => { ev.stopPropagation(); const fs = [...el.files]; el.value = '';
+    if (S.versaoServ && S.versaoServ < 37) return toast('Para anexar evidências, atualize antes o servidor (Código.gs, versão 37).', 6000);
+    for (const f of fs) { if (anx.length >= 10) { toast('São até 10 arquivos por ação.', 4000); break; } const pdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+      if (pdf && f.size > 10e6) { toast(`${f.name}: o PDF precisa ter até 10 MB.`, 5000); continue; } busy(true, 'Preparando arquivo…');
+      try { const b64 = pdf ? await lerB64(f) : await prepararFoto(f); if (pdf && !b64.startsWith('JVBER')) throw Error(`${f.name} não é um PDF válido.`); let i = 1; while (anx.some(a => a.nome === `Evidência ${i}.jpg`)) i++;
+        anx.push({ chave: '', nome: pdf ? f.name.slice(0, 90) : `Evidência ${i}.jpg`, mime: pdf ? 'application/pdf' : 'image/jpeg', _b64: b64 }); mudou && mudou(); } catch (e) { toast(e.message || 'Não foi possível ler o arquivo.', 5000); } finally { busy(false); } }
+    mostra(); });
+  return async emp => { const l = []; for (const a of anx) l.push(a._b64 ? { chave: await guardarMidia(a._b64, a.mime, 'plano:' + emp, `Ação ${hoje()} - ${a.nome}`), nome: a.nome, mime: a.mime, por: S.user.nome, em: hoje() } : a); return l; };
+}
 function planoForm(r, volta = plano) {
   VIEW = null; SUJO = false;
   const a = r ? r.dados : { status: 'Aberta' };
@@ -923,12 +944,13 @@ function planoForm(r, volta = plano) {
    <div class="f c4"><label>Prazo</label><input type="date" name="prazo" value="${esc(a.prazo)}"></div>
    <div class="f c4"><label>Situação</label><select name="status">${ST_PLANO.map(s => `<option ${a.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
    <div class="f c4"><label>Concluída em</label><input type="date" name="conclusao" value="${esc(a.conclusao)}"></div>
-   <div class="f c12"><label>Observações / evidência</label><textarea name="obs">${esc(a.obs)}</textarea></div>
+   <div class="f c12"><label>Observações</label><textarea name="obs">${esc(a.obs)}</textarea></div>
+   ${htmlEvid(pode)}
    ${r ? `<div class="c12 hint">Criada por ${esc(r.criadoPor)}${r.atualizadoPor ? ' · última alteração: ' + esc(r.atualizadoPor) : ''}${r._pendente ? ' · <b>aguardando envio ao servidor</b>' : ''}</div>` : ''}
   </div></div>
   <div class="formbar">${r && perm().excluir ? '<button type="button" class="dan" id="bDel">Excluir</button>' : ''}<div style="flex:1"></div><button type="button" id="bV">Voltar</button>${pode ? '<button class="pri">Salvar</button>' : ''}</div></form>`;
   if (!pode) $$('#fA input,#fA textarea,#fA select').forEach(x => x.disabled = true);
-  const f = $('#fA');
+  const f = $('#fA'), evid = ligaEvid(a.anexos, pode, false, () => { SUJO = true; });
   f.oninput = () => { SUJO = true; };
   f.status.onchange = () => { if (f.status.value === 'Concluída' && !f.conclusao.value) f.conclusao.value = hoje(); SUJO = true; };
   ligaVolta(volta); $('#bV').onclick = () => sairTela(volta);
@@ -936,6 +958,7 @@ function planoForm(r, volta = plano) {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(f));
     if (!d.acao.trim()) return toast('Descreva a ação.');
+    const b = f.querySelector('.formbar .pri'); if (b.disabled) return; b.disabled = true; const l = await evid(r ? r.empresa : S.empresaId); if (l.length || a.anexos) d.anexos = l;
     await salvarRegistro('plano', r && r.id, hoje(), d);
     SUJO = false; toast(navigator.onLine ? 'Ação salva' : 'Ação salva no aparelho. Será enviada quando houver internet.', 4000); volta();
   };
