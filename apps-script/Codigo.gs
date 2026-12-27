@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 29;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 30;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 30;              // sem usar por 30 dias, precisa entrar de novo; cada uso renova
 const TENTATIVAS = 5, MIN_BLOQUEIO = 15;   // senha errada: 5 tentativas e o usuário fica 15 minutos bloqueado
@@ -70,9 +70,9 @@ function podeVer_(u, modulo, dados) {
 }
 const TAREFAS = { pgr: ['visita', 'formcli', 'psico', 'elab', 'aprov'] };
 /* etapas de um processo: as do PGR são fixas; as dos outros tipos vêm gravadas no próprio processo (dados.modelo) */
-const etapasProc_ = d => TAREFAS[d.tipo] || (d.tipo === 'mod' && d.modelo && Array.isArray(d.modelo.etapas) ? d.modelo.etapas.map(x => String((x || {}).k)) : null);
+const etapasProc_ = d => TAREFAS[d.tipo] ? ((d.etapas || {}).solic ? ['solic'] : []).concat(TAREFAS[d.tipo]) : (d.tipo === 'mod' && d.modelo && Array.isArray(d.modelo.etapas) ? d.modelo.etapas.map(x => String((x || {}).k)) : null);
 /* responsável por uma etapa. Processo antigo, sem o campo: o técnico; no questionário, a secretária; na aprovação, o administrador */
-const respEtapa_ = (d, k, u) => { const q = ((d.etapas || {})[k] || {}).resp; return q ? q === u.id : k === 'psico' ? PERM[u.perfil].tar === 'psico' : k === 'aprov' ? false : d.tecnico === u.id; };
+const respEtapa_ = (d, k, u) => { const q = ((d.etapas || {})[k] || {}).resp; return q ? q === u.id : k === 'psico' ? PERM[u.perfil].tar === 'psico' : k === 'aprov' || k === 'solic' ? false : d.tecnico === u.id; };
 const respNoProc_ = (todos, id, ks, u) => { const t = todos.find(x => x.id === String(id) && x.modulo === 'tarefa' && x.excluido !== 'Sim'); try { const d = JSON.parse(t.json); return ks.some(k => respEtapa_(d, k, u)); } catch (e) { return false; } };
 
 /* ===================== INSTALAÇÃO ===================== */
