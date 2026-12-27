@@ -73,6 +73,8 @@ function podeVer_(u, modulo, dados) {
 const TAREFAS = { pgr: ['visita', 'formcli', 'psico', 'elab', 'aprov'] };
 /* etapas de um processo: vêm gravadas no próprio processo (dados.modelo); o PGR que nunca foi editado usa as etapas padrão */
 const etapasProc_ = d => (d.tipo === 'pgr' && d.modelo && Array.isArray(d.modelo.etapas)) ? d.modelo.etapas.map(x => String((x || {}).k)) : TAREFAS[d.tipo] ? ((d.etapas || {}).solic ? ['solic'] : []).concat(TAREFAS[d.tipo]) : (d.tipo === 'mod' && d.modelo && Array.isArray(d.modelo.etapas) ? d.modelo.etapas.map(x => String((x || {}).k)) : null);
+/* quem cria e edita processos: o administrador e a secretária */
+const gereProc_ = u => PERM[u.perfil].admin || PERM[u.perfil].tar === 'psico';
 /* responsável por uma etapa. Processo antigo, sem o campo: o técnico; no questionário, a secretária; na aprovação, o administrador */
 const respEtapa_ = (d, k, u) => { const q = ((d.etapas || {})[k] || {}).resp; return q ? q === u.id : k === 'psico' ? PERM[u.perfil].tar === 'psico' : k === 'aprov' || k === 'solic' ? false : d.tecnico === u.id; };
 const respNoProc_ = (todos, id, ks, u) => { const t = todos.find(x => x.id === String(id) && x.modulo === 'tarefa' && x.excluido !== 'Sim'); try { const d = JSON.parse(t.json); return ks.some(k => respEtapa_(d, k, u)); } catch (e) { return false; } };
@@ -864,19 +866,25 @@ function assinaturaComunicado(token, a) {
 function salvarTarefa_(u, o, ex, todos) {
   const adm = PERM[u.perfil].admin, tec = PERM[u.perfil].tar === true, d0 = o.dados || {}; let d = d0, ant = {};
   if (d0.k === 'modelo' || o.empresa === '*') return salvarModeloProc_(u, o, ex, todos);
-  if (!ex && !adm) throw Error('Só o administrador cria processos.');
+  const ger = gereProc_(u); if (!ex && !ger) throw Error('Só o administrador ou a secretária cria processos.');
   if (ex && (o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
   if (ex) { try { ant = JSON.parse(ex.json || '{}'); } catch (e) { } }
   if (ex && (ant.k === 'modelo' || ant.tipo !== d.tipo)) throw Error('Tipo de processo inválido.');
-  const edita = !!ex && adm && !!d.modelo && JSON.stringify(d.modelo) !== JSON.stringify(ant.modelo);   // o administrador mudou as etapas deste processo
+  const edita = !!ex && ger && !!d.modelo && JSON.stringify(d.modelo) !== JSON.stringify(ant.modelo);   // o administrador mudou as etapas deste processo
   if (d.modelo && (!ex || edita)) { validaModelo_(d.modelo); if (d.tipo === 'pgr') validaPgr_(d.modelo); d.modelo = { nome: String(d.modelo.nome).trim(), etapas: d.modelo.etapas.map(x => ({ k: x.k, nome: String(x.nome).trim() })) }; }
   else if (ex) { if (ant.modelo) d.modelo = ant.modelo; else delete d.modelo; }
   const ks = etapasProc_(edita ? d : ex ? ant : d); if (!ks) throw Error('Tipo de processo inválido.');
   const env = d0.etapas || {}, st = ant.status || 'Em andamento', ult = ks[ks.length - 1];
-  if (!adm) {   // parte do que está gravado e aceita só o que esta pessoa pode mudar
+  if (!adm && !ex) {   // processo novo criado pela secretária: começa sem nada concluído
+    d.status = 'Em andamento'; ks.forEach(k => { const e = env[k] || {}; d.etapas[k] = { resp: String(e.resp || ''), dias: e.dias, fim: '', por: '', obs: [], anexos: [] }; });
+  } else if (!adm) {   // parte do que está gravado e aceita só o que esta pessoa pode mudar
     if (st !== 'Em andamento') throw Error('Este processo já foi encerrado.');
     const novo = (a, b) => (a || []).concat((Array.isArray(b) ? b : []).slice((a || []).length)), meu = k => respEtapa_(ant, k, u), algum = ks.some(meu), nao = () => { throw Error('Só o responsável pela etapa, ou o administrador, pode concluir.'); };
-    d = JSON.parse(JSON.stringify(ant));
+    const mod = d.modelo; d = JSON.parse(JSON.stringify(ant));
+    if (ger) {   // a secretária muda etapas, prazos, responsáveis e início; concluir continua sendo de quem responde pela etapa
+      if (edita) d.modelo = mod; if (d0.inicio) d.inicio = d0.inicio; if (d0.tecnico) d.tecnico = String(d0.tecnico);
+      ks.forEach(k => { const e = env[k] || {}, x = d.etapas[k] = d.etapas[k] || { resp: '', dias: e.dias, fim: '', por: '', obs: [], anexos: [] }; if (e.dias != null) x.dias = e.dias; if (e.resp) x.resp = String(e.resp); });
+    }
     if (ant.tipo === 'pgr') { d.psicoLink = String(d0.psicoLink || ''); if (tec || meu('formcli')) d.token = d0.token; }
     ks.forEach(k => { const e = env[k] || {}, x = d.etapas[k];
       x.obs = novo(x.obs, e.obs); x.anexos = tec && Array.isArray(e.anexos) ? e.anexos : novo(x.anexos, e.anexos); if (tec && e.dias != null) x.dias = e.dias;
@@ -892,12 +900,13 @@ function salvarTarefa_(u, o, ex, todos) {
   if (d.psicoLink && !/^https:\/\/[^\s"'<>]{4,500}$/.test(d.psicoLink)) throw Error('O link do questionário precisa começar com https://');
   if (d.tipo === 'mod' && !d.modelo) throw Error('Tipo de processo inválido.');
   if (edita) Object.keys(ant.etapas || {}).filter(k => ks.indexOf(k) < 0).forEach(k => { const x = ant.etapas[k] || {}; if (x.fim || (x.obs || []).length || (x.anexos || []).length) throw Error('Não dá para remover uma etapa que já tem conclusão, observação ou anexo.'); delete d.etapas[k]; });
-  const et = d.etapas || {}, eq = {}; if (adm) rows_('Usuarios').forEach(x => { if (PERM[x.perfil] && PERM[x.perfil].tar) eq[x.id] = 1; });
+  const et = d.etapas || {}, eq = {}, adms = {}; if (ger) rows_('Usuarios').forEach(x => { if (PERM[x.perfil] && PERM[x.perfil].tar) eq[x.id] = 1; if (x.perfil === 'Administrador') adms[x.id] = 1; });
   ks.forEach(k => {
     if (!et[k] || !/^\d{1,3}$/.test(String(et[k].dias))) throw Error('Informe o prazo de cada etapa.');
     [et[k].ini, et[k].fim].forEach(x => { if (x && !/^\d{4}-\d{2}-\d{2}$/.test(x)) throw Error('Data inválida em uma das etapas.'); });
     if (et[k].ini && et[k].fim && et[k].fim < et[k].ini) throw Error('O término da etapa não pode ser antes do início.');
-    if (adm && et[k].resp && !eq[et[k].resp]) throw Error('Responsável inválido em uma das etapas.');
+    if (ger && et[k].resp && !eq[et[k].resp]) throw Error('Responsável inválido em uma das etapas.');
+    if (!adm && d.tipo === 'pgr' && k === 'aprov' && et[k].resp && et[k].resp !== (((ant.etapas || {}).aprov || {}).resp || '') && !adms[et[k].resp]) throw Error('A aprovação do PGR precisa ficar com um administrador.');
     if (d.tipo === 'mod' && !ex && !et[k].resp) throw Error('Escolha o responsável de cada etapa.');
     if (adm && (et[k].fim || '') !== (((ant.etapas || {})[k] || {}).fim || '')) et[k].por = et[k].fim ? u.nome : '';
   });
@@ -922,10 +931,10 @@ function validaPgr_(m) {
   if (ks[ks.length - 1] !== 'aprov') throw Error('A aprovação precisa ser a última etapa do PGR.');
 }
 function salvarModeloProc_(u, o, ex, todos) {
-  if (!PERM[u.perfil].admin) throw Error('Só o administrador cria tipos de processo.');
+  if (!gereProc_(u)) throw Error('Só o administrador ou a secretária cria tipos de processo.');
   const d = o.dados || {}; if (d.k !== 'modelo' || o.empresa !== '*') throw Error('Tipo de processo inválido.');
   if (ex && (o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
-  const pgr = o.id === 'modelo-pgr'; if (pgr !== (d.pgr === true)) throw Error('Tipo de processo inválido.'); if (pgr) d.nome = 'PGR';
+  const pgr = o.id === 'modelo-pgr'; if (pgr !== (d.pgr === true)) throw Error('Tipo de processo inválido.');
   validaModelo_(d); if (pgr) validaPgr_(d); if (d.etapas.some(x => !/^[1-9]\d{0,2}$/.test(String(x.dias)))) throw Error('Informe o prazo de cada etapa.');
   const json = JSON.stringify({ k: 'modelo', pgr: pgr || undefined, nome: String(d.nome).trim(), etapas: d.etapas.map(x => ({ k: x.k, nome: String(x.nome).trim(), dias: +x.dias, resp: String(x.resp || '') })) });
   const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, criadoPorId: u.id, excluido: '' };
@@ -1342,10 +1351,12 @@ function salvarMidia_(u, op) {
   const chave = String(op.chave || ''), b64 = String(op.b64 || ''), mime = String(op.mime || '');
   if (!/^[\w-]{8,80}$/.test(chave) || /^contrato/.test(String(op.registro || ''))) throw Error('Foto com identificador inválido.');
   if (['image/jpeg', 'image/png', 'application/pdf'].indexOf(mime) < 0) throw Error('Tipo de arquivo não aceito.');
-  if (b64.length > 700000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) throw Error('Arquivo inválido ou muito grande.');
+  const vis = /^visita:/.test(String(op.registro || ''));   // foto ou PDF da visita técnica: PDF de até 10 MB
+  if (b64.length > (vis && mime === 'application/pdf' ? 14000000 : 700000) || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) throw Error('Arquivo inválido ou muito grande.');
   if (rows_('Midias').some(x => x.chave === chave)) return {};          // já recebida (reenvio)
-  const blob = Utilities.newBlob(Utilities.base64Decode(b64), mime, chave + EXT_[mime]);
-  const arq = pastaMidias_().createFile(blob);
+  const blob = Utilities.newBlob(Utilities.base64Decode(b64), mime, vis && op.nome ? limpaNome_(op.nome) : chave + EXT_[mime]);
+  let pasta = pastaMidias_(); if (vis) { const e = rows_('Empresas').find(x => x.id === String(op.registro).slice(7)); if (e) pasta = subPasta_(subPasta_(pasta, limpaNome_((e.fantasia || e.razao || 'Sem empresa') + (e.codigo ? ' (cód. ' + e.codigo + ')' : ''))), 'Visitas'); }
+  const arq = pasta.createFile(blob);
   append_('Midias', { chave: chave, arquivo: arq.getId(), registro: String(op.registro || ''), mime: mime, criado: agora_(), criadoPor: u.login });
   return {};
 }

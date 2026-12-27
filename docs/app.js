@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.20.99';
+const VERSAO_APP = '0.21.0';
 const VERSAO_SERVIDOR = 32;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -200,7 +200,6 @@ async function sincronizar(manual) {
       });
       const res = await api('sincronizar', S.token, { desde, limpeza: (await kv.get('limpeza')) || '', ops: lote.map(f => { const c = Object.assign({}, f); delete c.enviados; return c; }) });
       if (S.token !== tk) return;   // saiu enquanto esperava a resposta: não grava nada no aparelho
-      if (res.msg !== undefined && !(res.msg < (convD().desde || ''))) setTimeout(trocaMsg, 0);
       if (res.psi) { const antes = JSON.stringify(S.psi || {}); S.psi = res.psi; await kv.set('psi', res.psi); if (antes !== JSON.stringify(res.psi)) mudou = true; }   // respostas recebidas em cada questionário psicossocial
       if (res.backup) { const antes = JSON.stringify(S.backup || ''); S.backup = res.backup; if (antes !== JSON.stringify(S.backup) && [mural, administracao].includes(VIEW)) mudou = true; }   // redesenha a tela com a situação que veio agora do servidor
       if (res.limpar) { await umPorVez(() => limpaAparelho(res.limpar)); await carregarMemoria(); mudou = true; continue; }
@@ -256,6 +255,7 @@ async function sincronizar(manual) {
       if (ehCliente()) { await limpaCliente(); await DB.putMany('usuarios', res.usuarios); }
       if (res.cfg) { S.cfg = res.cfg; await kv.set('cfg', S.cfg); }
       S.versaoServ = res.versao || 1;
+      if (res.msg !== undefined && !(res.msg < (convD().desde || ''))) setTimeout(trocaMsg, 0);
       const servMudou = (await kv.get('versaoServ')) !== S.versaoServ; await kv.set('versaoServ', S.versaoServ);   // servidor novo pode mandar dados que o antigo não mandava
       await kv.set('desde', servMudou || permAntes && permAntes !== JSON.stringify([S.user.perfil, S.user.perm]) ? '' : res.agora);   // mudou o que a pessoa pode ver: baixa tudo de novo
       S.sync.ultima = new Date().toISOString(); await kv.set('ultimaSync', S.sync.ultima);
@@ -846,10 +846,10 @@ function planoForm(r, volta = plano) {
 /* ===================== FOTOS E ASSINATURAS (guardadas no aparelho) ===================== */
 /* Cada imagem recebe uma chave. Fica no aparelho (store "midias") e entra na fila
    para ir à pasta do Drive. Em outro aparelho, é baixada quando há internet. */
-async function guardarMidia(b64, mime, registro) {
+async function guardarMidia(b64, mime, registro, nome) {
   const chave = 'm' + uid();
   await DB.put('midias', { chave, b64, mime });
-  await enfileirar({ tipo: 'midia', chave, b64, mime, registro });
+  await enfileirar({ tipo: 'midia', chave, b64, mime, registro, nome });
   return chave;
 }
 async function obterMidias(chaves) {
@@ -4767,7 +4767,7 @@ function etapasTar(r) {
    no questionário, a secretária; na aprovação, o administrador. "tecnico" acompanha o responsável da visita, para os registros antigos. */
 const PERF_ET = { solic: ['Administrador'], psico: ['Secretária', 'Administrador'], aprov: ['Administrador'] };
 const procVelho = () => !!S.versaoServ && S.versaoServ < 29;   // o servidor antigo só aceita secretária no questionário e administrador na aprovação
-const quemEt = k => S.usuarios.filter(u => u.ativo === 'Sim' && (procVelho() || k === 'solic' ? PERF_ET[k] || ['Técnico', 'Administrador'] : ['Técnico', 'Secretária', 'Administrador']).includes(u.perfil)).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+const quemEt = k => S.usuarios.filter(u => u.ativo === 'Sim' && (procVelho() || k === 'solic' || (k === 'aprov' && !isAdm()) ? PERF_ET[k] || ['Técnico', 'Administrador'] : ['Técnico', 'Secretária', 'Administrador']).includes(u.perfil)).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 const respEt = (r, k) => ((r.dados.etapas[k] || {}).resp) || (PERF_ET[k] ? '' : r.dados.tecnico);
 const meuEt = (r, k) => { const q = respEt(r, k); return q ? q === S.user.id : k === 'psico' ? perm().tar === 'psico' : isAdm(); };
 const stProc = t => ({ 'Concluída': 'Concluído', 'Cancelada': 'Cancelado', todas: 'Todas as situações' })[t] || t;
@@ -4786,6 +4786,7 @@ const txtPrazo = n => n < 0 ? (n === -1 ? 'Atrasada 1 dia' : `Atrasada ${-n} dia
 const vistoCli = () => S.vistoCli || (S.vistoCli = (() => { try { return JSON.parse(localStorage.getItem('romseg_formvisto') || '{}'); } catch (e) { return {}; } })());
 const nPsi = id => Number((S.psi || {})[id]) || 0;
 const txtPsi = r => { const n = nPsi(r.id), t = (r.dados.psi || {}).total; return t ? `${n} de ${t} responderam` : n === 1 ? '1 pessoa respondeu' : n + ' pessoas responderam'; };
+const gerProc = () => isAdm() || (perm().tar === 'psico' && S.versaoServ >= 32);   // quem cria e edita processos: o administrador e a secretária
 const podePsi = r => isAdm() || perm().tar === 'psico' || meuEt(r, 'psico');   // quem abre, muda o prazo e encerra o questionário
 function avisosTar(r) {
   if (r.dados.status !== 'Em andamento') return [];
@@ -4812,9 +4813,9 @@ function tarLista(emp) {
   const todas = tarefas(TARE).filter(r => TARF.q === 'todas' || modTar(r.dados).etapas.some(e => meuEt(r, e.k))), and = todas.filter(r => r.dados.status === 'Em andamento');
   const atual = r => etapasTar(r).find(x => !x.fim), l = todas.filter(r => TARF.st === 'todas' || r.dados.status === TARF.st).sort((a, b) => ((atual(a) || {}).prazo || '9').localeCompare((atual(b) || {}).prazo || '9'));
   const n = f => and.filter(r => { const a = atual(r); return a && f(a); }).length;
-  $('#view').innerHTML = (TARE ? topo('Processos') : '<div class="cab"><div><small>Acompanhamento por etapas</small><h1>Processos</h1></div>' + (isAdm() ? '<div class="cbtns"><button id="tMd">Tipos de processo</button><button class="pri" id="tN">+ Novo processo</button></div>' : '') + '</div>') + `
+  $('#view').innerHTML = (TARE ? topo('Processos') : '<div class="cab"><div><small>Acompanhamento por etapas</small><h1>Processos</h1></div>' + (gerProc() ? '<div class="cbtns"><button id="tMd">Tipos de processo</button><button class="pri" id="tN">+ Novo processo</button></div>' : '') + '</div>') + `
    <div class="cards"><div class="card"><b>${and.length}</b><span>Em andamento</span></div><div class="card ${n(a => a.falta < 0) ? 'alert' : ''}"><b>${n(a => a.falta < 0)}</b><span>Atrasados</span></div><div class="card"><b>${n(a => a.k === 'aprov' && a.x.enviada)}</b><span>Aguardando aprovação</span></div></div>
-   <div class="toolbar"><select id="tS" aria-label="Situação">${['Em andamento', 'Concluída', 'Cancelada', 'todas'].map(x => `<option value="${x}" ${TARF.st === x ? 'selected' : ''}>${stProc(x)}</option>`).join('')}</select><select id="tQ" aria-label="Quem">${[['todas', 'De toda a equipe'], ['minhas', 'Com etapa minha']].map(([v, t]) => `<option value="${v}" ${TARF.q === v ? 'selected' : ''}>${t}</option>`).join('')}</select>${TARE && isAdm() ? '<button class="pri" id="tN">+ Novo processo</button>' : ''}</div>
+   <div class="toolbar"><select id="tS" aria-label="Situação">${['Em andamento', 'Concluída', 'Cancelada', 'todas'].map(x => `<option value="${x}" ${TARF.st === x ? 'selected' : ''}>${stProc(x)}</option>`).join('')}</select><select id="tQ" aria-label="Quem">${[['todas', 'De toda a equipe'], ['minhas', 'Com etapa minha']].map(([v, t]) => `<option value="${v}" ${TARF.q === v ? 'selected' : ''}>${t}</option>`).join('')}</select>${TARE && gerProc() ? '<button class="pri" id="tN">+ Novo processo</button>' : ''}</div>
    ${l.length ? l.map(r => { const et = etapasTar(r), a = et.find(x => !x.fim), d = r.dados; return `<button class="tile solto" data-t="${esc(r.id)}"><div class="ic"><em class="i i-doc"></em></div><div><b>${esc(modTar(d).nome)} · ${esc(nomeEmp(empresa(r.empresa)))}</b><span>${d.status !== 'Em andamento' ? esc(stProc(d.status)) : a ? 'Etapa ' + (et.indexOf(a) + 1) + ' de ' + et.length + ': ' + esc(a.nome) : ''}${a && d.status === 'Em andamento' ? ' · com ' + esc(nomeEt(r, a.k)) : ''}${d.status === 'Em andamento' && d.psi && !(d.etapas.psico || {}).fim ? ' · questionário: ' + txtPsi(r) : ''}${r._pendente ? ' · aguardando envio' : ''}</span>
       <div class="cbar">${et.map(x => `<i class="${x.fim ? 'ok' : x === a ? (x.falta < 0 ? 'atr' : 'and') : ''}"></i>`).join('')}</div></div>${d.status === 'Em andamento' && a ? `<span class="tag ${a.falta < 0 ? 's-nc' : a.falta <= AVISO_TAR ? 's-ab' : 's-na'}">${txtPrazo(a.falta)}</span>` : ''}${SETA}</button>`; }).join('') : '<div class="empty">Nenhum processo neste filtro.</div>'}`;
   if (TARE) ligaVolta();
@@ -4823,7 +4824,7 @@ function tarLista(emp) {
 }
 const novoToken = () => { const a = new Uint8Array(48), c = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'; crypto.getRandomValues(a); return Array.from(a, x => c[x % c.length]).join(''); };
 function tarNova(emp) {
-  const ms = [['', 'PGR']].concat(modelosProc().map(x => [x.id, x.dados.nome])); let e = emp || '', m = pgrAtual(), md = null;
+  const ms = [['', pgrAtual().nome]].concat(modelosProc().map(x => [x.id, x.dados.nome])); let e = emp || '', m = pgrAtual(), md = null;
   dialogo(`<h3 style="margin-top:0">Novo processo</h3><div class="in2"><div class="f"><label for="tM">Tipo de processo</label><select id="tM">${ms.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select></div><div class="f"><label>Empresa *</label><div id="tEc"></div><input id="tEq" placeholder="Buscar empresa…" autocomplete="off"><div id="tEr"></div></div>
     <div class="f"><label>Início</label><input type="date" id="tI" value="${hoje()}"></div><div class="f" id="tEs"></div></div>
    <div class="dlgbar"><button id="tF">Cancelar</button><button class="pri" id="tO">Criar processo</button></div>`, fim => {
@@ -4839,7 +4840,7 @@ function tarNova(emp) {
       if (!md && tarefas(e).some(r => r.dados.tipo === 'pgr' && r.dados.status === 'Em andamento')) return toast('Esta empresa já tem um PGR em andamento.', 5000);
       const et = {}; m.etapas.forEach((x, i) => { et[x.k] = { resp: resp[i], dias: +dias()[i], fim: '', por: '', obs: [], anexos: [] }; });
       const base = { tecnico: resp[0], inicio: $('#tI').value, status: 'Em andamento', etapas: et };
-      const r = await salvarRegistro('tarefa', null, base.inicio, md ? Object.assign({ tipo: 'mod', modeloId: md.id, modelo: { nome: m.nome, etapas: m.etapas.map(x => ({ k: x.k, nome: x.nome })) } }, base) : Object.assign({ tipo: 'pgr', token: novoToken(), psicoLink: '' }, m.pgr ? { modelo: { nome: 'PGR', etapas: m.etapas.map(x => ({ k: x.k, nome: x.nome })) } } : {}, base), e);
+      const r = await salvarRegistro('tarefa', null, base.inicio, md ? Object.assign({ tipo: 'mod', modeloId: md.id, modelo: { nome: m.nome, etapas: m.etapas.map(x => ({ k: x.k, nome: x.nome })) } }, base) : Object.assign({ tipo: 'pgr', token: novoToken(), psicoLink: '' }, m.pgr ? { modelo: { nome: m.nome, etapas: m.etapas.map(x => ({ k: x.k, nome: x.nome })) } } : {}, base), e);
       fim(); toast('Processo criado'); tarVer(r.id);
     };
   });
@@ -4849,7 +4850,7 @@ function tiposProc() {
   if (procVelho()) return toast('Para criar outros tipos de processo, atualize antes o servidor (Código.gs, versão 29).', 6000);
   VIEW = tiposProc; SUJO = false; menu('check'); $('#empTopo').textContent = 'Processos'; const l = modelosProc();
   $('#view').innerHTML = topo('Tipos de processo') + `<div class="toolbar"><div style="flex:1" class="hint">Cada tipo tem as próprias etapas, com prazo e responsável sugeridos.</div><button class="pri" id="mN">+ Novo tipo</button></div>
-   <div style="overflow:auto"><table class="list"><thead><tr><th>Processo</th><th>Etapas</th></tr></thead><tbody><tr class="cl" data-md="${PGR_ID}"><td><b>PGR</b><br><span class="hint">Com check list de campo, formulário do cliente e avaliação psicossocial</span></td><td>${pgrAtual().etapas.map(x => esc(x.nome)).join(' › ')}</td></tr>${l.map(x => `<tr class="cl" data-md="${esc(x.id)}"><td><b>${esc(x.dados.nome)}</b></td><td>${x.dados.etapas.map(y => esc(y.nome)).join(' › ')}</td></tr>`).join('')}</tbody></table></div>`;
+   <div style="overflow:auto"><table class="list"><thead><tr><th>Processo</th><th>Etapas</th></tr></thead><tbody><tr class="cl" data-md="${PGR_ID}"><td><b>${esc(pgrAtual().nome)}</b><br><span class="hint">PGR, com check list de campo, formulário do cliente e avaliação psicossocial</span></td><td>${pgrAtual().etapas.map(x => esc(x.nome)).join(' › ')}</td></tr>${l.map(x => `<tr class="cl" data-md="${esc(x.id)}"><td><b>${esc(x.dados.nome)}</b></td><td>${x.dados.etapas.map(y => esc(y.nome)).join(' › ')}</td></tr>`).join('')}</tbody></table></div>`;
   ligaVolta(() => tarLista()); $('#mN').onclick = () => tipoForm(); $$('[data-md]').forEach(t => t.onclick = () => tipoForm(t.dataset.md)); window.scrollTo(0, 0);
 }
 /* editor de etapas. id: um tipo de processo (PGR_ID é o PGR); proc: um processo já criado */
@@ -4861,10 +4862,10 @@ function tipoForm(id, proc) {
   /* no processo já criado, só sai a etapa que ainda não tem nada registrado */
   const usada = x => { if (!proc) return false; const e = proc.dados.etapas[x.k] || {}; return !!(e.fim || (e.obs || []).length || (e.anexos || []).length || (x.k === 'solic' && solProc(proc.id)) || S.registros.some(p => p.modulo === 'pendencia' && !p.excluido && p.dados.tarefa === proc.id && p.dados.etapa === x.k)); };
   VIEW = null; SUJO = false;
-  $('#view').innerHTML = topo(proc ? 'Editar processo · ' + d.nome + ' · ' + nomeEmp(empresa(proc.empresa)) : ePgr ? 'Etapas do PGR' : r ? 'Tipo de processo' : 'Novo tipo de processo') + (proc ? `<div class="sec"><div class="in" style="padding-top:20px"><div class="f c4"><label for="mI">Início do processo *</label><input type="date" id="mI" value="${esc(d.inicio)}"></div></div></div>` : ePgr ? '' : `<div class="sec"><div class="in" style="padding-top:20px"><div class="f c12"><label for="mA">Nome do processo *</label><input id="mA" maxlength="80" value="${esc(d.nome)}" placeholder="Ex.: LTCAT, laudo de insalubridade, treinamento de brigada"></div></div></div>`) + `
+  $('#view').innerHTML = topo(proc ? 'Editar processo · ' + d.nome + ' · ' + nomeEmp(empresa(proc.empresa)) : ePgr ? 'Etapas do PGR' : r ? 'Tipo de processo' : 'Novo tipo de processo') + (proc ? `<div class="sec"><div class="in" style="padding-top:20px"><div class="f c8"><label for="mA">Nome do processo *</label><input id="mA" maxlength="80" value="${esc(d.nome)}"></div><div class="f c4"><label for="mI">Início do processo *</label><input type="date" id="mI" value="${esc(d.inicio)}"></div></div></div>` : `<div class="sec"><div class="in" style="padding-top:20px"><div class="f c12"><label for="mA">Nome do processo *</label><input id="mA" maxlength="80" value="${esc(d.nome)}" placeholder="Ex.: LTCAT, laudo de insalubridade, treinamento de brigada"></div></div></div>`) + `
    <div class="grp">Etapas, na ordem em que acontecem</div><div id="mE"></div><button type="button" id="mM">+ Adicionar etapa</button>
    <p class="hint" style="margin-top:14px">${proc ? 'A mudança vale só para este processo. O prazo de cada etapa conta a partir do fim da anterior.' : `O prazo e o responsável são sugestões: você confirma ou troca ao criar cada processo.${r || ePgr ? ' Mudar aqui não altera os processos já criados.' : ''}`}</p>
-   <div class="formbar">${r ? '<button class="dan" id="mX">Excluir tipo</button>' : ''}${ePgr && !proc ? '<button id="mP">Voltar às etapas padrão</button>' : ''}<div style="flex:1"></div><button id="mV">Voltar</button><button class="pri" id="mS">Salvar</button></div>`;
+   <div class="formbar">${r && isAdm() ? '<button class="dan" id="mX">Excluir tipo</button>' : ''}${ePgr && !proc ? '<button id="mP">Voltar às etapas padrão</button>' : ''}<div style="flex:1"></div><button id="mV">Voltar</button><button class="pri" id="mS">Salvar</button></div>`;
   const pode = (i, v) => { const a = d.etapas[i], b = d.etapas[i + v]; return !!b && !(ePgr && (a.k === 'aprov' || b.k === 'aprov')); };
   const mostra = () => {
     $('#mE').innerHTML = d.etapas.map((x, i) => `<div class="qcard"><div class="ocab"><b>Etapa ${i + 1}</b><div class="cbtns" style="margin:0"><button type="button" class="sm" data-mv="${i}.-1" aria-label="Subir a etapa ${i + 1}" ${pode(i, -1) ? '' : 'disabled'}>Subir</button><button type="button" class="sm" data-mv="${i}.1" aria-label="Descer a etapa ${i + 1}" ${pode(i, 1) ? '' : 'disabled'}>Descer</button>${fixa(x) || usada(x) ? '' : `<button type="button" class="sm dan" data-mr="${i}" ${d.etapas.length > 1 ? '' : 'disabled'}>Remover</button>`}</div></div>
@@ -4877,9 +4878,9 @@ function tipoForm(id, proc) {
   if ($('#mA')) $('#mA').oninput = e => { d.nome = e.target.value; SUJO = true; }; if ($('#mI')) $('#mI').onchange = e => { d.inicio = e.target.value; SUJO = true; };
   $('#mM').onclick = () => { const i = d.etapas.length - (ePgr ? 1 : 0); d.etapas.splice(i, 0, nova()); SUJO = true; mostra(); $(`#mE [data-m="${i}.nome"]`).focus(); };
   ligaVolta(volta); $('#mV').onclick = () => sairTela(volta);
-  if ($('#mP')) $('#mP').onclick = async () => { if (!(await confirma('Trocar pelas etapas, prazos e nomes padrão do PGR? Só vale depois de salvar.', 'Trocar'))) return; d.etapas = JSON.parse(JSON.stringify(MODELOS_TAR.pgr.etapas)).map(x => Object.assign(x, { resp: '' })); SUJO = true; mostra(); };
+  if ($('#mP')) $('#mP').onclick = async () => { if (!(await confirma('Trocar pelas etapas, prazos e nomes padrão do PGR? Só vale depois de salvar.', 'Trocar'))) return; d.etapas = JSON.parse(JSON.stringify(MODELOS_TAR.pgr.etapas)).map(x => Object.assign(x, { resp: '' })); d.nome = 'PGR'; $('#mA').value = 'PGR'; SUJO = true; mostra(); };
   $('#mS').onclick = async () => {
-    const nome = d.nome.trim(); if (!nome) return toast('Informe o nome do processo.'); if (!proc && !ePgr && (norm(nome) === 'pgr' || modelosProc().some(x => x.id !== id && mesmoNome(x.dados.nome, nome)))) return toast('Já existe um tipo com este nome.');
+    const nome = d.nome.trim(); if (!nome) return toast('Informe o nome do processo.'); if (!proc && ((!ePgr && (norm(nome) === 'pgr' || mesmoNome(pgrAtual().nome, nome))) || modelosProc().some(x => x.id !== id && mesmoNome(x.dados.nome, nome)))) return toast('Já existe um tipo com este nome.');
     const f = d.etapas.findIndex(x => !x.nome.trim()); if (f >= 0) return toast(`Escreva o que é feito na etapa ${f + 1}.`); const g = d.etapas.findIndex(x => !/^[1-9]\d{0,2}$/.test(String(x.dias).trim())); if (g >= 0) return toast(`Informe o prazo da etapa ${g + 1}, em dias.`);
     if (proc) return salvaProc();
     await salvarRegistro('tarefa', ePgr ? PGR_ID : id || null, hoje(), Object.assign({ k: 'modelo', nome, etapas: d.etapas.map(x => ({ k: x.k, nome: x.nome.trim(), dias: +x.dias, resp: x.resp || '' })) }, ePgr ? { pgr: true } : {}), '*'); SUJO = false; toast(ePgr ? 'Etapas do PGR salvas' : 'Tipo de processo salvo'); tiposProc();
@@ -4890,7 +4891,7 @@ function tipoForm(id, proc) {
     d.etapas.forEach(x => { const e = et[x.k] = n.etapas[x.k] || { resp: '', dias: +x.dias, fim: '', por: '', obs: [], anexos: [] }, a = antes.etapas.find(y => y.k === x.k), nota = [];   // o que mudou fica escrito nas observações da etapa
       if (a) { if (a.nome !== x.nome.trim()) nota.push(`Nome alterado: antes era "${a.nome}".`); if (+a.dias !== +x.dias) nota.push(`Prazo alterado de ${a.dias} para ${+x.dias} dia(s).`); if (a.resp !== x.resp) nota.push(`Responsável alterado de ${nomeEt(proc, x.k)} para ${nomeUsr(x.resp)}.`); }
       e.dias = +x.dias; if (!a || a.resp !== x.resp) e.resp = x.resp; if (nota.length) e.obs = (e.obs || []).concat(Object.assign({ t: nota.join(' ') }, em)); if (x.k === 'visita' && x.resp) n.tecnico = x.resp; });
-    n.etapas = et; n.inicio = d.inicio; n.modelo = { nome: d.nome, etapas: d.etapas.map(x => ({ k: x.k, nome: x.nome.trim() })) };
+    n.etapas = et; n.inicio = d.inicio; n.modelo = { nome: d.nome.trim(), etapas: d.etapas.map(x => ({ k: x.k, nome: x.nome.trim() })) };
     await salvarRegistro('tarefa', proc.id, n.inicio, n); SUJO = false; toast('Processo alterado'); tarVer(proc.id);
   };
   if ($('#mX')) $('#mX').onclick = async () => { if (!(await confirma('Excluir este tipo? Os processos já criados continuam.', 'Excluir'))) return; await excluirRegistro(r); SUJO = false; toast('Tipo excluído'); tiposProc(); };
@@ -4925,15 +4926,15 @@ function tarVer(id) {
   $('#view').innerHTML = `<div class="ttl"><button id="bVolta"><em class="i i-volta"></em> Voltar</button><h2>${esc(m.nome)} · ${esc(nomeEmp(empresa(r.empresa)))}</h2>${d.status !== 'Em andamento' ? `<span class="tag ${d.status === 'Concluída' ? 's-ok' : 's-na'}">${stProc(d.status)}</span>` : ''}</div>
    <p class="hint" style="margin-top:-8px">Início em ${fmtD(d.inicio)} · ${on ? `há ${Math.max(0, difDias(d.inicio, h))} dia(s) em andamento · previsão de término: ${fmtD(final.fim || final.prazo)}` : final.fim ? `concluído em ${difDias(d.inicio, final.fim)} dia(s)` : ''}</p>
    ${et.map((x, i) => `<details class="sec cet" data-ek="${x.k}" ${TABERTA.k === x.k ? 'open' : ''}><summary><span class="cnum ${x.fim ? 'ok' : x === a ? (x.falta < 0 ? 'atr' : 'and') : ''}">${x.fim ? '✓' : i + 1}</span><b>${esc(x.nome)}</b>${estado(x)}</summary><div class="tcorpo">
-     <p class="hint" style="margin-bottom:2px">Responsável: <b>${esc(nomeEt(r, x.k))}</b>${on && adm && !x.fim ? ` · <a href="#" data-rs="${x.k}">trocar</a>` : ''}</p><p class="hint">Prazo: <b>${x.x.dias} dia(s)</b>, até ${fmtD(x.prazo)}${x.fim ? ` · levou ${Math.max(0, difDias(x.ini, x.fim))} dia(s)${x.pelo === 'cliente' ? ', concluída pelo cliente no link' : x.pelo ? ', ao entrar no cronograma' : x.x.por ? ', por ' + esc(x.x.por) : ''}` : ''}${on && edt && !soLe(x.k) && !x.fim ? ` · <a href="#" data-pz="${x.k}">alterar prazo</a>` : ''}</p>
+     <p class="hint" style="margin-bottom:2px">Responsável: <b>${esc(nomeEt(r, x.k))}</b>${on && gerProc() && !x.fim ? ` · <a href="#" data-rs="${x.k}">trocar</a>` : ''}</p><p class="hint">Prazo: <b>${x.x.dias} dia(s)</b>, até ${fmtD(x.prazo)}${x.fim ? ` · levou ${Math.max(0, difDias(x.ini, x.fim))} dia(s)${x.pelo === 'cliente' ? ', concluída pelo cliente no link' : x.pelo ? ', ao entrar no cronograma' : x.x.por ? ', por ' + esc(x.x.por) : ''}` : ''}${on && (edt || gerProc()) && !soLe(x.k) && !x.fim ? ` · <a href="#" data-pz="${x.k}">alterar prazo</a>` : ''}</p>
      ${pgr && x.k === 'solic' && sl ? `<p class="hint">${slA ? `No cronograma: <b>${esc(ondeSl)}</b>` : `Solicitada para <b>${fmtD(sl.dados.data)} às ${esc(sl.dados.hora)}</b>. Falta colocar no cronograma.`}</p>` : ''}${pgr && x.k === 'visita' && slA && !x.fim ? `<p class="hint">Visita marcada: <b>${esc(ondeSl)}</b></p>` : ''}${x.k === 'formcli' && c && !x.fim ? `<p class="hint">O cliente já começou: ${c.funcoes.length} função(ões) no rascunho, última alteração em ${new Date(c.reg.atualizado).toLocaleString('pt-BR')}.</p>` : ''}${x.k === 'psico' && d.psi ? `<p class="hint"><b>${txtPsi(r)}</b> · ${d.psi.fim ? `encerrado por ${esc(d.psi.fimPor)} em ${fmtD(d.psi.fim)}` : `aberto em ${fmtD(d.psi.ini)} · prazo até ${fmtD(d.psi.prazo)}${d.psi.prazo < h ? ', <b class="late">prazo terminado</b>' : ''}`}</p>` : ''}${x.k === 'psico' && !x.fim ? `<p class="hint">${x.avisou ? `<b>O cliente informou em ${fmtD(x.avisou)} que todos responderam.</b> ` : ''}${!okPs ? 'Quem confirma o recebimento é ' + esc(nomeEt(r, 'psico')) + ' ou o administrador.' : !d.psi ? 'Abra o questionário para receber as respostas dos funcionários.' : d.psi.fim ? 'Confira o resultado e confirme o recebimento das respostas.' : 'Quando o número de respostas for suficiente, encerre o questionário. Depois disso, ninguém mais responde.'}</p>` : ''}${x.k === 'elab' && x.x.ini ? `<p class="hint">Início da elaboração: <b>${fmtD(x.x.ini)}</b>${x.fim ? ` · término: <b>${fmtD(x.fim)}</b>` : ` · há ${Math.max(0, difDias(x.x.ini, h))} dia(s)`}</p>` : ''}${x.k === 'psico' && d.psicoLink ? `<p class="hint">Questionário: <a href="${esc(d.psicoLink)}" target="_blank" rel="noopener noreferrer">${esc(d.psicoLink)}</a></p>` : ''}${x.k === 'aprov' && x.x.enviada && !x.fim ? `<p class="hint">Enviado por ${esc(x.x.enviadaPor)} em ${fmtD(x.x.enviada)}. Os documentos estão nos anexos da etapa de elaboração.</p>` : ''}
      <div class="cbtns">${acoes(x)}</div>
      <div class="tcol"><div><h3>Observações</h3>${(x.x.obs || []).map(o => `<div class="tob"><div>${esc(o.t).replace(/\n/g, '<br>')}</div><span>${esc(o.por)} · ${fmtD(o.em)}</span></div>`).join('') || '<p class="hint">Nenhuma.</p>'}${on && !soLe(x.k) ? `<button class="sm" data-ob="${x.k}">+ Observação</button>` : ''}</div>
       <div><h3>Anexos</h3>${(x.x.anexos || []).map((f, j) => `<div class="tax"><button class="lnk" data-bx="${esc(f.chave)}" data-nm="${esc(f.nome)}"><em class="i i-doc"></em> ${esc(f.nome)}</button><span>${esc(f.por)} · ${fmtD(f.em)}</span>${on && edt ? `<button class="lnk dan" data-rx="${x.k}.${j}" aria-label="Retirar anexo">✕</button>` : ''}</div>`).join('') || '<p class="hint">Nenhum.</p>'}${on && !soLe(x.k) ? `<label class="btn sm"><em class="i i-clipe"></em> Anexar arquivo<input type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" data-ax="${x.k}" hidden></label>` : ''}</div>
       <div><h3>Pendências</h3>${pds.filter(p => p.dados.etapa === x.k).map(p => `<div class="tob"><button class="lnk" data-pp="${esc(p.id)}">${esc(p.dados.texto)}</button><span>${p.dados.status === 'Concluída' ? 'Concluída por ' + esc(p.dados.concluidaPor) : esc(p.dados.externo || nomeUsr(p.dados.resp)) + (p.dados.prazo ? ' · até ' + fmtD(p.dados.prazo).slice(0, 5) : '')}</span></div>`).join('') || '<p class="hint">Nenhuma.</p>'}${on ? `<button class="sm" data-np="${x.k}">+ Registrar pendência</button>` : ''}</div></div></div></details>`).join('')}
-   <div class="toolbar">${d.status === 'Concluída' && pgr && edt ? '<button class="pri" id="tVal">Registrar a validade do PGR</button>' : ''}<div class="sp"></div>${adm && on ? '<button id="tEd">Editar processo</button>' : ''}${adm ? (on ? '<button class="dan" id="tCan">Cancelar processo</button>' : '<button id="tRe">Reabrir processo</button>') + '<button class="dan" id="tDel">Excluir</button>' : ''}</div>`;
+   <div class="toolbar">${d.status === 'Concluída' && pgr && edt ? '<button class="pri" id="tVal">Registrar a validade do PGR</button>' : ''}<div class="sp"></div>${gerProc() && on ? '<button id="tEd">Editar processo</button>' : ''}${adm ? (on ? '<button class="dan" id="tCan">Cancelar processo</button>' : '<button id="tRe">Reabrir processo</button>') + '<button class="dan" id="tDel">Excluir</button>' : ''}</div>`;
   ligaVolta(() => tarLista()); window.scrollTo(0, 0);
-  const grava = async (muda, msg) => { const at = S.registros.find(x => x.id === id), n = JSON.parse(JSON.stringify(at.dados)); if (pgr && adm && !n.etapas.solic && m.etapas.some(e => e.k === 'solic')) n.etapas.solic = { resp: '', dias: 2, fim: '', por: '', obs: [], anexos: [] }; muda(n); const y = window.scrollY; await salvarRegistro('tarefa', id, n.inicio, n); if (msg) toast(msg); tarVer(id); window.scrollTo(0, y); };
+  const grava = async (muda, msg) => { const at = S.registros.find(x => x.id === id), n = JSON.parse(JSON.stringify(at.dados)); if (pgr && gerProc() && !n.etapas.solic && m.etapas.some(e => e.k === 'solic')) n.etapas.solic = { resp: '', dias: 2, fim: '', por: '', obs: [], anexos: [] }; muda(n); const y = window.scrollY; await salvarRegistro('tarefa', id, n.inicio, n); if (msg) toast(msg); tarVer(id); window.scrollTo(0, y); };
   const quem = () => ({ por: S.user.nome, em: hoje() });
   $$('details[data-ek]').forEach(x => x.addEventListener('toggle', () => { if (x.open) TABERTA.k = x.dataset.ek; }));
   const texto = (tit, rot, ok) => dialogo(`<h3 style="margin-top:0">${tit}</h3><div class="f"><label>${rot}</label><textarea id="xT" rows="4"></textarea></div><div class="dlgbar"><button id="xF">Cancelar</button><button class="pri" id="xO">Salvar</button></div>`, fim => { $('#xF').onclick = () => fim(); $('#xO').onclick = () => { const t = $('#xT').value.trim().slice(0, 2000); if (!t) return toast('Escreva o texto.'); fim(); ok(t); }; });
@@ -5642,13 +5643,18 @@ function resumoConf(d) {
   return '';
 }
 let CW = '';
+/* fotos e PDFs que a técnica junta ao confirmar a visita (dados.anexos); abrem com um toque em qualquer tela */
+const anexosVis = (d, tira) => (d.anexos || []).map((a, i) => `<div class="tax"><button type="button" class="lnk" data-av="${esc(a.chave)}" data-an="${esc(a.nome)}"><em class="i i-${/pdf/.test(a.mime) ? 'doc' : 'imagem'}"></em> ${esc(a.nome)}</button>${tira ? `<button type="button" class="lnk dan" data-at="${i}" aria-label="Retirar ${esc(a.nome)}">✕</button>` : ''}</div>`).join('');
+document.addEventListener('click', async e => { const b = e.target.closest && e.target.closest('[data-av]'); if (!b || !b.dataset.av) return; e.preventDefault(); e.stopPropagation();
+  busy(true, 'Abrindo…'); let m; try { m = (await obterMidias([b.dataset.av]))[b.dataset.av]; } finally { busy(false); } if (!m) return toast('O arquivo só abre com internet.', 4000);
+  const u = URL.createObjectURL(await (await fetch(m)).blob()), l = document.createElement('a'); l.href = u; l.download = b.dataset.an; l.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); });
 
 function visitaBox(r, compacto) {
   const d = r.dados, aviso = !d.tecnico;
   if (ehFolga(d)) return `<div class="vis ${d.tipo === 'folga' ? 'folga' : 'escr'}" data-v="${esc(r.id)}"><b>${d.hora ? esc(d.hora) + ' · ' : ''}${rotSV(d)}${d.tipo !== 'folga' || d.turno === 'Dia todo' ? '' : ' (' + esc(d.turno.toLowerCase()) + ')'}</b>${d.obs ? `<small>${esc(d.obs)}</small>` : ''}${compacto ? '' : r._pendente ? '<i><em class="i i-relogio"></em></i>' : ''}</div>`;
   const ativ = d.status && d.status !== 'Prevista' && (d.realizadas || []).length ? d.realizadas : ativPrev(d);
   const sit = d.status && d.status !== 'Prevista' ? `<em class="st">${ST_ICONE[d.status] || ''}${d.status === 'Realizada em outra empresa' ? 'Foi em ' + esc(nomeEmp(empresa(d.empresaRealizada))) : esc(d.status)}</em>` : '';
-  return `<div class="vis ${classeSt(d.status)}" data-v="${esc(r.id)}"><b>${!aviso && d.hora ? esc(d.hora) + ' · ' : ''}${esc(aviso ? (d.obs || d.local || '') : ondeVisita(d))}</b>${!aviso && (ativ.length || d.detalhe) ? `<span>${esc(ativ.concat(d.detalhe ? [d.detalhe] : []).join(' · '))}</span>` : ''}${!aviso && d.obs ? `<small>${esc(d.obs)}</small>` : ''}${sit}${compacto ? '' : r._pendente ? '<i><em class="i i-relogio"></em></i>' : ''}</div>`;
+  return `<div class="vis ${classeSt(d.status)}" data-v="${esc(r.id)}"><b>${!aviso && d.hora ? esc(d.hora) + ' · ' : ''}${esc(aviso ? (d.obs || d.local || '') : ondeVisita(d))}</b>${!aviso && (ativ.length || d.detalhe) ? `<span>${esc(ativ.concat(d.detalhe ? [d.detalhe] : []).join(' · '))}</span>` : ''}${!aviso && d.obs ? `<small>${esc(d.obs)}</small>` : ''}${sit}${(d.anexos || []).length ? `<small><em class="i i-clipe" style="width:14px;height:14px"></em> ${d.anexos.length} ${d.anexos.length === 1 ? 'arquivo' : 'arquivos'}</small>` : ''}${compacto ? '' : r._pendente ? '<i><em class="i i-relogio"></em></i>' : ''}</div>`;
 }
 /* Cronograma tem duas partes: a semana e o controle de visitas por empresa */
 const abasCrono = qual => { const l = [['sem', 'Visita técnica', 1], ['serv', 'Serviços', 1], ['sol', 'Solicitações' + (solAbertas().length ? ` <span class="nab">${solAbertas().length}</span>` : ''), perm().sol], ['ctl', 'Controle de visitas', perm().agenda === true]].filter(x => x[2]);
@@ -5714,7 +5720,7 @@ function verVisita(r) {
   const d = r.dados;
   dialogo(`<h3 style="margin-top:0">${ehFolga(d) ? rotSV(d) : d.tecnico ? 'Visita' : 'Aviso'} – ${fmtD(d.data)}${d.tecnico ? ' · ' + esc(d.turno) : ''}</h3>
    ${ehFolga(d) ? `<p><b>${esc(nomeUsr(d.tecnico))}</b> – ${rotSV(d).toLowerCase()} (${esc(d.turno)}${d.hora ? ', ' + esc(d.hora) : ''})</p>` : d.tecnico ? `<p><b>${esc(nomeUsr(d.tecnico))}</b><br>${esc(ondeVisita(d))}</p><p class="hint">Previsto: ${esc(ativPrev(d).join(', ') || '—')}</p>` : ''}
-   ${d.obs || d.local ? `<p>${esc(d.obs || d.local)}</p>` : ''}${resumoConf(d) ? `<p><b>${esc(resumoConf(d))}</b></p>` : ''}
+   ${d.obs || d.local ? `<p>${esc(d.obs || d.local)}</p>` : ''}${resumoConf(d) ? `<p><b>${esc(resumoConf(d))}</b></p>` : ''}${anexosVis(d)}
    <div class="dlgbar"><button id="vF">Fechar</button></div>`, fim => { $('#vF').onclick = () => fim(); });
 }
 const chkAtiv = (nome, marcadas) => `<div class="opts">${ATIVIDADES.map(a => `<label><input type="checkbox" name="${nome}" value="${esc(a)}" ${(marcadas || []).includes(a) ? 'checked' : ''}>${esc(a)}</label>`).join('')}</div>`;
@@ -5738,7 +5744,7 @@ function agendaForm(r, pre, sol, depois) {
     <div class="f" id="wEmp"><label>Empresa(s)</label><div id="chips"></div><input id="aQ" placeholder="Buscar empresa para incluir…" autocomplete="off"><div id="aRes"></div></div>
     <div class="f" id="wAt"><label>Atividades previstas</label>${chkAtiv('aAt', ativPrev(d))}</div>
     <div class="f"><label id="lObs">Observação</label><textarea id="aO" style="min-height:60px">${esc(d.obs || d.local || '')}</textarea></div>
-    ${r && resumoConf(d) ? `<div class="aviso" style="margin:0"><b>Confirmação da técnica:</b> ${esc(resumoConf(d))}</div>` : ''}
+    ${r && resumoConf(d) ? `<div class="aviso" style="margin:0"><b>Confirmação da técnica:</b> ${esc(resumoConf(d))}${anexosVis(d)}</div>` : ''}
    </div>
    <div class="dlgbar">${r ? '<button class="dan" id="aE">Excluir</button>' : ''}<div style="flex:1"></div><button id="aF">Fechar</button>${r && tipo0 === 'visita' ? '<button id="aC">Confirmar realização</button>' : ''}<button class="pri" id="aSv">Salvar</button></div>`, fim => {
     const chips = () => { $('#chips').innerHTML = emps.map((id, i) => `<span class="chip">${esc(nomeEmp(empresa(id)))} <a href="#" data-x="${i}">✕</a></span>`).join(''); $$('#chips [data-x]').forEach(a => a.onclick = e => { e.preventDefault(); emps.splice(+a.dataset.x, 1); chips(); }); };
@@ -5802,11 +5808,18 @@ function confirmarVisita(r) {
     <label><input type="radio" name="cR" value="outra" ${resp === 'outra' ? 'checked' : ''}>Fui em outra empresa</label></div></div>
    <div id="cOutra" class="f" style="margin-top:10px"><label>Empresa onde foi</label><div id="cEmp"></div><input id="cQ" placeholder="Buscar empresa…" autocomplete="off"><div id="cRes"></div></div>
    <div id="cAtiv" class="f" style="margin-top:10px"><label>Atividades realizadas</label>${chkAtiv('cA', marcadas)}</div>
+   ${S.versaoServ >= 32 ? `<div id="cAnx" class="f" style="margin-top:14px"><label>Foto ou PDF da visita (opcional)</label><div id="cAl"></div><div class="cbtns" style="margin-top:6px"><label class="btn sm"><em class="i i-camera"></em> Tirar foto<input type="file" accept="image/*" capture="environment" data-ca hidden></label><label class="btn sm"><em class="i i-clipe"></em> Anexar imagem ou PDF<input type="file" accept="image/*,.pdf,application/pdf" multiple data-ca hidden></label></div></div>` : ''}
    <div id="cJust" class="f" style="margin-top:10px"><label>Justificativa *</label><textarea id="cJ" style="min-height:60px">${esc(d.justificativa)}</textarea></div>
    ${perm().pend ? `<div id="cPend" class="f" style="margin-top:14px"><label>Ficou algo pendente neste cliente?${jaConf ? '' : ' *'}</label><div class="opts"><label><input type="radio" name="cP" value="nao">Não</label><label><input type="radio" name="cP" value="sim">Sim</label></div>
      <div id="cPd" class="in2" style="margin-top:10px" hidden><div class="f"><label>O que falta fazer? (uma por linha) *</label><textarea id="pT" style="min-height:70px" placeholder="Ex.: medir o ruído do setor B"></textarea></div>
       <div class="f" id="pEb"><label>Empresa</label><select id="pE"></select></div><div class="f"><label>Responsável</label><select id="pR">${opRespPend(d.tecnico)}</select></div><div class="f"><label>Prazo (opcional)</label><input type="date" id="pZ"></div></div></div>` : ''}
    <div class="dlgbar">${d.status && d.status !== 'Prevista' ? '<button class="dan" id="cD">Desfazer confirmação</button>' : ''}<div style="flex:1"></div><button id="cF">Cancelar</button><button class="pri" id="cS">Confirmar</button></div>`, fim => {
+    const anx = (d.anexos || []).slice(), mostraAnx = () => { if (!$('#cAl')) return; $('#cAl').innerHTML = anexosVis({ anexos: anx }, true); $$('#cAl [data-at]').forEach(b => b.onclick = () => { anx.splice(+b.dataset.at, 1); mostraAnx(); }); $$('#cAl [data-av=""]').forEach(b => b.disabled = true); }; mostraAnx();
+    $$('[data-ca]').forEach(el => el.onchange = async () => { const fs = [...el.files]; el.value = '';
+      for (const f of fs) { if (anx.length >= 10) { toast('São até 10 arquivos por visita.', 4000); break; } const pdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+        if (pdf && f.size > 10e6) { toast(`${f.name}: o PDF precisa ter até 10 MB.`, 5000); continue; } busy(true, 'Preparando arquivo…');
+        try { const b64 = pdf ? await lerB64(f) : await prepararFoto(f); if (pdf && !b64.startsWith('JVBER')) throw Error(`${f.name} não é um PDF válido.`); anx.push({ chave: '', nome: pdf ? f.name.slice(0, 90) : `Foto ${anx.filter(x => !/pdf/.test(x.mime)).length + 1} - ${d.data}.jpg`, mime: pdf ? 'application/pdf' : 'image/jpeg', _b64: b64 }); } catch (e) { toast(e.message || 'Não foi possível ler o arquivo.', 5000); } finally { busy(false); } }
+      mostraAnx(); });
     const empTxt = () => { $('#cEmp').innerHTML = outraEmp ? `<span class="chip">${esc(nomeEmp(empresa(outraEmp)))}</span>` : ''; };
     const empsPend = () => (resp === 'sim' ? d.empresas || [] : resp === 'outra' && outraEmp ? [outraEmp] : []).filter(empresa);
     const modo = () => {
@@ -5837,12 +5850,14 @@ function confirmarVisita(r) {
         const q = ($('input[name=cP]:checked') || {}).value; if (!q && !jaConf) return toast('Responda se ficou algo pendente.');
         if (q === 'sim') { novas = $('#pT').value.split('\n').map(x => x.trim()).filter(Boolean); if (!novas.length) return toast('Escreva o que ficou pendente.'); }
       }
+      const empAnx = resp === 'outra' ? outraEmp : (d.empresas || [])[0] || ''; $('#cS').disabled = true;
+      const anexos = []; for (const a of anx) anexos.push(a._b64 ? { chave: await guardarMidia(a._b64, a.mime, 'visita:' + empAnx, a.nome), nome: a.nome, mime: a.mime, por: S.user.nome, em: hoje() } : a);
       const pd = novas.length ? { emp: $('#pE').value, resp: $('#pR').value, prazo: $('#pZ').value } : null;
       const n = Object.assign({}, d, {
         status: resp === 'sim' ? 'Realizada' : resp === 'nao' ? 'Não realizada' : 'Realizada em outra empresa',
         realizadas: resp === 'nao' ? [] : ativ, justificativa: resp === 'nao' ? just : '', empresaRealizada: resp === 'outra' ? outraEmp : '',
         confirmadoPor: S.user.nome, confirmadoEm: new Date().toISOString()
-      });
+      }, anexos.length || d.anexos ? { anexos } : {});
       await salvarRegistro('agenda', r.id, n.data, n, '*');
       for (const t of novas) await salvarRegistro('pendencia', null, pd.prazo, { texto: t, resp: pd.resp, prazo: pd.prazo, status: 'Aberta', aberta: hoje(), visita: r.id }, pd.emp);
       fim(); toast(novas.length ? `Visita confirmada e ${novas.length} pendência(s) registrada(s)` : 'Visita confirmada'); if (VIEW) VIEW();
@@ -6344,6 +6359,9 @@ function mural() {
   const trM = edTr() && !isAdm() ? trRegs('turma').filter(r => empresa(r.empresa)).map(r => ({ r, a: acaoTr(r) })).filter(x => x.a && x.a.aviso) : [], trV = perm().trei ? empsTr().flatMap(id => validTr(id).filter(x => stTr(x)[2] < 2).map(x => ({ id, x, dias: difDias(h, x.venc) }))) : [];
   // treinamentos a vencer: por empresa, curso e data. Os vencidos ficam na página da empresa e em Treinamentos
   const trP = {}; trV.filter(t => t.dias >= 0).forEach(({ id, x, dias }) => { const k = id + '|' + x.cursoId + '|' + x.venc, g = trP[k] = trP[k] || { id, dias, curso: x.curso, venc: x.venc, n: 0 }; g.n += x.n != null ? x.n : x.pk ? 1 : 0; });
+  /* a secretária cuida dos treinamentos: vê também os que já venceram, por empresa, curso e data */
+  const trE = {}; if (edTr() && !isAdm()) trV.filter(t => t.dias < 0).forEach(({ id, x, dias }) => { const k = id + '|' + x.cursoId + '|' + x.venc, g = trE[k] = trE[k] || { id, dias, curso: x.curso, venc: x.venc, n: 0 }; g.n += x.n != null ? x.n : x.pk ? 1 : 0; });
+  const trVe = Object.values(trE).sort((a, b) => a.dias - b.dias);
   const linhaTrP = g => `<tr class="cl" data-tre="${esc(g.id)}"><td><b>${esc(nomeEmp(empresa(g.id)))}</b><br><span class="hint">Treinamento · ${esc(g.curso)}${g.n ? ' · ' + pl(g.n, 'pessoa', 'pessoas') : ''}</span></td><td style="white-space:nowrap">${fmtD(g.venc)}</td><td>${tagVal({ st: 'avencer', dias: g.dias })}</td></tr>`;
   // Próximos vencimentos: documentos, treinamentos e controle interno juntos, o que vence antes primeiro
   const proxT = [...prox.map(x => [x.dias, linhaVal(x)]), ...Object.values(trP).map(g => [g.dias, linhaTrP(g)]), ...intP.map(x => [x.dias, linhaInt(x, 'Controle interno Romseg · ')])].sort((a, b) => a[0] - b[0]).map(x => x[1]);
@@ -6367,6 +6385,7 @@ function mural() {
     solP.length ? at(solP.some(r => r.dados.data < h) ? 's-nc' : 's-ab', pl(solP.length, 'pedido', 'pedidos'), 'Solicitações para alocar', nomes(solP.map(r => r.empresa)), tab(solP.map(linhaSol).join(''))) : '',
     rascM.length ? at('s-ab', pl(rascM.length, 'RIO', 'RIOs'), 'RIOs em aberto, ainda não salvos', nomes(rascM.map(x => x.emp)), tab(rascM.map(x => `<tr class="cl" data-rm="${esc(x.id)}" data-re="${esc(x.emp)}"><td><b>${esc(nomeEmp(empresa(x.emp)))}</b><br><span class="hint">${esc(['Começado por ' + (x.quem || S.user.nome), x.d.tipoOcorr, x.d.nome].filter(Boolean).join(' · '))}</span></td><td style="white-space:nowrap">${fmtD(diaLocal(x.em))}</td><td>${TAG_RASC}</td></tr>`).join(''))) : '',
     trM.length ? at(trM.some(x => x.a.cor === 's-nc') ? 's-nc' : 's-ab', pl(trM.length, 'turma', 'turmas'), 'Treinamentos para providenciar', nomes(trM.map(x => x.r.empresa)), tab(trM.map(x => `<tr class="cl" data-trm="${esc(x.r.id)}" data-tk="${x.a.k}"><td><b>${esc(nomeEmp(empresa(x.r.empresa)))}</b><br><span class="hint">${esc(x.r.dados.curso)} · ${esc(x.a.nome)}</span></td><td><span class="tag ${x.a.cor}">${esc(x.a.txt)}</span></td></tr>`).join(''))) : '',
+    trVe.length ? at('s-nc', pl(trVe.length, 'vencido', 'vencidos'), 'Treinamentos vencidos nos clientes', nomes(trVe.map(g => g.id)), tab(trVe.map(g => `<tr class="cl" data-tre="${esc(g.id)}"><td><b>${esc(nomeEmp(empresa(g.id)))}</b><br><span class="hint">${esc(g.curso)}${g.n ? ' · ' + pl(g.n, 'pessoa', 'pessoas') : ''}</span></td><td style="white-space:nowrap">${fmtD(g.venc)}</td><td>${tagVal({ st: 'vencido', dias: g.dias })}</td></tr>`).join(''))) : '',
     tarM.length ? at(tarM.some(x => x.cor === 's-nc') ? 's-nc' : 's-ab', pl(tarM.length, 'aviso', 'avisos'), 'Processos: prazos e avisos', nomes(tarM.map(x => x.r.empresa)), tab(tarM.map(x => `<tr class="cl" data-tar="${esc(x.r.id)}" data-tk="${esc(x.k)}"><td><b>${esc(nomeEmp(empresa(x.r.empresa)))}</b><br><span class="hint">${esc(modTar(x.r.dados).nome)} · ${esc(x.nome)}</span></td><td><span class="tag ${x.cor}">${esc(x.txt)}</span></td></tr>`).join(''))) : '',
     pds.length ? at(pds.some(x => x.dest) ? 's-nc' : 's-ab', pl(pds.length, 'pendência', 'pendências'), 'Suas pendências nos clientes', pds.some(x => x.dest) ? pl(pds.filter(x => x.dest).length, 'em destaque', 'em destaque') : nomes(pds.map(x => x.emp)), tab(pds.map(x => `<tr class="cl" data-abre="${esc(x.emp)}"><td><b>${esc(nomeEmp(empresa(x.emp)))}</b><br><span class="hint">${esc(x.txt)}</span></td><td>${tagPend(x)}</td></tr>`).join(''))) : '',
     minhasAc.length ? at(minhasAc.some(x => x.dest) ? 's-nc' : 's-ab', pl(minhasAc.length, 'ação', 'ações'), 'Suas ações nos clientes', nomes(minhasAc.map(x => x.emp)), tab(minhasAc.map((x, i) => `<tr class="cl" data-mac="${i}"><td><b>${esc(nomeEmp(empresa(x.emp)))}</b><br><span class="hint">${esc(x.txt)}</span></td><td>${tagPend(x)}</td></tr>`).join(''))) : '',
@@ -6663,6 +6682,7 @@ async function iniciar() {
   S.user = (await kv.get('user')) || null;
   S.empresaId = (await kv.get('empresa')) || '';
   S.sync.ultima = (await kv.get('ultimaSync')) || '';
+  S.versaoServ = (await kv.get('versaoServ')) || S.versaoServ;   // sem internet, vale a última versão do servidor que este aparelho viu
   await abreConv(); S.cfg = (await kv.get('cfg')) || {}; S.psi = (await kv.get('psi')) || {};
   await carregarMemoria(); await lerRasc(); status();
   $$('[data-sync]').forEach(b => b.onclick = () => S.token ? sairTela(telaSync) : null);
