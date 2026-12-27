@@ -524,3 +524,4 @@ input.foraNR{border-color:#d08a00;background:#fdf6e9}.sinal{margin-top:6px;paddi
 .mse{display:flex;gap:10px;padding:12px;border-top:1px solid var(--bd);align-items:flex-end}.mse textarea{flex:1;resize:none;min-height:42px;max-height:140px}
 #msV{display:none}
 @media (max-width:900px){#msV{display:inline-flex}.cab.so-desk{display:none}.msg{grid-template-columns:1fr;height:calc(100dvh - 250px)}.msl{border:0}.msg:not(.aberta) .msc,.msg.aberta .msl{display:none}.msg.aberta{height:calc(100dvh - 175px)}}
+.msx{display:flex;flex-wrap:wrap;gap:6px;padding:0 12px}.msx:not(:empty){padding-top:10px}.mse .btn{padding:0 12px;min-height:42px;display:flex;align-items:center}.msan{display:block!important;text-align:left;white-space:normal;font-size:14px!important;color:#00705c;max-width:100%}.msan img{display:block;max-width:min(260px,100%);max-height:260px;border-radius:8px;margin-bottom:4px}.msan img[hidden]{display:none}

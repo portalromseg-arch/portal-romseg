@@ -9,7 +9,7 @@ const codigo = () => { const a = new Uint8Array(24); crypto.getRandomValues(a); 
 const COL = 'romseg_psicol_' + T.slice(0, 12); let coletivo = (() => { try { return Date.now() - Number(localStorage.getItem(COL) || 0) < 12 * 36e5; } catch (e) { return false; } })();
 const MARCA = 'romseg_psi_' + T.slice(0, 12), jaFoi = () => { try { return localStorage.getItem(MARCA) === '1'; } catch (e) { return false; } };
 let D = null, R = null, FEITO = false;
-const zera = () => { R = { id: codigo(), funcao: '', outra: false, tempo: '', resp: Array(N).fill(null), coment: '' }; };
+const zera = () => { R = { id: codigo(), tempo: '', resp: Array(N).fill(null), coment: '' }; };
 function toast(m, ms) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('on'), ms || 4000); }
 async function api(txt, fn, ...args) {
   $('#busyT').textContent = txt; $('#busy').classList.add('on');
@@ -31,16 +31,13 @@ function barra() {
   let t = 0; ['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => { clearTimeout(t); t = setTimeout(() => { if (coletivo && R) proxima(); }, 5 * 6e4); }));
 }
 function inicio() {
-  const lista = D.funcoes.length > 0, op = D.funcoes.map(f => `<option ${!R.outra && R.funcao === f ? 'selected' : ''}>${esc(f)}</option>`).join('');
   mostra(`<h1>Como está o seu trabalho?</h1><p>${esc(D.empresa)}<br>São ${N} perguntas rápidas. Leva poucos minutos.</p>
    <div class="psa"><b>Não pedimos o seu nome.</b><br>Nem CPF, nem matrícula. A empresa recebe só o resultado somado das respostas.${D.poucos ? '<br><br><b>Como são poucos funcionários, pode dar para perceber quem respondeu.</b> Se não se sentir à vontade em alguma pergunta, use "Prefiro não responder".' : ''}</div>
-   <div class="f"><label for="fu">Qual a sua função?</label>${lista ? `<select id="fu"><option value="">Escolha</option>${op}<option value="*" ${R.outra ? 'selected' : ''}>Outra função</option></select>` : ''}<input id="fo" maxlength="80" placeholder="Escreva a sua função" aria-label="Escreva a sua função" value="${esc(R.outra || !lista ? R.funcao : '')}" ${lista && !R.outra ? 'hidden' : ''}></div>
    <div class="f"><label>Há quanto tempo você trabalha nesta empresa?</label><div class="pso" role="group">${P.TEMPO.map((t, i) => `<button data-t="${i + 1}" aria-pressed="${R.tempo === String(i + 1)}">${t}</button>`).join('')}</div></div>
    <button class="psb" id="ir">Começar</button>`);
-  if (lista) $('#fu').onchange = e => { R.outra = e.target.value === '*'; $('#fo').hidden = !R.outra; if (R.outra) $('#fo').focus(); };
   $$('[data-t]').forEach(b => b.onclick = () => { R.tempo = b.dataset.t; $$('[data-t]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
   $('#ir').onclick = () => {
-    R.funcao = (lista && !R.outra ? $('#fu').value : $('#fo').value).trim(); if (!R.funcao) return toast('Informe a sua função.'); if (!R.tempo) return toast('Informe há quanto tempo trabalha na empresa.');
+    if (!R.tempo) return toast('Informe há quanto tempo trabalha na empresa.');
     const i = R.resp.indexOf(null); pergunta(i < 0 ? 0 : i);
   };
 }
@@ -58,7 +55,7 @@ function fim() {
   $('#co').oninput = e => { R.coment = e.target.value; }; $('#vo').onclick = () => pergunta(N - 1);
   $('#en').onclick = async () => {
     if (!R.resp.some(x => x > 0)) return toast('Responda a pelo menos uma pergunta.');
-    try { await api('Enviando…', 'psicoEnviar', { id: R.id, funcao: R.funcao, tempo: R.tempo, resp: R.resp.map(x => x || 0), coment: R.coment }); } catch (e) { return toast(e.message, 7000); }
+    try { await api('Enviando…', 'psicoEnviar', { id: R.id, tempo: R.tempo, resp: R.resp.map(x => x || 0), coment: R.coment }); } catch (e) { return toast(e.message, 7000); }
     if (coletivo) { R = null; aviso('Respostas enviadas', 'Obrigado por participar! Entregue o aparelho para a próxima pessoa.'); $('#view').insertAdjacentHTML('beforeend', '<button class="psb" id="px">Próxima pessoa</button>'); $('#px').onclick = proxima; relogio = setTimeout(proxima, 8000); return; }
     FEITO = true; R = null; try { localStorage.setItem(MARCA, '1'); } catch (e) { }
     aviso('Respostas enviadas', 'Obrigado por participar! Você já pode fechar esta página.');

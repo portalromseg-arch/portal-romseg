@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 33;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 34;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 30;              // sem usar por 30 dias, precisa entrar de novo; cada uso renova
 const TENTATIVAS = 5, MIN_BLOQUEIO = 15;   // senha errada: 5 tentativas e o usuário fica 15 minutos bloqueado
@@ -27,7 +27,7 @@ const ABAS = {
   Registros: ['id', 'empresa', 'modulo', 'data', 'json', 'criado', 'criadoPor', 'atualizado', 'atualizadoPor', 'excluido', 'criadoPorId'],
   Midias: ['chave', 'arquivo', 'registro', 'mime', 'criado', 'criadoPor', 'copia'],
   Psico: ['id', 'tarefa', 'funcao', 'tempo', 'resp', 'coment'],   // respostas do questionário psicossocial: sem nome, data ou aparelho de quem respondeu
-  Mensagens: ['id', 'de', 'para', 'texto', 'quando', 'lida', 'atualizado'],   // conversas entre duas pessoas da equipe
+  Mensagens: ['id', 'de', 'para', 'texto', 'quando', 'lida', 'atualizado', 'anexo'],   // conversas entre duas pessoas da equipe
   Config: ['chave', 'valor'],
   Log: ['quando', 'usuario', 'acao', 'detalhe']
 };
@@ -1143,21 +1143,25 @@ function conversas(token, q) {
   const pr = PropertiesService.getScriptProperties(), novas = (Array.isArray(q.novas) ? q.novas : []).slice(0, 50), apagar = (Array.isArray(q.apagar) ? q.apagar : []).slice(0, 50).map(String), lidas = q.lidas && typeof q.lidas === 'object' ? q.lidas : {}, desde = String(q.desde || '');
   if (!novas.length && !apagar.length && !Object.keys(lidas).length && desde && (pr.getProperty('MSG_' + u.id) || '') < desde) return { msgs: [], desde: desde, falhas: [] };   // nada novo: nem abre a planilha
   return lock_(() => {
-    const l = rows_('Mensagens'), agora = agora_(), falhas = [], mexeu = {}, muda = [], entra = [], us = novas.length ? rows_('Usuarios') : [];
+    const l = rows_('Mensagens'), agora = agora_(), falhas = [], mexeu = {}, muda = [], entra = [], us = novas.length ? rows_('Usuarios') : [], mid = novas.some(m => m && m.anexo) ? rows_('Midias') : [];
     novas.forEach(m => {
       const id = String((m || {}).id || ''), t = String((m || {}).texto || '').trim(), p = us.find(x => x.id === String((m || {}).para)); if (l.some(x => x.id === id)) return;   // reenvio: a internet caiu antes da resposta
-      if (!/^[\w-]{8,60}$/.test(id) || !t || t.length > 2000) return falhas.push({ id: id, erro: 'Mensagem inválida.' });
+      const ax = m.anexo ? mid.find(x => x.chave === String(m.anexo.chave) && x.registro === 'msg:' + u.id + ':' + String(m.para)) : null; if (m.anexo && !ax) return falhas.push({ id: id, erro: 'O anexo não chegou ao servidor. Envie de novo.' });
+      if (!/^[\w-]{8,60}$/.test(id) || (!t && !ax) || t.length > 2000) return falhas.push({ id: id, erro: 'Mensagem inválida.' });
       if (!p || p.ativo !== 'Sim' || ehCliente_(p) || p.id === u.id) return falhas.push({ id: id, erro: 'Esta pessoa não recebe mais mensagens.' });
-      const n = { id: id, de: u.id, para: p.id, texto: t, quando: agora, lida: '', atualizado: agora }; entra.push(n); l.push(n); mexeu[u.id] = mexeu[p.id] = 1;
+      const n = { id: id, de: u.id, para: p.id, texto: t, quando: agora, lida: '', atualizado: agora, anexo: ax ? JSON.stringify({ chave: ax.chave, nome: limpaNome_(m.anexo.nome), mime: ax.mime }) : '' }; entra.push(n); l.push(n); mexeu[u.id] = mexeu[p.id] = 1;
     });
     l.forEach(x => {
       const ate = x.para === u.id && !x.lida && lidas[x.de]; let v = false;
       if (ate && x.quando <= String(ate)) { x.lida = agora; v = true; }
-      if (x.de === u.id && x.texto && apagar.indexOf(x.id) >= 0) { x.texto = ''; v = true; }   // texto vazio = apagada para os dois
+      if (x.de === u.id && (x.texto || x.anexo) && apagar.indexOf(x.id) >= 0) {   // sem texto e sem anexo = apagada para os dois; o arquivo vai para a lixeira do Drive
+        if (x.anexo) { try { const c = JSON.parse(x.anexo).chave, f = rows_('Midias').find(y => y.chave === c); if (f) DriveApp.getFileById(f.arquivo).setTrashed(true); } catch (e) { } }
+        x.texto = ''; x.anexo = ''; v = true;
+      }
       if (v) { x.atualizado = agora; if (x._row) muda.push(x); mexeu[x.de] = mexeu[x.para] = 1; }
     });
     appendMany_('Mensagens', entra); writeMany_('Mensagens', muda); Object.keys(mexeu).forEach(k => pr.setProperty('MSG_' + k, agora));
-    const meus = l.filter(x => (x.de === u.id || x.para === u.id) && x.atualizado >= desde).slice(-3000).map(x => ({ id: x.id, de: x.de, para: x.para, texto: x.texto, quando: x.quando, lida: x.lida }));
+    const meus = l.filter(x => (x.de === u.id || x.para === u.id) && x.atualizado >= desde).slice(-3000).map(x => ({ id: x.id, de: x.de, para: x.para, texto: x.texto, quando: x.quando, lida: x.lida, anexo: x.anexo ? JSON.parse(x.anexo) : null }));
     return { msgs: meus, desde: new Date(Date.parse(agora) - 2000).toISOString(), falhas: falhas };   // 2 s de folga: o que chegou no mesmo instante vem de novo, sem repetir na tela
   });
 }
@@ -1350,12 +1354,15 @@ function salvarMidia_(u, op) {
   if (ehCliente_(u) && (['image/jpeg', 'image/png'].indexOf(op.mime) < 0 || !midiaDoCliente_(u, op.registro))) throw Error('Sem permissão.');
   const chave = String(op.chave || ''), b64 = String(op.b64 || ''), mime = String(op.mime || '');
   if (!/^[\w-]{8,80}$/.test(chave) || /^contrato/.test(String(op.registro || ''))) throw Error('Foto com identificador inválido.');
-  if (['image/jpeg', 'image/png', 'application/pdf'].indexOf(mime) < 0) throw Error('Tipo de arquivo não aceito.');
+  const msg = /^msg:/.test(String(op.registro || ''));   // anexo de mensagem: 'msg:quem enviou:quem recebe'
+  if (msg && String(op.registro).split(':')[1] !== u.id) throw Error('Sem permissão.');
+  if ((msg ? Object.keys(ANEXOS_).map(k => ANEXOS_[k]) : ['image/jpeg', 'image/png', 'application/pdf']).indexOf(mime) < 0) throw Error('Tipo de arquivo não aceito.');
   const vis = /^visita:/.test(String(op.registro || ''));   // foto ou PDF da visita técnica: PDF de até 10 MB
-  if (b64.length > (vis && mime === 'application/pdf' ? 14000000 : 700000) || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) throw Error('Arquivo inválido ou muito grande.');
+  if (b64.length > (msg || (vis && mime === 'application/pdf') ? 14000000 : 700000) || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) throw Error('Arquivo inválido ou muito grande.');
   if (rows_('Midias').some(x => x.chave === chave)) return {};          // já recebida (reenvio)
-  const blob = Utilities.newBlob(Utilities.base64Decode(b64), mime, vis && op.nome ? limpaNome_(op.nome) : chave + EXT_[mime]);
+  const blob = Utilities.newBlob(Utilities.base64Decode(b64), mime, (vis || msg) && op.nome ? limpaNome_(op.nome) : chave + (EXT_[mime] || ''));
   let pasta = pastaMidias_(); if (vis) { const e = rows_('Empresas').find(x => x.id === String(op.registro).slice(7)); if (e) pasta = subPasta_(subPasta_(pasta, limpaNome_((e.fantasia || e.razao || 'Sem empresa') + (e.codigo ? ' (cód. ' + e.codigo + ')' : ''))), 'Visitas'); }
+  if (msg) pasta = subPasta_(pasta, 'Mensagens');
   const arq = pasta.createFile(blob);
   append_('Midias', { chave: chave, arquivo: arq.getId(), registro: String(op.registro || ''), mime: mime, criado: agora_(), criadoPor: u.login });
   return {};
@@ -1368,6 +1375,7 @@ function midias(token, chaves) {
   const out = {};
   chaves.slice(0, 20).forEach(k => {
     const m = mapa[k]; if (!m || (ehCliente_(u) && !pat[m.registro] && !midiaDoCliente_(u, m.registro) && m.registro !== 'assinatura:' + u.id)) return;
+    if (/^msg:/.test(m.registro) && m.registro.split(':').indexOf(u.id) < 1) return;   // anexo de mensagem: só para quem enviou e quem recebeu
     if (/^contrato/.test(m.registro)) return;   // contrato de cliente: só por baixarContrato, para o administrador
     if (/^assinatura:/.test(m.registro) && m.registro !== 'assinatura:' + u.id) return;   // assinatura: só para o dono
     try { out[k] = { mime: m.mime, b64: Utilities.base64Encode(blobMidia_(m).getBytes()) }; } catch (e) { }
