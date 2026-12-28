@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.23.12';
+const VERSAO_APP = '0.23.13';
 const VERSAO_SERVIDOR = 40;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -483,7 +483,7 @@ function servicosEmp() {
   agenda().forEach(r => { const d = r.dados; (d.status === 'Realizada' ? d.empresas || [] : d.status === 'Realizada em outra empresa' ? [d.empresaRealizada] : []).forEach(id => (d.realizadas || []).forEach(a => p(id, a))); });
   const DE = { 'PGR': 'Levantamento/atualização de PGR' };
   servicos().forEach(r => { const d = r.dados; if (stServ(d) === 'Realizado') p(d.empresa, d.servico === 'Outros' ? d.detalhe : DE[d.servico] || d.servico); });
-  const N = { inspecao: 'Inspeção', auditoria: 'Patrulha', comportamental: 'Auditoria comportamental', cipa: 'CIPA', rio: 'Investigação de acidente' };
+  const N = { inspecao: 'Inspeção', auditoria: 'Olhar Seguro', comportamental: 'Auditoria comportamental', cipa: 'CIPA', rio: 'Investigação de acidente' };
   S.registros.forEach(r => { if (r.excluido) return; const d = r.dados;
     if (N[r.modulo]) { if (!doCliente(r)) p(r.empresa, N[r.modulo]); } else if (r.modulo === 'tarefa' && d.status === 'Concluída' && modTar(d)) p(r.empresa, d.tipo === 'pgr' ? 'Levantamento/atualização de PGR' : modTar(d).nome);
     else if (r.modulo === 'treinamento' && (d.k === 'hist' || (d.k === 'turma' && d.presOkEm && d.status !== 'Cancelada'))) p(r.empresa, 'Treinamento'); });
@@ -600,7 +600,7 @@ const MODS = [
   { id: 'rio', ic: 'rio', nome: 'Investigação de acidentes (RIO)', desc: 'Acidentes, incidentes e desvios críticos', ok: true },
   { id: 'cipa', ic: 'cipa', nome: 'CIPA', desc: 'Eleição eletrônica, posse, reuniões e treinamento', ok: true },
   { id: 'inspecao', ic: 'inspecao', nome: 'Inspeções (check lists)', desc: 'Posto, GRO e auditoria geral por NR, com gráfico e PDF', ok: true },
-  { id: 'auditoria', ic: 'auditoria', nome: 'Auditorias de segurança', desc: 'Auditoria comportamental e patrulha, com relatório e plano de ação', ok: true },
+  { id: 'auditoria', ic: 'auditoria', nome: 'Auditorias de segurança', desc: 'Auditoria comportamental e Olhar Seguro, com relatório e plano de ação', ok: true },
   { id: 'dds', ic: 'msg', nome: 'DDS/Campanha', desc: 'Data, tema, fotos e lista de presença', ok: true },
   { id: 'extintor', ic: 'extintor', nome: 'Extintores e hidrantes', desc: 'Opcional: cadastro, validades e inspeção mensal', ok: true },
   { id: 'validade', ic: 'cal', nome: 'Controle de validades', desc: 'PGR, PCMSO, laudos, AVCB, brigada', ok: true },
@@ -644,8 +644,8 @@ function home() {
   // no fim da lista, as concluídas nos últimos 30 dias, para mostrar a data realizada (não entram no número do quadro)
   const abX = acoesIntegradas().filter(x => !feitaAc(x)).sort((x, y) => (x.a.prazo || '9').localeCompare(y.a.prazo || '9')).concat(acoesIntegradas().filter(x => feitaAc(x) && x.feita >= addDias(hoje(), -30)).sort((x, y) => y.feita.localeCompare(x.feita)));
   const quadros = [
-    ...(podePend() ? [{ k: 'pend', t: 'Pendências da equipe', tit: 'Pendências da equipe Romseg', n: pendencias(e.id).length, d: 'O que a equipe da Romseg ainda precisa resolver neste cliente: pendências registradas, ações com responsável da equipe, inspeções e patrulhas não finalizadas, RIOs com ação em aberto, CIPA atrasada, etapas do PGR, visitas sem confirmação, campanhas atrasadas e lista de funcionários há mais de 30 dias sem atualizar.', html: listaPend(e.id) }] : []),
-    { k: 'ab', t: 'Ações abertas', d: 'Medidas do plano de ação da empresa ainda não concluídas; as atrasadas aparecem primeiro. Vêm dos RIOs, das patrulhas, das auditorias comportamentais, dos extintores, das reuniões da CIPA e do que foi lançado direto no Plano de ação.', n: abertas.length, sub: atr ? `${atr} ${atr === 1 ? 'atrasada' : 'atrasadas'}` : '', lin: [], html: tabAc(abX), vazio: 'Nenhuma ação aberta.' },
+    ...(podePend() ? [{ k: 'pend', t: 'Pendências da equipe', tit: 'Pendências da equipe Romseg', n: pendencias(e.id).length, d: 'O que a equipe da Romseg ainda precisa resolver neste cliente: pendências registradas, ações com responsável da equipe, inspeções e registros do Olhar Seguro não finalizados, RIOs com ação em aberto, CIPA atrasada, etapas do PGR, visitas sem confirmação, campanhas atrasadas e lista de funcionários há mais de 30 dias sem atualizar.', html: listaPend(e.id) }] : []),
+    { k: 'ab', t: 'Ações abertas', d: 'Medidas do plano de ação da empresa ainda não concluídas; as atrasadas aparecem primeiro. Vêm dos RIOs, do Olhar Seguro, das auditorias comportamentais, dos extintores, das reuniões da CIPA e do que foi lançado direto no Plano de ação.', n: abertas.length, sub: atr ? `${atr} ${atr === 1 ? 'atrasada' : 'atrasadas'}` : '', lin: [], html: tabAc(abX), vazio: 'Nenhuma ação aberta.' },
     { k: 'rio', t: 'RIOs em aberto', d: 'RIO em aberto é o que foi começado e ainda não foi salvo. Os já salvos aparecem aqui enquanto tiverem ação em aberto.', n: riosAb, sub: riosAc.length ? `${riosAc.length} com ação em aberto` : '', lin: rasc.map(linRasc).concat(riosAc.map(r => `<tr class="cl" data-rio="${esc(r.id)}"><td><b>RIO ${numStr(r.dados)}</b> · ${esc(r.dados.tipoOcorr)}<br><span class="hint">${esc([fmtD(r.dados.data), r.dados.nome, r.dados.local].filter(Boolean).join(' · '))}</span></td><td>${tagRio(r.dados)}</td></tr>`)), vazio: 'Nenhum RIO em aberto nem com ação em aberto.' },
     { k: 'val', t: 'Validades em alerta', d: `Documentos da empresa vencidos ou que vencem em até ${DIAS_AVISO} dias (CIPA: ${DIAS_CIPA} dias).`, n: vv.length + va.length, lin: vv.concat(va).sort((a, b) => a.d.vencimento.localeCompare(b.d.vencimento)).map(x => `<tr class="cl" data-vd="${esc(x.doc.nome)}"><td><b>${esc(x.doc.nome)}</b><br><span class="hint">Vencimento: ${fmtD(x.d.vencimento)}</span></td><td>${tagVal(x)}</td></tr>`), vazio: `Nenhum documento vencido ou perto de vencer.` },
     // só aparece se houver extintor ou hidrante vencido
@@ -684,7 +684,7 @@ async function sairTela(fn) {
   if (SUJO && rioNaoSalvo()) { let ok = false; try { ok = await guardaRasc(); } catch (e) { } if (ok) { SUJO = false; enviaRasc().catch(() => { }); toast('RIO não salvo: ficou em aberto para você continuar neste aparelho.', 5000); return fn(); } }
   if (SUJO && !(await confirma('Há alterações não salvas. Sair mesmo assim?', 'Sair'))) return; SUJO = false; fn(); }
 function ligaVolta(fn) { const b = $('#bVolta'); if (b) b.onclick = () => sairTela(fn || home); }
-function tituloReg(r) { if (!r) return ''; const d = r.dados || {}; return r.modulo === 'campanha' ? 'Cronograma de campanhas – ' + (d.tema || '') : r.modulo === 'dds' ? (ddsVale(r) ? '' : 'Desconsiderada: ') + ddsTipo(r) + ' – ' + fmtD(d.data) + ' – ' + (d.tema || '') : r.modulo === 'extintor' ? (d.k === 'insp' ? 'Inspeção de extintores – ' + mesExt(d.mes) : extNome(d) + ' – ' + (d.local || '')) : r.modulo === 'comportamental' ? 'Auditoria comportamental – ' + fmtD(d.data) + ' – ' + (d.setor || '') : r.modulo === 'riorasc' ? 'RIO em aberto (não salvo)' : r.modulo === 'servico' ? 'Serviço – ' + fmtD(d.data) + ' – ' + nomeEmp(empresa(d.empresa)) : r.modulo === 'agenda' ? 'Cronograma – ' + fmtD(d.data) + ' – ' + ondeVisita(d) : r.modulo === 'treinamento' ? 'Treinamento – ' + (d.curso || d.nome || 'acompanhamento') : r.modulo === 'tarefa' ? 'Processo – ' + (d.k === 'modelo' ? 'tipo ' + d.nome : (modTar(d) || {}).nome || '') : r.modulo === 'pgrcampo' ? 'PGR – campo: ' + (d.setor || '') + ' / ' + (d.funcao || '') : r.modulo === 'pgrentrev' ? 'PGR – check list de riscos psicossociais' : r.modulo === 'pgrcliente' ? 'PGR – formulário do cliente' : r.modulo === 'solicitacao' ? 'Solicitação – ' + d.tipo + ' em ' + fmtD(d.data) : r.modulo === 'pendencia' ? 'Pendência – ' + String(d.texto || '').slice(0, 60) : r.modulo === 'interno' ? 'Controle interno – ' + (d.nome || '') : r.modulo === 'indicador' ? 'Dados mensais – ' + mesExt(d.mes) : r.modulo === 'auditoria' ? 'Patrulha – ' + fmtD(d.data) : r.modulo === 'validade' ? 'Validade – ' + (d.doc || '') : r.modulo === 'cipa' ? (d.tipo === 'reuniao' ? 'CIPA – reunião ' + fmtD(d.data) : d.tipo === 'urna' ? 'CIPA – ' + (d.nome || 'urna') : d.tipo === 'cipistas' ? 'CIPA – lista de cipistas atuais' : titG(d)) : r.modulo === 'inspecao' ? 'Inspeção – ' + fmtD(d.data) + ' – ' + ((CHECKLISTS[d.modelo] || {}).nome || '') : r.modulo === 'rio' ? 'RIO ' + numStr(d) + ' – ' + (d.tipoOcorr || '') + (d.local ? ' – ' + d.local : '') : d.acao || d.titulo || d.descricao || r.modulo; }
+function tituloReg(r) { if (!r) return ''; const d = r.dados || {}; return r.modulo === 'campanha' ? 'Cronograma de campanhas – ' + (d.tema || '') : r.modulo === 'dds' ? (ddsVale(r) ? '' : 'Desconsiderada: ') + ddsTipo(r) + ' – ' + fmtD(d.data) + ' – ' + (d.tema || '') : r.modulo === 'extintor' ? (d.k === 'insp' ? 'Inspeção de extintores – ' + mesExt(d.mes) : extNome(d) + ' – ' + (d.local || '')) : r.modulo === 'comportamental' ? 'Auditoria comportamental – ' + fmtD(d.data) + ' – ' + (d.setor || '') : r.modulo === 'riorasc' ? 'RIO em aberto (não salvo)' : r.modulo === 'servico' ? 'Serviço – ' + fmtD(d.data) + ' – ' + nomeEmp(empresa(d.empresa)) : r.modulo === 'agenda' ? 'Cronograma – ' + fmtD(d.data) + ' – ' + ondeVisita(d) : r.modulo === 'treinamento' ? 'Treinamento – ' + (d.curso || d.nome || 'acompanhamento') : r.modulo === 'tarefa' ? 'Processo – ' + (d.k === 'modelo' ? 'tipo ' + d.nome : (modTar(d) || {}).nome || '') : r.modulo === 'pgrcampo' ? 'PGR – campo: ' + (d.setor || '') + ' / ' + (d.funcao || '') : r.modulo === 'pgrentrev' ? 'PGR – check list de riscos psicossociais' : r.modulo === 'pgrcliente' ? 'PGR – formulário do cliente' : r.modulo === 'solicitacao' ? 'Solicitação – ' + d.tipo + ' em ' + fmtD(d.data) : r.modulo === 'pendencia' ? 'Pendência – ' + String(d.texto || '').slice(0, 60) : r.modulo === 'interno' ? 'Controle interno – ' + (d.nome || '') : r.modulo === 'indicador' ? 'Dados mensais – ' + mesExt(d.mes) : r.modulo === 'auditoria' ? 'Olhar Seguro – ' + fmtD(d.data) : r.modulo === 'validade' ? 'Validade – ' + (d.doc || '') : r.modulo === 'cipa' ? (d.tipo === 'reuniao' ? 'CIPA – reunião ' + fmtD(d.data) : d.tipo === 'urna' ? 'CIPA – ' + (d.nome || 'urna') : d.tipo === 'cipistas' ? 'CIPA – lista de cipistas atuais' : titG(d)) : r.modulo === 'inspecao' ? 'Inspeção – ' + fmtD(d.data) + ' – ' + ((CHECKLISTS[d.modelo] || {}).nome || '') : r.modulo === 'rio' ? 'RIO ' + numStr(d) + ' – ' + (d.tipoOcorr || '') + (d.local ? ' – ' + d.local : '') : d.acao || d.titulo || d.descricao || r.modulo; }
 
 /* ===================== DDS/CAMPANHA =====================
    A técnica escolhe o tipo (DDS ou Campanha), registra a data, o tema e anexa foto e/ou lista de presença. Cada anexo guarda em "k" se é foto ou lista. */
@@ -910,7 +910,7 @@ function acoesIntegradas(emp = S.empresaId) {
   }));
   regsDe('auditoria').forEach(r => (r.dados.itens || []).forEach((p, i) => {
     if (!p.acao) return;
-    out.push({ r, i, tipo: 'auditoria', feita: p.feitaEm || '', a: { acao: p.acao, origem: 'Patrulha ' + fmtD(r.dados.data) + ' – ocorrência ' + (i + 1), responsavel: p.resp, prazo: p.prazo, status: p.status || 'Aberta' } });
+    out.push({ r, i, tipo: 'auditoria', feita: p.feitaEm || '', a: { acao: p.acao, origem: 'Olhar Seguro ' + fmtD(r.dados.data) + ' – ocorrência ' + (i + 1), responsavel: p.resp, prazo: p.prazo, status: p.status || 'Aberta' } });
   }));
   regsDe('comportamental').forEach(r => (r.dados.itens || []).forEach((p, i) => {
     if (!p.acao || p.resolvido !== 'Não') return;
@@ -1020,10 +1020,10 @@ function acaoRio(r, i) {
 /* Ação que veio de uma auditoria: a situação muda aqui e no relatório da auditoria */
 function acaoAud(r, i) {
   const p = r.dados.itens[i], pode = podeEditar(r);
-  dialogo(`<h3 style="margin-top:0">Patrulha de ${fmtD(r.dados.data)} – ocorrência ${i + 1}</h3><p class="hint" style="margin-bottom:4px">${esc(p.local)}</p><p style="margin-top:0">${esc(p.desc)}</p><p><b>Ação:</b> ${esc(p.acao)}</p>
+  dialogo(`<h3 style="margin-top:0">Olhar Seguro de ${fmtD(r.dados.data)} – ocorrência ${i + 1}</h3><p class="hint" style="margin-bottom:4px">${esc(p.local)}</p><p style="margin-top:0">${esc(p.desc)}</p><p><b>Ação:</b> ${esc(p.acao)}</p>
    <p class="hint">Responsável: ${esc(p.resp) || '—'} · Prazo: ${fmtD(p.prazo) || '—'}</p>
    <div class="f"><label>Situação</label><select id="aSt" ${pode ? '' : 'disabled'}>${ST_PLANO.map(s => `<option ${(p.status || 'Aberta') === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
-   <div class="dlgbar"><button id="aF">Fechar</button><button id="aR">Abrir a patrulha</button>${pode ? '<button class="pri" id="aS">Salvar</button>' : ''}</div>`, fim => {
+   <div class="dlgbar"><button id="aF">Fechar</button><button id="aR">Abrir o Olhar Seguro</button>${pode ? '<button class="pri" id="aS">Salvar</button>' : ''}</div>`, fim => {
     $('#aF').onclick = () => fim(); $('#aR').onclick = () => { fim(); audForm(r.id); };
     if ($('#aS')) $('#aS').onclick = async () => {
       const d = JSON.parse(JSON.stringify(r.dados)); d.itens[i].status = $('#aSt').value;
@@ -1052,7 +1052,7 @@ function planoForm(r, volta = plano) {
   const pode = r ? podeEditar(r) : perm().lancar;
   $('#view').innerHTML = topo(r ? 'Ação do plano' : 'Nova ação') + `<form id="fA"><div class="sec"><h2>${esc(nomeEmp(empresa(S.empresaId)))}</h2><div class="in">
    <div class="f c12"><label>Ação *</label><textarea name="acao" required>${esc(a.acao)}</textarea></div>
-   <div class="f c6"><label>Origem</label><input name="origem" value="${esc(a.origem)}" placeholder="Ex.: Inspeção, patrulha, RIO, CIPA…"></div>
+   <div class="f c6"><label>Origem</label><input name="origem" value="${esc(a.origem)}" placeholder="Ex.: Inspeção, Olhar Seguro, RIO, CIPA…"></div>
    <div class="f c6"><label>Responsável</label><input ${LS_RESP} name="responsavel" value="${esc(a.responsavel)}"></div>
    <div class="f c4"><label>Prazo</label><input type="date" name="prazo" value="${esc(a.prazo)}"></div>
    <div class="f c4"><label>Situação</label><select name="status">${ST_PLANO.map(s => `<option ${a.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
@@ -2146,15 +2146,15 @@ async function pdfInsp(d) {
   finally { w.remove(); busy(false); }
 }
 
-/* ===================== AUDITORIA / PATRULHA =====================
+/* ===================== AUDITORIA / OLHAR SEGURO (antes Patrulha) =====================
    Cada ocorrência tem local, descrição, ação, responsável, prazo e situação, com no máximo uma foto (opcional).
    As ações aparecem no plano de ação integrado da empresa. */
 let AUD = null;
 const novaOc = () => ({ id: uid(), local: '', desc: '', acao: '', resp: '', prazo: '', status: 'Aberta', foto: null });
 const tagAc = p => p.status === 'Concluída' ? ['s-ok', 'Concluída'] : atrasada(p) ? ['s-nc', 'Atrasada'] : p.status === 'Em andamento' ? ['s-pe', 'Em andamento'] : ['s-ab', 'Aberta'];
 const podeAud = () => !AUD.id || (ehCliente() ? (AUD._reg || {}).criadoPorId === S.user.id : false) || podeEditar({ criadoPor: (AUD._reg || {}).criadoPor, criadoPorId: (AUD._reg || {}).criadoPorId });
-/* "Auditorias de segurança" junta a auditoria comportamental e a patrulha, em abas */
-const abasAud = qual => `<div class="abas" role="tablist">${[['comp', 'Comportamental'], ['pat', 'Patrulha']].map(([k, t]) => `<button role="tab" aria-selected="${k === qual}" class="${k === qual ? 'on' : ''}" data-aba="${k}">${t}</button>`).join('')}</div>`;
+/* "Auditorias de segurança" junta a auditoria comportamental e o Olhar Seguro, em abas */
+const abasAud = qual => `<div class="abas" role="tablist">${[['comp', 'Comportamental'], ['pat', 'Olhar Seguro']].map(([k, t]) => `<button role="tab" aria-selected="${k === qual}" class="${k === qual ? 'on' : ''}" data-aba="${k}">${t}</button>`).join('')}</div>`;
 function cabAud(qual) {
   if (!ehCliente()) return topo('Auditorias de segurança') + abasAud(qual);
   const minhas = (S.user.empresas || []).map(empresa).filter(Boolean);
@@ -2164,22 +2164,22 @@ function ligaAud(volta) {
   $$('[data-aba]').forEach(b => b.onclick = () => b.dataset.aba === 'pat' ? audLista() : compLista()); if (!ehCliente()) return ligaVolta();
   if ($('#iE')) $('#iE').onchange = ev => { S.empresaId = ev.target.value; kv.set('empresa', S.empresaId); volta(); };
 }
-const patVelho = () => { if (!ehCliente() || !(S.versaoServ && S.versaoServ < 26)) return false; toast('A patrulha ainda está sendo liberada. Tente mais tarde.', 6000); return true; };
+const patVelho = () => { if (!ehCliente() || !(S.versaoServ && S.versaoServ < 26)) return false; toast('O Olhar Seguro ainda está sendo liberado. Tente mais tarde.', 6000); return true; };
 function audLista() {
   VIEW = audLista; SUJO = false; modAt('auditoria'); AUD = null;
   if (ehCliente()) { menu('auditoria'); $('#empTopo').textContent = nomeEmp(empresa(S.empresaId)); }
   const regs = regsEmp('auditoria').sort((a, b) => (b.dados.data || '').localeCompare(a.dados.data || '') || (b.criado || '').localeCompare(a.criado || ''));
   const oc = regs.flatMap(r => r.dados.itens || []), ab = oc.filter(p => p.acao && p.status !== 'Concluída');
   $('#view').innerHTML = cabAud('pat') + `
-   <div class="cards"><div class="card"><b>${regs.length}</b><span>Patrulhas</span></div><div class="card"><b>${oc.length}</b><span>Ocorrências</span></div>
+   <div class="cards"><div class="card"><b>${regs.length}</b><span>Olhar Seguro</span></div><div class="card"><b>${oc.length}</b><span>Ocorrências</span></div>
     <div class="card"><b>${ab.length}</b><span>Ações em aberto</span></div><div class="card ${ab.some(atrasada) ? 'alert' : ''}"><b>${ab.filter(atrasada).length}</b><span>Ações atrasadas</span></div></div>
-   <div class="toolbar"><div style="flex:1"></div>${perm().lancar || ehCliente() ? '<button class="pri" id="bNova">+ Nova patrulha</button>' : ''}</div>
+   <div class="toolbar"><div style="flex:1"></div>${perm().lancar || ehCliente() ? '<button class="pri" id="bNova">+ Novo Olhar Seguro</button>' : ''}</div>
    ${regs.length ? `<div style="overflow:auto"><table class="list"><thead><tr><th>Data</th><th class="hide-m">Responsável</th><th>Ocorrências</th><th>Situação</th><th>PDF</th></tr></thead><tbody>
     ${regs.map(r => { const d = r.dados, n = (d.itens || []).length, c = (d.itens || []).filter(p => p.status === 'Concluída').length;
       return `<tr class="cl" data-id="${esc(r.id)}"><td style="white-space:nowrap">${fmtD(d.data)}${d.hora ? ` <span class="hint">${esc(d.hora)}</span>` : ''}${r._pendente ? ' <span class="tag s-na" title="Ainda não enviada ao servidor"><em class="i i-relogio"></em></span>' : ''}</td><td class="hide-m">${esc(d.responsavel) || '—'}</td>
-      <td>${n}${n ? ` <span class="hint">· ${c} concluída(s)</span>` : ''}</td><td><span class="tag ${d.status === 'Finalizada' ? 's-ok' : 's-ab'}">${d.status === 'Finalizada' ? 'Finalizada' : 'Em andamento'}</span></td>
+      <td>${n}${n ? ` <span class="hint">· ${c} concluída(s)</span>` : ''}</td><td><span class="tag ${d.status === 'Finalizada' ? 's-ok' : 's-ab'}">${d.status === 'Finalizada' ? 'Finalizado' : 'Em andamento'}</span></td>
       <td><button class="sm" data-pdf="${esc(r.id)}" title="Baixar PDF" aria-label="Baixar PDF"><em class="i i-doc"></em></button></td></tr>`; }).join('')}
-   </tbody></table></div>` : '<div class="empty">Nenhuma patrulha registrada para esta empresa.</div>'}`;
+   </tbody></table></div>` : '<div class="empty">Nenhum Olhar Seguro registrado para esta empresa.</div>'}`;
   ligaAud(audLista);
   if ($('#bNova')) $('#bNova').onclick = () => { if (!patVelho()) audForm(); };
   $$('tr[data-id]').forEach(tr => tr.onclick = () => audForm(tr.dataset.id));
@@ -2214,7 +2214,7 @@ async function carregaAud(id) {
   const r = S.registros.find(x => x.id === id), d = JSON.parse(JSON.stringify(r.dados));
   d.id = r.id; d.itens = d.itens || []; d._reg = { criadoPor: r.criadoPor, criadoPorId: r.criadoPorId, atualizadoPor: r.atualizadoPor, pendente: r._pendente };
   const ch = d.itens.map(x => x.foto).concat((d.assin || {}).chave).filter(Boolean);
-  let m = {}; if (ch.length) { busy(true, 'Abrindo patrulha…'); try { m = await obterMidias(ch); } finally { busy(false); } }
+  let m = {}; if (ch.length) { busy(true, 'Abrindo Olhar Seguro…'); try { m = await obterMidias(ch); } finally { busy(false); } }
   if (d.assin) { d.assin.src = m[d.assin.chave] || null; d._antes = conteudoAud(Object.assign({}, d, { itens: d.itens.map(x => Object.assign({}, x, { foto: x.foto ? { chave: x.foto } : null })) })); }
   d.itens.forEach(x => { x.foto = x.foto ? { chave: x.foto, src: m[x.foto] || null } : null; });
   return d;
@@ -2227,11 +2227,11 @@ async function audForm(id) {
 function renderAud() {
   const d = AUD, reg = d._reg || {}, pode = podeAud(), sit = !pode && ehCliente() && d.itens.some(x => x.acao);   // sit: o técnico da empresa muda só a situação das ações
   const cp = (i, k, rot, cls, t) => `<div class="f ${cls}"><label>${rot}</label>${t === 'area' ? `<textarea data-o="${i}.${k}" rows="2">${esc(d.itens[i][k])}</textarea>` : `<input ${t ? `type="${t}"` : ''} ${k === 'resp' ? LS_RESP : ''} data-o="${i}.${k}" value="${esc(d.itens[i][k])}">`}</div>`;
-  $('#view').innerHTML = `<div id="auF"><div class="ttl"><button id="aBack0"><em class="i i-volta"></em> Voltar</button><h2>Patrulha</h2>
-   ${reg.criadoPor ? `<div class="hint">Criada por ${esc(reg.criadoPor)}${reg.pendente ? ' · <b>aguardando envio</b>' : ''}</div>` : ''}</div>
+  $('#view').innerHTML = `<div id="auF"><div class="ttl"><button id="aBack0"><em class="i i-volta"></em> Voltar</button><h2>Olhar Seguro</h2>
+   ${reg.criadoPor ? `<div class="hint">Criado por ${esc(reg.criadoPor)}${reg.pendente ? ' · <b>aguardando envio</b>' : ''}</div>` : ''}</div>
    <div class="sec"><h2>${esc(nomeEmp(empresa(S.empresaId)))}</h2><div class="in">
     <div class="f c6"><label>Data</label><input type="date" data-k="data" value="${esc(d.data)}"></div><div class="f c6"><label>Horário</label><input type="time" data-k="hora" value="${esc(d.hora)}"></div>
-    <div class="f c6"><label>Responsável pela patrulha</label><input ${LS_RESP} data-k="responsavel" value="${esc(d.responsavel)}"></div>
+    <div class="f c6"><label>Responsável pelo Olhar Seguro</label><input ${LS_RESP} data-k="responsavel" value="${esc(d.responsavel)}"></div>
     <div class="f c6"><label>Acompanhado por</label><input data-k="acompanhante" value="${esc(d.acompanhante)}" placeholder="Nome de quem acompanhou"></div></div></div>
    <div class="grp">Ocorrências</div>
    ${d.itens.map((x, i) => `<div class="qcard" data-oc="${i}"><div class="ocab"><b>Ocorrência ${i + 1}</b>${pode ? `<button type="button" class="sm dan" data-rmo="${i}">Remover</button>` : ''}</div>
@@ -2263,16 +2263,16 @@ function renderAud() {
     if (falta.length) { re(); return toast('Descreva a não conformidade da(s) ocorrência(s) ' + falta.join(', ') + '.', 5000); }
     if (!d.itens.length && !(await confirma('Finalizar sem nenhuma ocorrência? O relatório vai informar que nada foi encontrado.', 'Finalizar'))) return re();
     if (semAcao.length && !(await confirma(`A(s) ocorrência(s) ${semAcao.join(', ')} está(ão) sem plano de ação e não vai(ão) para o plano da empresa. Finalizar assim mesmo?`, 'Finalizar'))) return re();
-    if (!d.assin && !assImg(d.responsavel) && !(await confirma('A patrulha está sem a assinatura do responsável. Finalizar com o espaço em branco?', 'Finalizar'))) return re();
-    if (!(await salvaAud(true))) return; toast('Patrulha finalizada'); await pdfAud(AUD); re();
+    if (!d.assin && !assImg(d.responsavel) && !(await confirma('O Olhar Seguro está sem a assinatura do responsável. Finalizar com o espaço em branco?', 'Finalizar'))) return re();
+    if (!(await salvaAud(true))) return; toast('Olhar Seguro finalizado'); await pdfAud(AUD); re();
   };
   if ($('#aPdf')) $('#aPdf').onclick = () => pdfAud(d);
-  if ($('#aDel')) $('#aDel').onclick = async () => { if (!(await confirma('Excluir esta patrulha? As ações dela também saem do plano de ação.', 'Excluir'))) return; await excluirRegistro(S.registros.find(x => x.id === d.id)); SUJO = false; toast('Patrulha excluída'); audLista(); };
+  if ($('#aDel')) $('#aDel').onclick = async () => { if (!(await confirma('Excluir este Olhar Seguro? As ações dele também saem do plano de ação.', 'Excluir'))) return; await excluirRegistro(S.registros.find(x => x.id === d.id)); SUJO = false; toast('Olhar Seguro excluído'); audLista(); };
   window.scrollTo(0, 0);
 }
 async function salvaAud(finalizar) {
   const d = AUD;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data || '')) return toast('Informe a data da patrulha.'), false;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data || '')) return toast('Informe a data do Olhar Seguro.'), false;
   d.id = d.id || 'aud-' + S.empresaId + '-' + uid(); busy(true, 'Salvando…');
   try {
     for (const x of d.itens) if (x.foto && !x.foto.chave && x.foto.src) x.foto.chave = await guardarMidia(x.foto.src.split(',')[1], 'image/jpeg', d.id);
@@ -2294,19 +2294,19 @@ function montaAud(d) {
   const e = empresa(S.empresaId) || {}, its = d.itens, br = t => esc(t).replace(/\n/g, '<br>'), q = n => its.filter(p => tagAc(p)[1] === n).length;
   const chip = p => { const t = tagAc(p); return `<span class="ich ${{ 's-ok': 'C', 's-nc': 'NC', 's-ab': 'AV' }[t[0]] || ''}">${t[1]}</span>`; };
   return `<div class="insp">${CSS_INSP}
-  <div class="ih"><img src="img/logo-doc.png"><div style="flex:1"><div class="ik">Romseg · Segurança e Saúde do Trabalho</div><h1>Relatório de patrulha e plano de ação</h1></div></div>
+  <div class="ih"><img src="img/logo-doc.png"><div style="flex:1"><div class="ik">Romseg · Segurança e Saúde do Trabalho</div><h1>Relatório de Segurança em Campo e Plano de Ação</h1></div></div>
   <div class="igrid"><div style="flex:2"><small>Empresa</small><b>${esc(e.razao || nomeEmp(e))}</b>${e.cnpj ? `<div style="font-size:8pt;color:#5d6b66">CNPJ ${esc(e.cnpj)}</div>` : ''}</div>
-   <div><small>${d.hora ? 'Data e horário' : 'Data da patrulha'}</small><b>${fmtD(d.data)}${d.hora ? ' · ' + esc(d.hora) : ''}</b></div><div><small>Responsável</small><b>${esc(d.responsavel) || '—'}</b></div><div><small>Acompanhado por</small><b>${esc(d.acompanhante) || '—'}</b></div></div>
+   <div><small>${d.hora ? 'Data e horário' : 'Data'}</small><b>${fmtD(d.data)}${d.hora ? ' · ' + esc(d.hora) : ''}</b></div><div><small>Responsável</small><b>${esc(d.responsavel) || '—'}</b></div><div><small>Acompanhado por</small><b>${esc(d.acompanhante) || '—'}</b></div></div>
   <div class="igrid"><div><small>Ocorrências</small><b>${its.length}</b></div><div><small>Abertas</small><b>${q('Aberta')}</b></div><div><small>Em andamento</small><b>${q('Em andamento')}</b></div><div><small>Atrasadas</small><b>${q('Atrasada')}</b></div><div><small>Concluídas</small><b>${q('Concluída')}</b></div></div>
   <h2 style="margin-bottom:6px">Ocorrências e plano de ação</h2>
   ${its.map((x, i) => `<div class="ag pq">${x.foto && x.foto.src ? `<img src="${x.foto.src}">` : ''}<div><div class="agt"><b>${String(i + 1).padStart(2, '0')}${x.local ? ' · ' + esc(x.local) : ''}</b>${chip(x)}</div>
     <small>Não conformidade</small>${br(x.desc) || '—'}<small>Plano de ação</small>${br(x.acao) || '—'}
-    <div class="agl"><div><small>Responsável</small>${esc(x.resp) || '—'}</div><div><small>Prazo</small>${fmtD(x.prazo) || '—'}</div></div></div></div>`).join('') || '<p>Nenhuma não conformidade foi encontrada nesta patrulha.</p>'}
+    <div class="agl"><div><small>Responsável</small>${esc(x.resp) || '—'}</div><div><small>Prazo</small>${fmtD(x.prazo) || '—'}</div></div></div></div>`).join('') || '<p>Nenhuma não conformidade foi encontrada neste Olhar Seguro.</p>'}
   ${d.comentarios ? `<div class="icom pq"><div class="ilbl">Comentários finais</div>${br(d.comentarios)}</div>` : ''}
-  <div class="iass pq"><div style="flex:0 0 48%">${d.assin && d.assin.src ? sigImg(d.assin.src, true) : ''}<b style="color:#20352e">${esc(d.responsavel) || '&nbsp;'}</b><br>Responsável pela patrulha</div></div>
+  <div class="iass pq"><div style="flex:0 0 48%">${d.assin && d.assin.src ? sigImg(d.assin.src, true) : ''}<b style="color:#20352e">${esc(d.responsavel) || '&nbsp;'}</b><br>Responsável pelo Olhar Seguro</div></div>
   <div class="irod">Portal ROMSEG · Gestão Integrada de SST</div></div>`;
 }
-const pdfAud = d => pdfHtml(montaAud(d), 'Patrulha_' + (d.data || hoje()) + '_' + String(nomeEmp(empresa(S.empresaId))).replace(/[^\wÀ-ú]+/g, '_').slice(0, 30) + '.pdf');
+const pdfAud = d => pdfHtml(montaAud(d), 'Relatorio_de_Seguranca_em_Campo_' + (d.data || hoje()) + '_' + String(nomeEmp(empresa(S.empresaId))).replace(/[^\wÀ-ú]+/g, '_').slice(0, 30) + '.pdf');
 
 /* ===================== AUDITORIA COMPORTAMENTAL =====================
    Mesmo modelo do Portal SMS. Lançada pela equipe da Romseg e pelo cliente (só na empresa dele). É daqui que saem os desvios dos
@@ -2410,7 +2410,7 @@ function renderComp() {
   if ($('#aDel')) $('#aDel').onclick = async () => { if (!(await confirma('Excluir esta auditoria? Os desvios dela saem dos indicadores e as ações saem do plano de ação.', 'Excluir'))) return; await excluirRegistro(S.registros.find(x => x.id === d.id)); SUJO = false; toast('Auditoria excluída'); compLista(); };
   window.scrollTo(0, 0);
 }
-/* relatório da auditoria comportamental, no padrão da patrulha */
+/* relatório da auditoria comportamental, no padrão do Olhar Seguro */
 function montaComp(d) {
   const e = empresa(S.empresaId) || {}, its = d.itens, br = t => esc(t).replace(/\n/g, '<br>'), q = f => its.filter(f).reduce((a, x) => a + (+x.qtd || 0), 0), tot = compTot(d), trat = q(compTrat);
   const chip = x => compTrat(x) ? '<span class="ich C">Tratado</span>' : atrasada(x) ? '<span class="ich NC">Atrasado</span>' : `<span class="ich AV">${x.status === 'Em andamento' ? 'Em andamento' : 'A tratar'}</span>`, cats = Object.keys(COMP_CAT).map(c => [COMP_CAT[c], q(x => String(x.cod)[0] === c)]).filter(x => x[1]).sort((a, b) => b[1] - a[1]), mx = Math.max(1, ...cats.map(x => x[1]));
@@ -3217,7 +3217,7 @@ function cipistasForm(emp, volta) {
 const txtAte = x => x.ate ? fmtD(x.ate) : '1 ano após o fim do mandato (informe a data da posse)';
 function blocoEstab() {
   const { eleitos, inscritos } = estaveisCipa(S.empresaId); if (!eleitos.length && !inscritos.length) return '';
-  return `<div class="grp">Empregados com estabilidade</div><div style="overflow:auto"><table class="list"><thead><tr><th>Empregado</th><th>Condição</th><th class="hide-m">Início</th><th>Estável até</th></tr></thead><tbody>
+  return `<div class="grp">Empregados com garantia de emprego</div><div style="overflow:auto"><table class="list"><thead><tr><th>Empregado</th><th>Condição</th><th class="hide-m">Início</th><th>Garantia até</th></tr></thead><tbody>
    ${eleitos.map(x => `<tr><td><b>${esc(x.nome)}</b><br><span class="hint">${esc(x.funcao)}</span></td><td>${esc(x.cond)}<br><span class="hint">${esc(rotG(x))}</span>${x.perdeu ? '<br><span class="tag s-ab" style="white-space:normal">Mais de 4 faltas: confirme a situação com o jurídico</span>' : ''}</td><td class="hide-m">${fmtD(x.ini) || '—'}</td><td><b>${txtAte(x)}</b></td></tr>`).join('')}
    ${inscritos.map(x => `<tr><td><b>${esc(x.nome)}</b><br><span class="hint">${esc(x.funcao)}</span></td><td>${esc(x.cond)}<br><span class="hint">${esc(rotG(x))}</span></td><td class="hide-m">${fmtD(x.ini) || '—'}</td><td><b>Até a eleição${x.eleicao ? ' (' + fmtD(x.eleicao) + ')' : ''}</b></td></tr>`).join('')}
    </tbody></table></div>${eleitos.length ? '<div class="toolbar" style="margin-top:12px"><button data-estab><em class="i i-escudo"></em> Comunicado de garantia de emprego (PDF)</button></div>' : ''}
@@ -3555,8 +3555,8 @@ function etapa5() {
   const max = Math.max(1, ...r.votos.map(x => x.votos)), pz = prazoEstab(d);
   const papel = id => r.efetivos.includes(id) ? `${r.efetivos.indexOf(id) + 1}º Efetivo` : r.suplentes.includes(id) ? `${r.suplentes.indexOf(id) + 1}º Suplente` : 'Não eleito';
   return `<div class="c12"><div class="cres"><div><b>${r.total}</b><span>votos apurados</span></div><div><b>${r.brancos}</b><span>em branco</span></div><div><b>${(r.pct || 0).toFixed(1).replace('.', ',')}%</b><span>participação (${r.votantes} de ${r.empregados})</span></div></div>
-    ${r.votos.map(x => `<div class="cvoto"><div><b>${esc(nomeCand(d, x.id))}</b><span class="tag ${r.efetivos.includes(x.id) ? 's-ok' : r.suplentes.includes(x.id) ? 's-pe' : 's-na'}">${papel(x.id)}</span>${r.efetivos.includes(x.id) || r.suplentes.includes(x.id) ? `<span class="tag s-ab"><em class="i i-escudo" style="width:14px;height:14px;vertical-align:-2px;color:inherit"></em> Estável${pz ? ' até ' + fmtD(pz.ate) : ''}</span>` : ''}<em>${x.votos} voto(s)</em></div><p><i style="width:${x.votos / max * 100}%"></i></p></div>`).join('')}
-    <p class="hint">Apurado em ${new Date(r.em).toLocaleString('pt-BR')}${pz ? '' : ' · a data final da estabilidade aparece depois de informar a posse'}${r.empates ? ' · empate decidido pelo maior tempo de serviço' : ''}.</p></div>
+    ${r.votos.map(x => `<div class="cvoto"><div><b>${esc(nomeCand(d, x.id))}</b><span class="tag ${r.efetivos.includes(x.id) ? 's-ok' : r.suplentes.includes(x.id) ? 's-pe' : 's-na'}">${papel(x.id)}</span>${r.efetivos.includes(x.id) || r.suplentes.includes(x.id) ? `<span class="tag s-ab"><em class="i i-escudo" style="width:14px;height:14px;vertical-align:-2px;color:inherit"></em> Garantia de emprego${pz ? ' até ' + fmtD(pz.ate) : ''}</span>` : ''}<em>${x.votos} voto(s)</em></div><p><i style="width:${x.votos / max * 100}%"></i></p></div>`).join('')}
+    <p class="hint">Apurado em ${new Date(r.em).toLocaleString('pt-BR')}${pz ? '' : ' · a data final da garantia de emprego aparece depois de informar a posse'}${r.empates ? ' · empate decidido pelo maior tempo de serviço' : ''}.</p></div>
    ${inp('eleicao.presentes', 'Presentes na apuração (para a ata)', 'c12', 'text', 'placeholder="Ex.: Patrícia da Silva Félix, Manoela Conceição (representante da Romseg)"')}
    ${inp('eleicao.hIni', 'Hora de início da apuração', 'c4', 'time')}${inp('eleicao.hFim', 'Hora de encerramento', 'c4', 'time')}<div class="f c4"><label>&nbsp;</label><span class="hint">Horários registrados automaticamente na apuração.</span></div>${txa('eleicao.ocorrencias', 'Ocorrências durante a votação (se houver)', 'c12', 2)}
    <div class="c12 cbtns"><button type="button" data-doc="ataEleicao"><em class="i i-doc"></em> Ata de eleição (PDF)</button>${totaisUrnas(urnasDe(d.id)).votantes.length ? '<button type="button" data-doc="votantes"><em class="i i-doc"></em> Lista de votação (PDF)</button>' : ''}${isAdm() ? '<button type="button" class="dan" id="cReap">Desfazer apuração</button>' : ''}</div>`;
@@ -3587,7 +3587,7 @@ function etapa7() {
    ${pz && d.primeira ? `<div class="c12 hint" style="margin-top:-6px">Pelo cronograma da primeira CIPA, a posse está prevista até <b>${fmtD(pz.posse)}</b>.</div>` : pz ? `<div class="c12 hint" style="margin-top:-6px">Pela NR-5 (5.4.7), a posse é no primeiro dia útil após o término do mandato: <b>${fmtD(pz.posse)}</b>. Feriado municipal não entra nesta conta.</div>` : ''}
    ${inp('posse.repLegal', 'Representante legal da empresa (presidente da sessão)', 'c6')}${inp('posse.presentes', 'Presentes', 'c6')}
    <div class="c12"><label class="lbl">Representantes dos empregados (eleitos)</label><div class="hint">${r.efetivos.map((id, i) => `${i + 1}º Efetivo: <b>${esc(nomeCand(d, id))}</b>`).join(' · ')}${r.suplentes.length ? ' · ' + r.suplentes.map((id, i) => `${i + 1}º Suplente: <b>${esc(nomeCand(d, id))}</b>`).join(' · ') : ''}</div>
-    <div class="cdim" style="margin-top:10px">${pzE ? `Mandato até <b>${fmtD(pzE.fim)}</b>. Os eleitos, efetivos e suplentes, têm <b>estabilidade até ${fmtD(pzE.ate)}</b>.` : 'Informe a data da posse para calcular até quando vai a estabilidade dos eleitos.'}</div></div>
+    <div class="cdim" style="margin-top:10px">${pzE ? `Mandato até <b>${fmtD(pzE.fim)}</b>. Os eleitos, efetivos e suplentes, têm <b>garantia de emprego até ${fmtD(pzE.ate)}</b>.` : 'Informe a data da posse para calcular até quando vai a garantia de emprego dos eleitos.'}</div></div>
    <div class="c12"><label class="lbl">Representantes do empregador (indicados)</label><div class="hint" id="cEmprL"></div></div>
    <div class="f c4"><label>Presidente (indicado pelo empregador)</label><select data-p="posse.presidente"></select><span class="hint" id="h-presidente"></span></div>
    <div class="f c4"><label>Vice-presidente (eleito entre os titulares dos empregados)</label><select data-p="posse.vice"></select><span class="hint" id="h-vice"></span></div>
@@ -3605,8 +3605,8 @@ function etapa8() {
   const d = PROC, r = d.resultado, pz = prazoEstab(d), em = d.estab || {};
   if (!r) return '<div class="c12 hint">Disponível depois da apuração.</div>';
   const l = r.efetivos.map((id, i) => [`${i + 1}º Efetivo`, id]).concat(r.suplentes.map((id, i) => [`${i + 1}º Suplente`, id]));
-  return `<div class="c12"><label class="lbl">Empregados eleitos com estabilidade</label><div class="hint">${l.map(([c, id]) => `${c}: <b>${esc(nomeCand(d, id))}</b>`).join(' · ')}</div>
-    <div class="cdim" style="margin-top:10px">${pz ? `Estabilidade até <b>${fmtD(pz.ate)}</b>, um ano depois do fim do mandato, em ${fmtD(pz.fim)}.` : 'Informe a data da posse, na etapa 7, para o comunicado sair com a data final da estabilidade.'}</div></div>
+  return `<div class="c12"><label class="lbl">Empregados eleitos com garantia de emprego</label><div class="hint">${l.map(([c, id]) => `${c}: <b>${esc(nomeCand(d, id))}</b>`).join(' · ')}</div>
+    <div class="cdim" style="margin-top:10px">${pz ? `Garantia de emprego até <b>${fmtD(pz.ate)}</b>, um ano depois do fim do mandato, em ${fmtD(pz.fim)}.` : 'Informe a data da posse, na etapa 7, para o comunicado sair com a data final da garantia de emprego.'}</div></div>
    <div class="c12 hint">Assinado por ${ASSINA_ESTAB}.${em.em ? ` Último comunicado gerado em <b>${fmtD(em.em)}</b>, por ${esc(em.por)}.` : ''}</div>
    <div class="c12 cbtns"><button type="button" data-doc="estabilidade"><em class="i i-escudo"></em> Comunicado de garantia de emprego (PDF)</button></div>`;
 }
@@ -4115,7 +4115,7 @@ async function buscaAssEstab() {
 /* Comunicado à empresa cliente: quem tem estabilidade, até quando e a base legal */
 function comunicadoEstab(d) {
   const { eleitos, inscritos } = estaveisCipa(S.empresaId), e = empresa(S.empresaId) || {}, razao = esc(e.razao || nomeEmp(e));
-  if (!eleitos.length && !inscritos.length) return toast('Nenhum empregado com estabilidade nesta empresa.');
+  if (!eleitos.length && !inscritos.length) return toast('Nenhum empregado com garantia de emprego nesta empresa.');
   dialogo(`<h3 style="margin-top:0">Comunicado de garantia de emprego</h3><p class="hint">${eleitos.length} eleito(s)${inscritos.length ? ` e ${inscritos.length} candidato(s) inscrito(s)` : ''} de ${esc(nomeEmp(e))}. Confira os dados do documento:</p>
    <div class="in2"><div class="f"><label>Aos cuidados de</label><input id="eAc" value="Recursos Humanos / Departamento Pessoal"></div>
    <div class="f"><label>Cidade</label><input id="eCi" value="${esc((d && d.edital.cidade) || e.cidade)}"></div><div class="f"><label>Data</label><input type="date" id="eDt" value="${hoje()}"></div>
@@ -5866,7 +5866,7 @@ function pendencias(empId) {
   regs.forEach(r => {
     const d = r.dados;
     if (r.modulo === 'inspecao' && d.status !== 'Finalizada') add('inspecao', r, `Inspeção de ${fmtD(d.data)} não finalizada (${modeloCL(d).nome})`, r.criadoPorId, nome(r));
-    if (r.modulo === 'auditoria' && d.status !== 'Finalizada' && !doCliente(r)) add('auditoria', r, `Patrulha de ${fmtD(d.data)} não finalizada`, r.criadoPorId, nome(r));
+    if (r.modulo === 'auditoria' && d.status !== 'Finalizada' && !doCliente(r)) add('auditoria', r, `Olhar Seguro de ${fmtD(d.data)} não finalizado`, r.criadoPorId, nome(r));
     if (r.modulo === 'rio' && (rioAb(d).length ? semEq.has(r.id) : !rioPlano(d).length)) {   // com todas as ações abertas já listadas por responsável, o resumo do RIO não repete
       const ab = rioAb(d); add('rio', r, `RIO ${numStr(d)}: ${ab.length ? (ab.length === 1 ? '1 ação' : ab.length + ' ações') + ' em aberto' : 'sem plano de ação'}`, r.criadoPorId, nome(r), { atrasada: ab.some(a => a.termino && a.termino < h) }); }
     if (r.modulo === 'cipa' && (d.tipo || 'processo') === 'processo') {

@@ -760,9 +760,9 @@ function salvarPatrulhaCliente_(u, o, ex, todos) {
   if (empresasDe_(u).indexOf(emp) < 0) throw Error('Sem permissão para esta empresa.');
   if (!ex && String(o.id).indexOf('aud-' + emp + '-') !== 0) throw Error('Identificador inválido.');
   if (ex && (ex.excluido === 'Sim' || !vePatrulha_(u, ex, usuariosCliente_()))) throw Error('Sem permissão.');
-  if (ex && ex.criadoPorId !== u.id && !soSituacao_(ex, o, true)) throw Error('Só quem fez a patrulha pode alterar o conteúdo dela.');
+  if (ex && ex.criadoPorId !== u.id && !soSituacao_(ex, o, true)) throw Error('Só quem fez o Olhar Seguro pode alterar o conteúdo dele.');
   if (ex && (o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data || '') || !Array.isArray(d.itens) || d.itens.some(x => !x || ['Aberta', 'Em andamento', 'Concluída'].indexOf(x.status) < 0)) throw Error('Patrulha incompleta.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data || '') || !Array.isArray(d.itens) || d.itens.some(x => !x || ['Aberta', 'Em andamento', 'Concluída'].indexOf(x.status) < 0)) throw Error('Olhar Seguro incompleto.');
   if (d.assin) { let a0 = {}; if (ex) { try { a0 = JSON.parse(ex.json || '{}').assin || {}; } catch (e) { } } if (a0.chave !== d.assin.chave) d.assin.porId = u.id; }
   const json = JSON.stringify(d);
   if (json.length > 45000) throw Error('Registro grande demais. Reduza os textos.');
@@ -1499,7 +1499,7 @@ function passarTeste(token, emp, para, aplicar) {
     const sai = us.filter(x => x.id !== p.id && (x.perfil === 'Técnico' || x.perfil === 'Secretária')), ids = {}, nomes = {}; sai.forEach(x => { ids[x.id] = 1; if (nmz(x.nome)) nomes[nmz(x.nome)] = 1; });
     us.forEach(x => { if (!ids[x.id]) delete nomes[nmz(x.nome)]; });   // nome igual ao de administrador ou cliente: não troca
     const quando = agora_(), alvo = [], n = {}, conta = k => { n[k] = (n[k] || 0) + 1; }; let mistas = 0;
-    const LISTA = { rio: 'plano', auditoria: 'itens', comportamental: 'itens', extintor: 'itens', cipa: 'deliberacoes' }, ROT = { rio: 'RIO', auditoria: 'Patrulhas', comportamental: 'Auditorias comportamentais', extintor: 'Extintores', cipa: 'CIPA', plano: 'Ações do plano', tarefa: 'Processos', pendencia: 'Pendências', solicitacao: 'Solicitações', inspecao: 'Inspeções', agenda: 'Visitas no cronograma', servico: 'Serviços no cronograma' };
+    const LISTA = { rio: 'plano', auditoria: 'itens', comportamental: 'itens', extintor: 'itens', cipa: 'deliberacoes' }, ROT = { rio: 'RIO', auditoria: 'Olhar Seguro', comportamental: 'Auditorias comportamentais', extintor: 'Extintores', cipa: 'CIPA', plano: 'Ações do plano', tarefa: 'Processos', pendencia: 'Pendências', solicitacao: 'Solicitações', inspecao: 'Inspeções', agenda: 'Visitas no cronograma', servico: 'Serviços no cronograma' };
     rows_('Registros').forEach(r => {
       if (r.excluido === 'Sim' || !ROT[r.modulo] || (r.empresa !== emp && r.modulo !== 'agenda' && r.modulo !== 'servico')) return;
       let d; try { d = JSON.parse(r.json || '{}'); } catch (x) { return; } let mudou = false;

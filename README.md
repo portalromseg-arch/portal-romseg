@@ -44,7 +44,7 @@ Endereço: https://portalromseg-arch.github.io/portal-romseg/
 | Administrador | ✔ | tudo | ✔ | ✔ |
 | Técnico | ✔ | o que lançou | – | – |
 | Secretária | ✔ | o que lançou | – | – (a definir) |
-| Cliente | dados mensais, auditoria comportamental, patrulha e extintores | dados mensais da própria empresa, as auditorias que lançou e a situação das ações | – | – |
+| Cliente | dados mensais, auditoria comportamental, Olhar Seguro e extintores | dados mensais da própria empresa, as auditorias que lançou e a situação das ações | – | – |
 
 As regras ficam em `PERM`, no início do `Codigo.gs`.
 
@@ -88,7 +88,7 @@ As regras ficam em `PERM`, no início do `Codigo.gs`.
 
 ## Módulos
 
-No computador, com uma empresa aberta, os módulos dela aparecem também no menu lateral, abaixo de Empresas (`subMenu`, `modAt`). *Auditorias de segurança* junta a auditoria comportamental e a patrulha, em abas (`cabAud`).
+No computador, com uma empresa aberta, os módulos dela aparecem também no menu lateral, abaixo de Empresas (`subMenu`, `modAt`). *Auditorias de segurança* junta a auditoria comportamental e o Olhar Seguro, em abas (`cabAud`).
 
 - [x] Base: login, perfis, escolha da empresa, sincronização, importação de empresas
 - [x] Plano de ação integrado
@@ -96,7 +96,7 @@ No computador, com uma empresa aberta, os módulos dela aparecem também no menu
 - [x] Processo da CIPA
 - [x] Auditoria comportamental (`comportamental`) – lançada pela equipe e pelo cliente; desvios por categoria (A a F) alimentam os indicadores (`desvMes`); relatório de cada auditoria em PDF, com a assinatura do auditor (com o dedo ou a cadastrada; o cliente cadastra a dele a partir do servidor 26)
 - [x] Extintores e hidrantes (`extintor`) – opcional por empresa: cadastro (`ext-…`), inspeção mensal pela equipe e pelo cliente (`exi-…`, um registro por pessoa e mês), avisos de recarga e teste, quadro na página da empresa quando há equipamento vencido e relatório do mês em PDF
-- [x] Patrulha (módulo `auditoria`) – ocorrências com até 1 foto (opcional), relatório em PDF e ações no plano integrado
+- [x] Olhar Seguro, antes Patrulha (módulo `auditoria`) – ocorrências com até 1 foto (opcional), relatório em PDF e ações no plano integrado
 - [x] Dados mensais para indicadores, lançados pelo cliente
 - [x] Indicadores (relatório mensal em PDF)
 - [x] Controle de validades – prazos por documento (Administração › Documentos e prazos), alerta 60 dias antes; cada documento aceita arquivos (PDF, Word, Excel, imagem, até 10 MB, servidor 22), guardados em `EMPRESA / Validades`
