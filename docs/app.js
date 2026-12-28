@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.23.0';
+const VERSAO_APP = '0.23.1';
 const VERSAO_SERVIDOR = 37;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -2973,7 +2973,7 @@ function rpPaginas(emp, mes) {
    ${tabTr(grT[0] || [], `Treinamentos realizados em ${mL}`)}`);
   grT.slice(1).forEach(l => pag('Capacitação', 'Continuação', tabTr(l, `Treinamentos realizados em ${mL} (continuação)`)));
   // DDS e campanhas: quantidade por mês e temas trabalhados no mês. Só sai se houver registro no ano
-  if (D.soma(D.dds) + D.soma(D.camp)) { const g = rpGrupos(D.temas, t => 14 + 16 * Math.max(Math.ceil(t.tema.length / 42), Math.ceil(t.datas.length / 5)), 440, 830), tb = l => `<div class="rpCard"><div class="rpCt">Temas trabalhados em ${mL}</div>${l.length ? `<table class="rpTb"><tr><th>Tema</th><th style="width:90px">Tipo</th><th style="width:60px">Vezes</th><th style="width:200px">Datas</th></tr>${l.map(t => `<tr><td>${esc(t.tema)}</td><td>${t.tipo}</td><td>${t.datas.length}</td><td>${t.datas.map(x => fmtD(x).slice(0, 5)).join(', ')}</td></tr>`).join('')}</table>` : '<p class="rpVz">Nenhum DDS ou campanha registrado no mês.</p>'}</div>`;
+  if (D.soma(D.dds) + D.soma(D.camp)) { const g = rpGrupos(D.temas, t => 14 + 16 * Math.max(Math.ceil(t.tema.length / 42), Math.ceil(t.datas.length / 5)), 440, 830), tb = l => `<div class="rpCard"><div class="rpCt">Temas trabalhados em ${mL}</div>${l.length ? `<table class="rpTb"><tr><th>Tema</th><th style="width:90px">Tipo</th><th style="width:230px">Data</th></tr>${l.map(t => `<tr><td>${esc(t.tema)}</td><td>${t.tipo}</td><td>${t.datas.map(x => fmtD(x).slice(0, 5)).join(', ')}</td></tr>`).join('')}</table>` : '<p class="rpVz">Nenhum DDS ou campanha registrado no mês.</p>'}</div>`;
     pag('DDS e campanhas', 'Quantidade por mês e temas trabalhados', `<div class="rpKp">${kpi(v0(D.mesDe(D.dds)), 'DDS em ' + mL)}${kpi(rpN(D.soma(D.dds)), 'DDS no ano')}${kpi(v0(D.mesDe(D.camp)), 'Campanhas em ' + mL)}${kpi(rpN(D.soma(D.camp)), 'Campanhas no ano')}</div><div class="rpCard"><div class="rpCt">DDS e campanhas em ${D.ano}</div>${rpGraf(W, 270, { pilha: [{ v: ate(D.dds), c: RP.ac }, { v: ate(D.camp), c: RP.blue }], min: 3, int: 1 })}<div class="rpLgd"><i style="background:${RP.ac}"></i>DDS<i style="background:${RP.blue}"></i>Campanhas</div></div>${tb(g[0] || [])}`);
     g.slice(1).forEach(l => pag('DDS e campanhas', 'Continuação', tb(l))); }
   const eA = D.soma(D.custoEpi), eM = D.mesDe(D.custoEpi), efM = D.mesDe(D.efetivo), nE = D.custoEpi.filter(v => v != null).length;
