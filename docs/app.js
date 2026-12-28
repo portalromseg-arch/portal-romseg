@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.23.1';
+const VERSAO_APP = '0.23.2';
 const VERSAO_SERVIDOR = 37;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -320,7 +320,7 @@ function menu(qual) {
   $$('#menuI [data-sub]').forEach(b => b.onclick = () => sairTela(() => b.dataset.sub ? abreMod(b.dataset.sub) : home()));
   $('#topoNome').textContent = (S.user || {}).nome || '';
   $('#bQuem').innerHTML = `<b>${esc((S.user || {}).nome)}</b><span>${esc((S.user || {}).perfil)}</span>`;
-  const ir = { msg: () => mensagens(''), mural: () => { MW = ''; mural(); }, empresa: telaEmpresas, cal: () => { CW = segunda(hoje()); cronograma(); }, graf: indLista, auditoria: compLista, extintor: () => { XF = XQ = ''; extLista(); }, ajuste: administracao, escudo: interno, check: () => tarLista(''), cap: () => trTela(''), mais: telaMais };
+  const ir = { msg: () => mensagens(''), mural: () => { MW = ''; mural(); }, empresa: telaEmpresas, cal: () => { CW = semanaV(); cronograma(); }, graf: indLista, auditoria: compLista, extintor: () => { XF = XQ = ''; extLista(); }, ajuste: administracao, escudo: interno, check: () => tarLista(''), cap: () => trTela(''), mais: telaMais };
   $$('[data-ir]').forEach(b => b.onclick = () => sairTela(ir[b.dataset.ir]));
 }
 function semMenu() { document.body.classList.add('entrada'); }
@@ -5892,6 +5892,8 @@ function resumoConf(d) {
   if (d.status === 'Não realizada') return 'Não realizada' + (d.justificativa ? ' – ' + d.justificativa : '');
   return '';
 }
+/* semana que o cronograma e o mural abrem: a atual; no sábado e no domingo, já a que vai começar */
+const semanaV = () => { const h = hoje(), d = new Date(h + 'T12:00').getDay(); return d === 6 ? addDias(h, 2) : d === 0 ? addDias(h, 1) : segunda(h); };
 let CW = '';
 /* fotos e PDFs que a técnica junta ao confirmar a visita (dados.anexos); abrem com um toque em qualquer tela */
 const anexosVis = (d, tira) => (d.anexos || []).map((a, i) => `<div class="tax"><button type="button" class="lnk" data-av="${esc(a.chave)}" data-an="${esc(a.nome)}"><em class="i i-${/pdf/.test(a.mime) ? 'doc' : 'imagem'}"></em> ${esc(a.nome)}</button>${tira ? `<button type="button" class="lnk dan" data-at="${i}" aria-label="Retirar ${esc(a.nome)}">✕</button>` : ''}</div>`).join('');
@@ -5913,7 +5915,7 @@ const ligaAbas = () => $$('[data-aba]').forEach(b => b.onclick = () => ({ sem: c
 function cronograma() {
   if (ehTec()) return mural();
   VIEW = cronograma; SUJO = false; menu('cal'); $('#empTopo').textContent = 'Visita técnica';
-  CW = CW || segunda(hoje());
+  CW = CW || semanaV();
   const dias = SEMANA.map((n, i) => ({ n, iso: addDias(CW, i) })), fim = dias[4].iso;
   const sem = agenda().filter(r => r.dados.data >= CW && r.dados.data <= fim);
   const ids = tecnicos().map(u => u.id); sem.forEach(r => { if (r.dados.tecnico && !ids.includes(r.dados.tecnico)) ids.push(r.dados.tecnico); });
@@ -5936,7 +5938,7 @@ function cronograma() {
    <p class="hint">${gere ? 'Toque num espaço vazio para lançar; toque numa visita para alterar.' : perm().agenda === 'ver' ? 'Só o administrador altera o cronograma. Para pedir uma visita, use Solicitações.' : 'Toque na sua visita para confirmar se foi realizada.'}</p>`;
   ligaVolta(mural); ligaAbas();
   $('#wA').onclick = () => { CW = addDias(CW, -7); cronograma(); }; $('#wP').onclick = () => { CW = addDias(CW, 7); cronograma(); };
-  $('#wH').onclick = () => { CW = segunda(hoje()); cronograma(); };
+  $('#wH').onclick = () => { CW = semanaV(); cronograma(); };
   if ($('#wN')) $('#wN').onclick = () => agendaForm(null, { data: hoje() >= CW && hoje() <= fim ? hoje() : CW, turno: 'Manhã', tecnico: '' });
   if ($('#wC')) $('#wC').onclick = copiarSemana;
   $('#wI').onclick = () => imprimir(cabRel('Cronograma de visita técnica', `${fmtD(CW)} a ${fmtD(fim)}`) + $('table.crono').outerHTML + '</div>');
@@ -6612,7 +6614,7 @@ function mural() {
   const novM = pessoasMsg().map(p => [p, nNovas(p.id)]).filter(x => x[1]);
   VIEW = mural; SUJO = false; menu('mural');
   $('#empTopo').textContent = 'Mural de avisos';
-  const h = hoje(), seg = segunda(h), sex = addDias(seg, 4);
+  const h = hoje(), seg = semanaV(), sex = addDias(seg, 4);
   const sem = agenda().filter(r => r.dados.data >= seg && r.dados.data <= sex).sort((a, b) => a.dados.data.localeCompare(b.dados.data) || (a.dados.turno || '').localeCompare(b.dados.turno || ''));
   const meusHoje = sem.filter(r => r.dados.data === h && r.dados.tecnico === S.user.id);
   // visitas de dias passados que ninguém confirmou
@@ -6716,9 +6718,9 @@ function mural() {
   $$('#view [data-tar]').forEach(t => t.onclick = () => { TABERTA = { id: t.dataset.tar, k: t.dataset.tk }; tarVer(t.dataset.tar); });
   $$('#view [data-sol]').forEach(t => t.onclick = () => solDet(S.registros.find(r => r.id === t.dataset.sol)));
   $$('#view [data-int]').forEach(t => t.onclick = () => internoForm(t.dataset.int, null, mural));
-  $$('[data-mw]').forEach(b => b.onclick = () => { const y = window.scrollY; MW = b.dataset.mw ? addDias(MW || segunda(hoje()), +b.dataset.mw) : ''; mural(); window.scrollTo(0, y); });
+  $$('[data-mw]').forEach(b => b.onclick = () => { const y = window.scrollY; MW = b.dataset.mw ? addDias(MW || semanaV(), +b.dataset.mw) : ''; mural(); window.scrollTo(0, y); });
   $$('#view [data-sv]').forEach(t => t.onclick = () => abrirServ(S.registros.find(r => r.id === t.dataset.sv)));
-  if ($('#mCro')) $('#mCro').onclick = e => { e.preventDefault(); CW = segunda(hoje()); cronograma(); };
+  if ($('#mCro')) $('#mCro').onclick = e => { e.preventDefault(); CW = semanaV(); cronograma(); };
   if ($('#lUsr')) $('#lUsr').onclick = e => { e.preventDefault(); abrirUsuarios(); };
   if ($('#lPend')) $('#lPend').onclick = e => { e.preventDefault(); telaSync(); };
   $$('[data-abre]').forEach(b => b.onclick = () => escolher(b.dataset.abre));
