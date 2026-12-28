@@ -6766,6 +6766,12 @@ function sitBk() {
 }
 /* Relatórios gerais da Romseg (administrador), um botão por relatório, em ordem alfabética */
 /* Empresa Teste: passa o que está com as técnicas e a secretária para o técnico teste (administrador). Mostra antes o que muda e o que continua aparecendo */
+/* pendências das técnicas e da secretária nas outras empresas, por pessoa: só para conferir; tocar abre a empresa */
+function htmlPendEq() {
+  const eq = S.usuarios.filter(u => u.ativo === 'Sim' && (u.perfil === 'Técnico' || u.perfil === 'Secretária')).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')), todas = S.empresas.filter(e => !ehTeste(e.id)).flatMap(e => pendencias(e.id).map(x => Object.assign({ emp: e.id }, x)));
+  const l = eq.map(u => [u, todas.filter(x => x.quemId === u.id)]).filter(x => x[1].length);
+  return `<div class="sec"><h2>Em aberto com a equipe nas outras empresas</h2><div style="padding:0 20px 16px"><p class="hint">Só para conferir: nada daqui é alterado. Toque na linha para abrir as pendências da empresa.</p>${l.length ? l.map(([u, ps]) => `<div class="grp">${esc(u.nome)} · ${ps.length}</div><table class="list"><tbody>${ps.map(x => `<tr class="cl" data-pq="${esc(x.emp)}"><td><b>${esc(nomeEmp(empresa(x.emp)))}</b><br><span class="hint">${esc(x.txt)}</span></td><td>${tagPend(x)}</td></tr>`).join('')}</tbody></table>`).join('') : '<p style="margin:0">Nenhuma pendência com as técnicas nem com a secretária nas outras empresas.</p>'}</div></div>`;
+}
 async function telaTeste() {
   if (!isAdm()) return mural(); if (!navigator.onLine) return toast('É preciso estar conectado.');
   if (servidorVelho()) return toast('Atualize antes o servidor (Código.gs, versão ' + VERSAO_SERVIDOR + ').', 6000);
@@ -6774,7 +6780,8 @@ async function telaTeste() {
   VIEW = null; menu('ajuste');
   $('#view').innerHTML = topo('Preparar a Empresa Teste') + `<div class="sec"><h2>Passar tudo para o técnico teste</h2><div style="padding:0 20px 18px"><p class="hint">O que está com as técnicas ou com a secretária nesta empresa passa para o técnico escolhido. O que está com administrador não muda. As outras empresas não são alteradas.</p>
     <div class="in2"><div class="f"><label for="zE">Empresa</label><select id="zE">${es.map(e => `<option value="${esc(e.id)}">${esc(nomeEmp(e))}</option>`).join('')}</select></div><div class="f"><label for="zT">Passar para</label><select id="zT"><option value="">Escolha</option>${ts.map(u => `<option value="${esc(u.id)}" ${u.id === sug.id ? 'selected' : ''}>${esc(u.nome)}</option>`).join('')}</select></div></div>
-    <div class="cbtns" style="margin-top:14px"><button class="pri" id="zV">Ver o que vai mudar</button></div><div id="zR" style="margin-top:16px"></div></div></div>`;
+    <div class="cbtns" style="margin-top:14px"><button class="pri" id="zV">Ver o que vai mudar</button></div><div id="zR" style="margin-top:16px"></div></div></div>${htmlPendEq()}`;
+  $$('[data-pq]').forEach(t => t.onclick = async () => { const id = t.dataset.pq; HQE = id; await escolher(id, true); HQ = 'pend'; HQE = id; home(); });
   ligaVolta(administracao); const limpa = () => { $('#zR').innerHTML = ''; }; $('#zE').onchange = $('#zT').onchange = limpa;
   const prepara = async () => { busy(true, 'Enviando o que está pendente…'); try { await sincronizar(); await esperarSync(); } finally { busy(false); } if (S.fila.length) { toast('Há alterações que ainda não foram enviadas. Resolva em Sincronização e tente de novo.', 6000); return false; } return true; };
   const sobra = id => { const a = alertasValidade().filter(x => x.empresa === id && x.st === 'vencido').length, b = validTr(id).filter(x => stTr(x)[2] === 0).length, c = trRegs('turma', id).filter(r => { const t = acaoTr(r); return t && t.aviso; }).length, d = campPend(id, 7).filter(x => x.s[2] === 'atr' || !empresa(id).tecnicoResp).length, t = tarefas().filter(r => r.empresa === id && r.dados.status === 'Em andamento' && r.dados.psi && !(r.dados.etapas.psico || {}).fim).length;
