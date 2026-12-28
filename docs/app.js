@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.23.5';
+const VERSAO_APP = '0.23.6';
 const VERSAO_SERVIDOR = 39;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -3072,7 +3072,7 @@ let PROC = null, CIPA_ETAPA = null;
 
 function procBlank() {
   const e = empresa(S.empresaId) || {}, a = +hoje().slice(0, 4);
-  return { tipo: 'processo', gestao: a + '/' + (a + 1), primeira: false, inicio: '', mandatoFim: '', empregados: '', grau: String(e.grau || ''), efetivos: '', suplentes: '', dimOk: false,
+  return { tipo: 'processo', gestao: a + '/' + (a + 1), primeira: false, inicio: '', auto: { 'edital.data': hoje(), 'comEl.data': hoje() }, mandatoFim: '', empregados: '', grau: String(e.grau || ''), efetivos: '', suplentes: '', dimOk: false,
     comissao: [{ nome: '', funcao: '' }], comEl: { data: hoje(), pres: '', vice: '', rep: '' },   // comEl: documento que constitui a comissão eleitoral
     edital: { cidade: e.cidade || '', data: hoje(), eleicaoData: '', locais: [{ local: '', ini: '', fim: '' }], inscIni: '', inscFim: '', sindicato: '', inscLocal: 'setor de Recursos Humanos – RH', assNome: '', assCargo: '' },
     candidatos: [],
@@ -3207,7 +3207,7 @@ function etapasCipa(d, reus) {
   const h = hoje(), p = prazosCipa(d) || {}, ed = d.edital || {}, res = d.resultado, po = d.posse || {};
   const st = [];
   st.push(d.dimOk && (d.primeira ? d.inicio : d.mandatoFim) && (d.comissao || []).some(c => c.nome) ? 'ok' : (p.conv && p.conv < h ? 'atr' : 'and'));
-  st.push(ed.eleicaoData && ed.inscIni && ed.inscFim ? 'ok' : p.edital && p.edital < h ? 'atr' : st[0] === 'ok' ? 'and' : '');
+  st.push(editalOk(d) ? 'ok' : p.edital && p.edital < h ? 'atr' : st[0] === 'ok' ? 'and' : '');
   st.push((d.candidatos || []).length && (res || (ed.inscFim && ed.inscFim < h)) ? 'ok' : (d.candidatos || []).length ? 'and' : ed.inscIni && ed.inscIni < h ? 'atr' : '');
   st.push(res ? 'ok' : (d.urnasAbertas ? 'and' : ed.eleicaoData && ed.eleicaoData < h ? 'atr' : ''));
   st.push(res ? 'ok' : '');
@@ -3242,7 +3242,7 @@ async function carregaProc(id) {
   const r = S.registros.find(x => x.id === id);
   const d = Object.assign(procBlank(), { comEl: { data: '', pres: '', vice: '', rep: '' } }, JSON.parse(JSON.stringify(r.dados)));
   ['edital', 'eleicao', 'posse', 'treino'].forEach(k => d[k] = Object.assign(procBlank()[k], d[k] || {}));
-  d.inicio = comMandato(d).inicio;
+  d.inicio = comMandato(d).inicio; d.auto = Object.assign({}, r.dados.auto);
   d.id = r.id; d._reg = { criadoPor: r.criadoPor, criadoPorId: r.criadoPorId, pendente: r._pendente };
   const ch = d.candidatos.map(c => c.foto && c.foto.chave || c.foto).filter(x => typeof x === 'string' && x);
   let m = {}; if (ch.length) { busy(true, 'Abrindo processo…'); try { m = await obterMidias(ch); } finally { busy(false); } }
@@ -3254,6 +3254,7 @@ async function cipaProc(id, etapa) {
   PROC = id ? await carregaProc(id) : procBlank(); PROC.mandatoFim = comMandato(PROC, S.empresaId).mandatoFim;
   // quem constitui a comissão eleitoral é o presidente e o vice da CIPA em exercício: sugere os da gestão anterior lançada no portal
   if (!PROC.primeira && !PROC.resultado && !PROC.comEl.pres && !PROC.comEl.vice) { const g = cipaRegs('processo').filter(x => x.id !== PROC.id && x.dados.resultado && (x.dados.posse || {}).data).sort((a, b) => b.dados.posse.data.localeCompare(a.dados.posse.data))[0]; if (g) { PROC.comEl.pres = g.dados.posse.presidente || ''; PROC.comEl.vice = g.dados.posse.vice || ''; } else cipistasDe(S.empresaId).l.filter(x => x.lista).forEach(x => { if (x.cargo === 'Presidente') PROC.comEl.pres = x.nome; if (x.cargo === 'Vice-presidente') PROC.comEl.vice = x.nome; }); }
+  if (!id) preencheDatas(PROC);
   CIPA_ETAPA = etapa != null ? etapa : null;
   SUJO = false; renderProc();
 }
@@ -3280,7 +3281,8 @@ async function salvaProc(silencioso) {
 }
 
 /* ---------- tela do processo (9 etapas) ---------- */
-const inp = (p, label, cls = 'c4', type = 'text', extra = '') => `<div class="f ${cls}"><label>${label}</label><input type="${type}" data-p="${p}" value="${esc(getPath(PROC, p))}" ${extra}></div>`;
+const inp = (p, label, cls = 'c4', type = 'text', extra = '') => `<div class="f ${cls}"><label>${label}</label><input type="${type}" data-p="${p}" value="${esc(getPath(PROC, p))}" ${extra}>${type === 'date' && ehPrev(PROC, p) ? DICA_PREV : ''}</div>`;
+const DICA_PREV = '<span class="hint prev">Data prevista. Pode alterar.</span>';
 const txa = (p, label, cls = 'c12', rows = 3) => `<div class="f ${cls}"><label>${label}</label><textarea data-p="${p}" rows="${rows}">${esc(getPath(PROC, p))}</textarea></div>`;
 function renderProc() {
   const d = PROC, pode = podeProc(), reus = d.id ? reunioesDe(d.id) : [], urnas = d.id ? urnasDe(d.id) : [];
@@ -3302,7 +3304,7 @@ function etapa1() {
   const origem = !vc ? (d.primeira || d.resultado || d.mandatoFim ? '' : 'A CIPA desta empresa não tem vencimento no Controle de validades. Informe a data aqui.') : d.mandatoFim === vc ? 'Término do mandato conforme o Controle de validades.' : `No Controle de validades, a CIPA vence em ${fmtD(vc)}. <button type="button" class="sm" id="cUsaVal">Usar esta data</button>`;
   return `${d.primeira ? inp('inicio', 'Início do processo *', 'c4', 'date') : inp('gestao', 'Gestão', 'c4', 'text', 'placeholder="2026/2027"') + inp('mandatoFim', 'Término do mandato em curso', 'c4', 'date')}
    <div class="f c4"><label>&nbsp;</label><div class="opts"><label><input type="checkbox" data-ck="primeira" ${d.primeira ? 'checked' : ''}>Primeira CIPA da empresa</label></div></div>
-   ${origem ? `<div class="c12 hint" style="margin-top:-6px">${origem}</div>` : ''}
+   <div class="c12 hint" id="cOr" style="margin-top:-6px" ${origem ? '' : 'hidden'}>${origem}</div>
    ${inp('empregados', 'Nº de empregados no estabelecimento', 'c4', 'number', 'min="0"')}
    <div class="f c4"><label>Grau de risco</label><select data-p="grau"><option value="">—</option>${[1, 2, 3, 4].map(g => `<option ${String(d.grau) === String(g) ? 'selected' : ''}>${g}</option>`).join('')}</select></div>
    <div class="c12 cdim">${d.empregados && d.grau ? `<b>Quadro I da NR-5:</b> ${dim.ef ? `${dim.ef} efetivo(s) e ${dim.su} suplente(s) para os representantes dos empregados (o empregador indica o mesmo número).` : 'nesta faixa o Quadro I não exige CIPA.'}
@@ -3311,7 +3313,7 @@ function etapa1() {
    <div class="f c4"><label>&nbsp;</label><div class="opts"><label><input type="checkbox" data-ck="dimOk" ${d.dimOk ? 'checked' : ''}>Dimensionamento confirmado</label></div></div>
    ${d.empregados && d.grau && dim.ef && (+d.efetivos !== dim.ef || +d.suplentes !== dim.su) ? `<div class="c12"><button type="button" class="sm" id="cUsaDim">Usar o cálculo: ${dim.ef} efetivo(s) e ${dim.su} suplente(s)</button></div>` : ''}
    <div class="c12"><label class="lbl">Comissão eleitoral</label><div id="cCom"></div></div>
-   ${d.primeira ? (p ? `<div class="c12"><label class="lbl">Cronograma da primeira CIPA (a partir do início do processo)</label><table class="list cpz"><tbody>
+   <div class="c12" id="cPz">${d.primeira ? (p ? `<div class="c12"><label class="lbl">Cronograma da primeira CIPA (a partir do início do processo)</label><table class="list cpz"><tbody>
      <tr><td>Início do processo, com a comissão eleitoral</td><td><b>${fmtD(d.inicio)}</b></td></tr>
      <tr><td>Comunicação do início do processo ao sindicato</td><td>com antecedência</td></tr>
      <tr><td>Publicação do edital</td><td>até <b>${fmtD(p.edital)}</b></td></tr>
@@ -3325,7 +3327,8 @@ function etapa1() {
      <tr><td>Período de inscrição</td><td>mínimo de <b>15 dias corridos</b></td></tr>
      <tr><td>Eleição</td><td>até <b>${fmtD(p.eleicao)}</b></td></tr>
      <tr><td>Posse da nova gestão</td><td><b>${fmtD(p.posse)}</b> <span class="hint">(primeiro dia útil após o término)</span></td></tr></tbody></table></div>` : ''}
-   <div class="c12"><label class="lbl">Constituição da comissão eleitoral</label><div class="hint">Assina ${d.primeira ? 'o representante da empresa, que ainda não tem CIPA' : 'o presidente e o vice da CIPA em exercício'} (NR-5, 5.5.2). O documento sai com os nomes da comissão eleitoral preenchidos acima.</div></div>
+   ${p ? '<div class="c12 cbtns" style="align-items:center"><button type="button" class="sm" id="cPrev">Preencher datas em branco</button><span class="hint">O portal preenche as datas das próximas etapas com este cronograma. Todas podem ser alteradas.</span></div>' : ''}</div>
+   <div class="c12"><label class="lbl">Constituição da comissão eleitoral</label><div class="hint">Assina ${d.primeira ? 'o representante da empresa, que ainda não tem CIPA (NR-5, 5.5.2.1)' : 'o presidente e o vice da CIPA em exercício (NR-5, 5.5.2)'}. O documento sai com os nomes da comissão eleitoral preenchidos acima.</div></div>
    ${inp('comEl.data', 'Data do documento', 'c4', 'date')}${d.primeira ? inp('comEl.rep', 'Representante da empresa', 'c8') : inp('comEl.pres', 'Presidente da CIPA em exercício', 'c4') + inp('comEl.vice', 'Vice-presidente da CIPA em exercício', 'c4')}
    <div class="c12 cbtns"><button type="button" data-doc="comissao"><em class="i i-doc"></em> Constituição da comissão eleitoral (PDF)</button></div>`;
 }
@@ -3379,6 +3382,30 @@ function sinaisCipa(d) {
   return o;
 }
 const ETAPA_SINAL = k => k === 'mandatoFim' ? 0 : k.startsWith('edital') ? 1 : k.startsWith('cand') ? 2 : k.startsWith('posse') ? 6 : 5;
+/* ---------- preenchimento automático das datas ----------
+   Calcula as datas previstas a partir do término do mandato (ou do início, na primeira CIPA) e guarda em d.auto o que foi preenchido.
+   Enquanto a data for a prevista, ela acompanha o cronograma. A que a pessoa digitou (ou apagou, d.auto[k] = '') não muda.
+   Com candidato inscrito, urna aberta ou eleição apurada, as datas do edital não andam mais; só o que está em branco é preenchido.
+   A comunicação ao sindicato e a assinatura são fatos, não previsão: ficam para a pessoa. */
+function preencheDatas(d, tudo) {
+  const p = prazosCipa(d), h = hoje(), uf = (empresa(S.empresaId) || {}).uf, ed = d.edital, mud = [], a = d.auto = d.auto || {}; if (!p || !(d.primeira ? dataOk(d.inicio) : dataOk(d.mandatoFim))) return mud;
+  const util = x => diaUtil(x, uf), antes = x => { while (util(x) !== x) x = addDias(x, -1); return x; }, max = (x, y) => x > y ? x : y;
+  const preso = d.resultado || (d.candidatos || []).length || d.urnasAbertas;
+  const poe = (k, v) => { const at = getPath(d, k); if (!dataOk(v) || (at ? a[k] !== at || (preso && /^(edital|comEl)/.test(k)) : a[k] === '' && !tudo)) return; a[k] = v; if (v !== at) { setPath(d, k, v); mud.push(k); } };
+  if (d.primeira) poe('comEl.data', d.inicio);
+  if (!d.resultado) {
+    const lim = d.primeira ? max(antes(p.edital), util(d.inicio)) : antes(p.edital);
+    poe('edital.data', d.primeira || lim >= h ? lim : dataOk(ed.data) && ed.data <= h ? ed.data : h);   // prazo já vencido: o quanto antes
+    if (dataOk(ed.data)) poe('edital.inscIni', ed.data);
+    if (dataOk(ed.inscIni)) poe('edital.inscFim', util(addDias(ed.inscIni, 14)));   // mínimo de 15 dias corridos (NR-5, 5.5.3, "b")
+    if (dataOk(ed.inscFim)) poe('edital.eleicaoData', max(antes(p.eleicao), util(addDias(ed.inscFim, 1))));
+  } else poe('posse.data', dataOk(ed.eleicaoData) ? max(p.posse, util(addDias(ed.eleicaoData, 1))) : p.posse);
+  if (!d.treino.concluidoEm && !Object.values(d.treino.presentes || {}).some(Boolean)) { const j = janelaTreino(d); if (j && j.elei && j.posse && j.ini) { poe('treino.ini', j.ini); poe('treino.fim', j.fim); } }
+  return mud;
+}
+const ehPrev = (d, k) => { const v = getPath(d, k); return !!v && (d.auto || {})[k] === v; };
+/* o edital está feito quando alguém pôs o local da votação ou mexeu nas datas: data só prevista não conclui a etapa */
+const editalOk = d => { const ed = d.edital || {}; return !!(ed.eleicaoData && ed.inscIni && ed.inscFim) && (!ehPrev(d, 'edital.eleicaoData') || !!d.resultado || (d.candidatos || []).length > 0 || (ed.locais || []).some(l => l.local)); };
 const aceito = (d, k, x) => { const a = (d.aceites || {})[k]; return a && a.v === x.v && a.t === x.t ? a : null; };
 const sinaisAbertos = d => { const s = sinaisCipa(d); return Object.keys(s).filter(k => !aceito(d, k, s[k])); };
 /* período do treinamento pelo cronograma, com botão para usar a sugestão */
@@ -3615,8 +3642,13 @@ function linhasEdit(box, arr, cols, vazio, rot, muda) {
 function ligaProc(pode, urnas, reus) {
   const d = PROC, v = $('#cpF');
   const rerender = i => { CIPA_ETAPA = i; const y = window.scrollY; renderProc(); window.scrollTo(0, y); };
-  $$('#cpF [data-p]').forEach(el => el.oninput = el.onchange = () => { setPath(d, el.dataset.p, el.value); SUJO = true; if (el.type === 'date') sinaliza(pode, rerender); });
-  $$('#cpF [data-ck]').forEach(el => el.onchange = () => { d[el.dataset.ck] = el.checked; if (d.primeira && !d.inicio) d.inicio = hoje(); SUJO = true; rerender(CIPA_ETAPA); });
+  $$('#cpF [data-p]').forEach(el => el.oninput = el.onchange = () => { const k = el.dataset.p, ant = getPath(d, k); setPath(d, k, el.value); SUJO = true;
+    if (el.type !== 'date') return;
+    if (!el.value) d.auto[k] = '';   // apagou de propósito: fica em branco
+    if (el.value !== ant && dataOk(el.value)) preencheDatas(d).forEach(m => $$(`#cpF [data-p="${m}"]`).forEach(x => { x.value = getPath(d, m); }));
+    $$('#cpF input[type=date][data-p]').forEach(x => { const t = x.parentNode.querySelector('.prev'), v = ehPrev(d, x.dataset.p); if (t && !v) t.remove(); if (!t && v) x.insertAdjacentHTML('afterend', DICA_PREV); });
+    sinaliza(pode, rerender); });
+  $$('#cpF [data-ck]').forEach(el => el.onchange = () => { d[el.dataset.ck] = el.checked; if (d.primeira && !d.inicio) d.inicio = hoje(); if (el.dataset.ck === 'primeira') preencheDatas(d); SUJO = true; rerender(CIPA_ETAPA); });
   $$('#cpF [data-c]').forEach(el => el.oninput = () => { const [i, k] = el.dataset.c.split('.'); d.candidatos[+i][k] = el.value; SUJO = true; if (el.type === 'date') sinaliza(pode, rerender); });
   if ($('#cTpL')) $('#cTpL').onchange = e => { d.treino.presentes[e.target.dataset.tp] = e.target.checked; SUJO = true; };
   $$('#cpF details.cet').forEach(x => x.addEventListener('toggle', () => { if (!x.open) return; CIPA_ETAPA = +x.dataset.et;
@@ -3628,15 +3660,21 @@ function ligaProc(pode, urnas, reus) {
   if ($('#cEmpr')) linhasEdit($('#cEmpr'), d.posse.empregador, [['nome', 'Nome'], ['tipo', 'Tipo', 'sel', ['Efetivo', 'Suplente']]], { nome: '', tipo: 'Efetivo' }, '+ Representante do empregador', (k, ant, novo) => { if (k === 'nome' && ant && d.posse.presidente === ant) d.posse.presidente = novo; const pr = d.treino.presentes; if (k === 'nome' && ant !== novo && ant in pr) { pr[novo] = pr[ant]; delete pr[ant]; } atualizaPosse(); });
   if ($('#cEmpr')) atualizaPosse();
   if ($('#cCalL')) linhasEdit($('#cCalL'), d.posse.calendario, [['data', 'Data', 'date'], ['hora', 'Hora', 'time'], ['local', 'Local']], { data: '', hora: '', local: '' }, '+ Data');
-  if ($('#cUsaVal')) { $('#cUsaVal').disabled = !pode; $('#cUsaVal').onclick = () => { d.mandatoManual = false; d.mandatoFim = vencCipa(S.empresaId); SUJO = true; rerender(0); }; }
+  const ligaPrazos = () => {
+    if ($('#cUsaVal')) { $('#cUsaVal').disabled = !pode; $('#cUsaVal').onclick = () => { d.mandatoManual = false; d.mandatoFim = vencCipa(S.empresaId); preencheDatas(d); SUJO = true; rerender(0); }; }
+    if ($('#cPrev')) { $('#cPrev').disabled = !pode; $('#cPrev').onclick = () => { const n = preencheDatas(d, true).length; if (n) SUJO = true; rerender(0); toast(n ? `${n} data(s) preenchida(s). Confira nas etapas e salve.` : 'Nenhuma data em branco para preencher.', 4000); }; }
+  }; ligaPrazos();
   if ($('#cUsaDim')) $('#cUsaDim').onclick = () => { const x = dimCipa(d.empregados, d.grau); d.efetivos = String(x.ef); d.suplentes = String(x.su); SUJO = true; rerender(0); };
-  ['empregados', 'grau', 'mandatoFim', 'inicio', 'edital.sindicato'].forEach(k => $$(`#cpF [data-p="${k}"]`).forEach(el => el.addEventListener('change', () => setTimeout(() => {
-    // sem eleição marcada ainda, a data do edital e a da comissão acompanham o início do processo
-    if (k === 'inicio' && dataOk(d.inicio) && !d.edital.eleicaoData) [d.edital, d.comEl].forEach(x => { if (!x.data || x.data < d.inicio) x.data = d.inicio; });
-    if (k === 'mandatoFim') { const v = d.primeira || d.resultado ? '' : vencCipa(S.empresaId); d.mandatoManual = !!d.mandatoFim && d.mandatoFim !== v; if (!d.mandatoFim) d.mandatoFim = v; }
+  ['empregados', 'grau', 'mandatoFim', 'inicio', 'edital.sindicato'].forEach(k => $$(`#cpF [data-p="${k}"]`).forEach(el => ['change', 'blur'].forEach(ev => el.addEventListener(ev, () => setTimeout(() => {
+    if (ev === 'blur' && (el.type !== 'date' || el.value)) return;
+    if (el.type === 'date' && !dataOk(el.value) && (el.value || document.activeElement === el)) return;   // ainda digitando
+    if (k === 'mandatoFim') { const v = d.primeira || d.resultado ? '' : vencCipa(S.empresaId); d.mandatoManual = !!d.mandatoFim && d.mandatoFim !== v; if (!d.mandatoFim) { d.mandatoFim = v; el.value = v; preencheDatas(d); } }
+    if (k === 'mandatoFim' || k === 'inicio') {   // troca só o cronograma: redesenhar a tela cortaria a data no meio da digitação
+      const t = document.createElement('div'); t.innerHTML = etapa1(); ['#cPz', '#cOr'].forEach(q => { if ($(q)) $(q).replaceWith(t.querySelector(q)); }); ligaPrazos(); return;
+    }
     if (!el.isConnected) return;   // a tela já foi redesenhada (ex.: o campo perdeu o foco ao trocar de etapa)
     if ((k === 'empregados' || k === 'grau') && d.empregados && d.grau && (!d.efetivos || !d.dimOk)) { const x = dimCipa(d.empregados, d.grau); d.efetivos = String(x.ef); d.suplentes = String(x.su); }
-    rerender(CIPA_ETAPA); }, 0))));
+    rerender(CIPA_ETAPA); }, 0)))));
   if ($('#cAddC')) $('#cAddC').onclick = () => { d.candidatos.push({ id: uid(), nome: '', apelido: '', funcao: '', setor: '', admissao: '', inscricao: hoje(), foto: null }); SUJO = true; rerender(2); };
   $$('#cpF [data-rmc]').forEach(b => b.onclick = async () => { if (d.resultado) return toast('A eleição já foi apurada.'); if (!(await confirma('Remover este candidato?', 'Remover'))) return; d.candidatos.splice(+b.dataset.rmc, 1); SUJO = true; rerender(2); });
   $$('#cpF [data-foto]').forEach(el => el.onchange = async () => {
@@ -3784,7 +3822,7 @@ async function apurar() {
   d.resultado = { em: new Date().toISOString(), votantes: n, empregados: emp, pct, total, brancos: tv.votos.branco || 0, empates,
     votos: votos.map(x => ({ id: x.id, votos: x.votos })), efetivos: comVoto.slice(0, ef).map(x => x.id), suplentes: comVoto.slice(ef, ef + su).map(x => x.id) };
   if (total !== n) toast(`Atenção: ${n} votante(s) e ${total} voto(s) contados.`, 6000);
-  d.eleicao.hIni = ''; d.eleicao.hFim = ''; horasApuracao(d);
+  d.eleicao.hIni = ''; d.eleicao.hFim = ''; horasApuracao(d); preencheDatas(d);
   await salvaProc(true);
   toast('Votação apurada', 3000);
   CIPA_ETAPA = 4; renderProc();
@@ -4096,8 +4134,8 @@ function alertasCipa() {
   ps.forEach(r => {
     const d = comMandato(r.dados, r.empresa), p = prazosCipa(d, r.empresa), ed = d.edital || {}, po = d.posse || {};
     if (!d.resultado) {
-      const prox = [[p && p.edital, 'Publicar o edital', !(ed.eleicaoData && ed.inscIni)], [ed.eleicaoData || (p && p.eleicao), 'Eleição', true]].find(([dt, , pend]) => dt && pend && dt <= lim);
-      if (ed.eleicaoData && ed.inscIni && !ed.sindicato) out.push({ emp: r.empresa, txt: 'Comunicar ao sindicato o início do processo eleitoral', atr: false });
+      const prox = [[p && p.edital, 'Publicar o edital', !editalOk(d)], [ed.eleicaoData || (p && p.eleicao), 'Eleição', true]].find(([dt, , pend]) => dt && pend && dt <= lim);
+      if (editalOk(d) && !ed.sindicato) out.push({ emp: r.empresa, txt: 'Comunicar ao sindicato o início do processo eleitoral', atr: false });
       if (prox) out.push({ emp: r.empresa, txt: `${prox[1]} – ${fmtD(prox[0])}`, atr: prox[0] < h });
     } else if (po.calendario) {
       const reus = reunioesDe(r.id), sem = po.calendario.filter(c => c.data && c.data < h && !reus.some(x => x.dados.data === c.data && x.dados.ata));
@@ -4137,7 +4175,7 @@ const ehDocCipa = nome => /^CIPA\b/i.test(String(nome || '').trim());
 /* posse mais nova da empresa, tirada do processo da CIPA. Renova a validade da CIPA no dia da posse: até lá vale o mandato em curso.
    Na empresa de teste vale na hora, para simular. */
 function posseCipa(empId) {
-  const p = S.registros.filter(r => r.empresa === empId && r.modulo === 'cipa' && !r.excluido && r.dados.tipo === 'processo' && r.dados.resultado && dataOk((r.dados.posse || {}).data)).sort((a, b) => b.dados.posse.data.localeCompare(a.dados.posse.data))
+  const p = S.registros.filter(r => r.empresa === empId && r.modulo === 'cipa' && !r.excluido && r.dados.tipo === 'processo' && r.dados.resultado && dataOk((r.dados.posse || {}).data) && !(ehPrev(r.dados, 'posse.data') && !(r.dados.posse.presidente && r.dados.posse.vice))).sort((a, b) => b.dados.posse.data.localeCompare(a.dados.posse.data))
     .map(r => ({ id: r.id, gestao: r.dados.gestao, data: r.dados.posse.data, fim: addDias(addMeses(r.dados.posse.data, 12), -1) }));
   const vale = x => x.data <= hoje() || ehTeste(empId); return { vale: p.find(vale), futura: p.find(x => !vale(x)) };
 }
