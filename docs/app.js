@@ -3,8 +3,8 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.23.15';
-const VERSAO_SERVIDOR = 40;   // versão do Codigo.gs que este app espera
+const VERSAO_APP = '0.23.16';
+const VERSAO_SERVIDOR = 41;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -4832,9 +4832,10 @@ function cursoForm(id) {
     <div class="f c12"><label for="uO">Observação</label><textarea id="uO" rows="2" maxlength="300" placeholder="Ex.: turma de até 20 pessoas; exige parte prática">${esc(d.obs)}</textarea><span class="hint">Só para a equipe. Aparece na lista de cursos. Não sai no certificado nem na lista de presença.</span></div><div class="f c12"><label for="uT">Texto do certificado (vem depois da empresa e do CNPJ)</label><textarea id="uT" rows="2">${esc(d.texto)}</textarea></div><div class="f c12"><label for="uR">Qualificação do responsável técnico neste curso</label>${qRT.length ? `<select id="uR">${opQual(qRT, d.rtQ)}</select>` : '<span class="hint">Cadastre as qualificações em Instrutores, no nome do responsável técnico.</span>'}</div><div class="f c12"><label>Mostrar no certificado, dos treinandos</label>${ckDocs({ rg: d.tRg !== false, cpf: d.tCpf !== false }, 'u')}</div></div></div>
    <div class="grp">Conteúdo programático</div><p class="hint">Sai no verso do certificado e na lista de presença. Use de 1 a 4 blocos, com um item por linha.</p>
    ${b.map((x, i) => `<div class="sec"><div class="in"><div class="f c8"><label for="b${i}t">Bloco ${i + 1}: título</label><input id="b${i}t" value="${esc(x.t)}"></div><div class="f c4"><label for="b${i}c">Carga horária</label><input id="b${i}c" value="${esc(x.c)}" placeholder="Ex.: 2h"></div><div class="f c12"><label for="b${i}i">Itens</label><textarea id="b${i}i" rows="5">${esc(x.i)}</textarea></div></div></div>`).join('')}
-   <div class="formbar">${c && !CURSOS_BASE.includes(c) && isAdm() ? '<button class="dan" id="uD">Excluir</button>' : ''}<div style="flex:1"></div><button id="uV">Voltar</button><button class="pri" id="uS">Salvar</button></div></div>`;
+   <div class="formbar">${c && !CURSOS_BASE.includes(c) && (isAdm() || (edTr() && S.versaoServ >= 41)) ? '<button class="dan" id="uD">Excluir</button>' : ''}<div style="flex:1"></div><button id="uV">Voltar</button><button class="pri" id="uS">Salvar</button></div></div>`;
   const volta = () => trTela('', 'curso'); ligaVolta(volta); $('#uV').onclick = () => sairTela(volta); $$('#cuF input,#cuF textarea,#cuF select').forEach(x => x.oninput = () => { SUJO = true; });
-  if ($('#uD')) $('#uD').onclick = async () => { if (!(await confirma('Excluir este curso do cadastro? As turmas já feitas continuam no controle.', 'Excluir'))) return; await excluirRegistro(c); SUJO = false; volta(); };
+  if ($('#uD')) $('#uD').onclick = async () => { const ab = trRegs('turma').filter(r => r.dados.cursoId === c.id && r.dados.status === 'Em andamento').length, mt = trRegs('matriz').filter(r => (r.dados.cursos || []).includes(c.id)).length;
+    if (!(await confirma(`Excluir o curso “${d.nome}” do cadastro? Vale para todas as empresas. As turmas já feitas continuam no controle.${ab ? ` Atenção: há ${ab} turma(s) em andamento com ele.` : ''}${mt ? ` Ele também sai da matriz de ${mt} empresa(s).` : ''}`, 'Excluir'))) return; await excluirRegistro(c); SUJO = false; volta(); };
   $('#uS').onclick = async () => { const n = { k: 'curso', nome: $('#uN').value.trim(), carga: $('#uH').value.trim().replace(',', '.'), meses: $('#uM').value.trim(), texto: $('#uT').value.trim(), obs: $('#uO').value.trim(), nomeCert: d.nomeCert || '', blocos: b.map((_, i) => ({ t: $(`#b${i}t`).value.trim(), c: $(`#b${i}c`).value.trim(), i: $(`#b${i}i`).value.split('\n').map(x => x.trim()).filter(Boolean).join('\n') })).filter(x => x.t || x.i) };
     n.tRg = $('#utRg').checked; n.tCpf = $('#utCpf').checked; if ($('#uR')) n.rtQ = $('#uR').value; else if (d.rtQ) n.rtQ = d.rtQ;
     if (!n.nome) return toast('Informe o nome do curso.'); if (n.carga && !(+n.carga > 0)) return toast('Confira a carga horária.'); if (n.meses && !/^\d{1,3}$/.test(n.meses)) return toast('Informe a validade em meses.'); if (cursos().some(x => x.id !== id && chNome(x.dados.nome) === chNome(n.nome))) return toast('Já existe um curso com este nome.'); n.meses = n.meses === '' ? '' : +n.meses;
