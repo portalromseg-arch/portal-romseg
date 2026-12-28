@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 37;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 38;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 30;              // sem usar por 30 dias, precisa entrar de novo; cada uso renova
 const TENTATIVAS = 5, MIN_BLOQUEIO = 15;   // senha errada: 5 tentativas e o usuário fica 15 minutos bloqueado
@@ -221,7 +221,7 @@ const API = {
   importarEmpresas: importarEmpresas,
   midias: midias,
   salvarConfig: salvarConfig,
-  limparCronograma: limparCronograma, salvarAtendimentos: salvarAtendimentos,
+  limparCronograma: limparCronograma, passarTeste: passarTeste, salvarAtendimentos: salvarAtendimentos,
   contratos: contratos, anexarContrato: anexarContrato, baixarContrato: baixarContrato, retirarContrato: retirarContrato,
   encerrarAcessos: encerrarAcessos,
   salvarAssinatura: salvarAssinatura, salvarAssinaturaInstrutor: salvarAssinaturaInstrutor, assinaturaInstrutor: assinaturaInstrutor, assinaturaComunicado: assinaturaComunicado,
@@ -1468,6 +1468,49 @@ function limparCronograma(token, modo, hist, inicio) {   // hist: apaga também 
     log_(adm, 'limpou o cronograma', alvo.length + ' lançamentos (' + modo + '), histórico de ' + emps.length + ' empresas, início ' + (inicio || '-'));
     return { agenda: alvo.length, hist: emps.length };
   });
+}
+/* Empresa Teste: passa para um técnico (o técnico teste) o que está com os outros técnicos e com a secretária, para ninguém ficar com pendência de teste.
+   Só vale para empresa cujo nome começa com "Empresa Teste". Não mexe no que está com administrador, em inspeção ou patrulha já finalizada, nem em assinatura.
+   aplicar = false só conta o que mudaria. Antes de mudar, guarda uma cópia do banco. */
+function passarTeste(token, emp, para, aplicar) {
+  const adm = auth_(token, true); emp = String(emp);
+  const nmz = t => normUser_(t).replace(/\s+/g, ' ').trim();
+  const fazer = () => {
+    const e = rows_('Empresas').find(x => x.id === emp); if (!e || ![e.fantasia, e.razao].some(x => /^empresa teste\b/.test(nmz(x)))) throw Error('Esta função só vale para a Empresa Teste.');
+    const us = rows_('Usuarios'), p = us.find(x => x.id === String(para)); if (!p || p.ativo !== 'Sim' || p.perfil !== 'Técnico') throw Error('Escolha um técnico ativo.');
+    const sai = us.filter(x => x.id !== p.id && (x.perfil === 'Técnico' || x.perfil === 'Secretária')), ids = {}, nomes = {}; sai.forEach(x => { ids[x.id] = 1; if (nmz(x.nome)) nomes[nmz(x.nome)] = 1; });
+    us.forEach(x => { if (!ids[x.id]) delete nomes[nmz(x.nome)]; });   // nome igual ao de administrador ou cliente: não troca
+    const quando = agora_(), alvo = [], n = {}, conta = k => { n[k] = (n[k] || 0) + 1; }; let mistas = 0;
+    const LISTA = { rio: 'plano', auditoria: 'itens', comportamental: 'itens', extintor: 'itens', cipa: 'deliberacoes' }, ROT = { rio: 'RIO', auditoria: 'Patrulhas', comportamental: 'Auditorias comportamentais', extintor: 'Extintores', cipa: 'CIPA', plano: 'Ações do plano', tarefa: 'Processos', pendencia: 'Pendências', solicitacao: 'Solicitações', inspecao: 'Inspeções', agenda: 'Visitas no cronograma', servico: 'Serviços no cronograma' };
+    rows_('Registros').forEach(r => {
+      if (r.excluido === 'Sim' || !ROT[r.modulo] || (r.empresa !== emp && r.modulo !== 'agenda' && r.modulo !== 'servico')) return;
+      let d; try { d = JSON.parse(r.json || '{}'); } catch (x) { return; } let mudou = false;
+      const id = (o, c) => { if (o && ids[o[c]]) { o[c] = p.id; mudou = true; } }, nome = (o, c) => { if (o && nomes[nmz(o[c])]) { o[c] = p.nome; mudou = true; } };
+      if (r.modulo === 'agenda') { const es = d.empresas || []; if (es.indexOf(emp) < 0 || !ids[d.tecnico]) return; if (es.some(x => x !== emp)) { mistas++; return; } id(d, 'tecnico'); }
+      else if (r.modulo === 'servico') { if (d.empresa !== emp || !Array.isArray(d.equipe)) return; d.equipe.forEach(x => id(x, 'u')); if (mudou) { let ja = false; d.equipe = d.equipe.filter(x => x.u !== p.id || (!ja && (ja = true))); } }
+      else {
+        if (r.modulo === 'plano') nome(d, 'responsavel');
+        if (LISTA[r.modulo] && Array.isArray(d[LISTA[r.modulo]])) d[LISTA[r.modulo]].forEach(x => nome(x, 'resp'));
+        if (r.modulo === 'pendencia') id(d, 'resp');
+        if (r.modulo === 'tarefa') { id(d, 'tecnico'); Object.keys(d.etapas || {}).forEach(k => id(d.etapas[k], 'resp')); }
+        // quem abriu: é ele que recebe o aviso do que ficou em aberto
+        if (ids[r.criadoPorId] && (['rio', 'cipa', 'pendencia', 'solicitacao', 'plano'].indexOf(r.modulo) >= 0 || ((r.modulo === 'inspecao' || r.modulo === 'auditoria') && d.status !== 'Finalizada'))) { r.criadoPorId = p.id; r.criadoPor = p.login; mudou = true; }
+      }
+      if (!mudou) return;
+      const j = JSON.stringify(d); if (j.length > 49000) return; r.json = j; r.atualizado = quando; r.atualizadoPor = adm.login; alvo.push(r); conta(ROT[r.modulo]);
+    });
+    const resp = !!ids[e.tecnicoResp]; if (resp) conta('Técnica responsável pela empresa');
+    const out = { total: alvo.length + (resp ? 1 : 0), itens: Object.keys(n).sort().map(k => [k, n[k]]), mistas: mistas, para: p.nome };
+    if (!aplicar || !out.total) return out;
+    const copia = db_().copy('Portal ROMSEG – Antes de passar a Empresa Teste ' + Utilities.formatDate(new Date(), FUSO, "yyyy-MM-dd HH'h'mm"));   // se falhar aqui, nada muda
+    DriveApp.getFileById(copia.getId()).moveTo(subPasta_(pastaRaiz_(), 'Backups'));
+    const s = copia.getSheetByName('Sessoes'); if (s && s.getLastRow() > 1) s.getRange(2, 1, s.getLastRow() - 1, ABAS.Sessoes.length).clearContent();
+    writeMany_('Registros', alvo);
+    if (resp) { e.tecnicoResp = p.id; e.atualizado = quando; e.atualizadoPor = adm.login; write_('Empresas', e._row, e); }
+    log_(adm, 'passou a Empresa Teste', out.total + ' itens para ' + p.nome);
+    return out;
+  };
+  return lock_(fazer);
 }
 /* Tipo de atendimento e frequência de várias empresas de uma vez (tela Todas as empresas) */
 const ATENDIMENTOS = { 'Consultoria': ['Diária', 'Semanal', 'Quinzenal', 'Mensal', 'Bimestral'], 'GRO': ['Trimestral', 'Semestral'], 'Serviço pontual': [''] };

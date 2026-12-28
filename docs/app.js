@@ -3,8 +3,8 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.23.2';
-const VERSAO_SERVIDOR = 37;   // versão do Codigo.gs que este app espera
+const VERSAO_APP = '0.23.3';
+const VERSAO_SERVIDOR = 38;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -6765,6 +6765,28 @@ function sitBk() {
   return ['s-ok', 'Backup em dia', `Roda todas as noites, entre 22h e 6h. Última cópia: ${em}, no Drive, em Portal ROMSEG › Backups. Fotos e documentos: ${+b.fotos ? esc(b.fotos) + ' aguardando cópia' : 'todos copiados'}.`];
 }
 /* Relatórios gerais da Romseg (administrador), um botão por relatório, em ordem alfabética */
+/* Empresa Teste: passa o que está com as técnicas e a secretária para o técnico teste (administrador). Mostra antes o que muda e o que continua aparecendo */
+async function telaTeste() {
+  if (!isAdm()) return mural(); if (!navigator.onLine) return toast('É preciso estar conectado.');
+  if (servidorVelho()) return toast('Atualize antes o servidor (Código.gs, versão ' + VERSAO_SERVIDOR + ').', 6000);
+  const es = S.empresas.filter(e => ehTeste(e.id)), ts = tecnicos().slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')), sug = ts.find(u => /^tecnico( teste)?$/.test(norm(u.nome).trim())) || ts.find(u => norm(u.login || '').trim() === 'tecnico') || {};
+  if (!es.length) return toast('Não há empresa com o nome começando por “Empresa Teste”.', 5000); if (!ts.length) return toast('Não há técnico ativo.');
+  VIEW = null; menu('ajuste');
+  $('#view').innerHTML = topo('Preparar a Empresa Teste') + `<div class="sec"><h2>Passar tudo para o técnico teste</h2><div style="padding:0 20px 18px"><p class="hint">O que está com as técnicas ou com a secretária nesta empresa passa para o técnico escolhido. O que está com administrador não muda. As outras empresas não são alteradas.</p>
+    <div class="in2"><div class="f"><label for="zE">Empresa</label><select id="zE">${es.map(e => `<option value="${esc(e.id)}">${esc(nomeEmp(e))}</option>`).join('')}</select></div><div class="f"><label for="zT">Passar para</label><select id="zT"><option value="">Escolha</option>${ts.map(u => `<option value="${esc(u.id)}" ${u.id === sug.id ? 'selected' : ''}>${esc(u.nome)}</option>`).join('')}</select></div></div>
+    <div class="cbtns" style="margin-top:14px"><button class="pri" id="zV">Ver o que vai mudar</button></div><div id="zR" style="margin-top:16px"></div></div></div>`;
+  ligaVolta(administracao); const limpa = () => { $('#zR').innerHTML = ''; }; $('#zE').onchange = $('#zT').onchange = limpa;
+  const prepara = async () => { busy(true, 'Enviando o que está pendente…'); try { await sincronizar(); await esperarSync(); } finally { busy(false); } if (S.fila.length) { toast('Há alterações que ainda não foram enviadas. Resolva em Sincronização e tente de novo.', 6000); return false; } return true; };
+  const sobra = id => { const a = alertasValidade().filter(x => x.empresa === id && x.st === 'vencido').length, b = validTr(id).filter(x => stTr(x)[2] === 0).length, c = trRegs('turma', id).filter(r => { const t = acaoTr(r); return t && t.aviso; }).length, d = campPend(id, 7).filter(x => x.s[2] === 'atr' || !empresa(id).tecnicoResp).length, t = tarefas().filter(r => r.empresa === id && r.dados.status === 'Em andamento' && r.dados.psi && !(r.dados.etapas.psico || {}).fim).length;
+    return [a && `${a} documento(s) vencido(s): aparecem para toda a equipe`, b && `${b} treinamento(s) vencido(s): aparecem para a secretária`, c && `${c} turma(s) para providenciar: aparecem para a secretária`, d && `${d} campanha(s) atrasada(s): aparecem para a secretária`, t && `${t} questionário(s) psicossocial(is) aberto(s): aparecem para a secretária até encerrar`].filter(Boolean); };
+  $('#zV').onclick = async () => { const emp = $('#zE').value, para = $('#zT').value; if (!para) return toast('Escolha para quem passar.'); if (!(await prepara())) return;
+    let r; try { r = await call('Conferindo…', 'passarTeste', S.token, emp, para, false); } catch (e) { return; }
+    const sb = sobra(emp);
+    $('#zR').innerHTML = (r.total ? `<p><b>${r.total} ${r.total === 1 ? 'item passa' : 'itens passam'} para ${esc(r.para)}:</b></p>${tab2(r.itens)}` : `<p><b>Nada para passar.</b> Nenhum item desta empresa está com as técnicas ou com a secretária.</p>`) + (r.mistas ? `<div class="aviso">${r.mistas} visita(s) incluem também outra empresa e não mudam. Ajuste direto no cronograma.</div>` : '') + (sb.length ? `<div class="aviso"><b>Continuam aparecendo no mural, porque não têm um responsável:</b><ul style="margin:6px 0 0;padding-left:20px">${sb.map(x => `<li>${x}</li>`).join('')}</ul>Para não aparecerem, atualize ou exclua na página da Empresa Teste.</div>` : '') + (r.total ? '<div class="cbtns" style="margin-top:14px"><button class="pri" id="zO">Passar agora</button></div><p class="hint" style="margin-top:8px">Antes de mudar, uma cópia do banco vai para Portal ROMSEG › Backups.</p>' : '');
+    if ($('#zO')) $('#zO').onclick = async () => { $('#zO').disabled = true; if (!(await prepara())) return; let k; try { k = await call('Guardando a cópia e passando…', 'passarTeste', S.token, emp, para, true); } catch (e) { if ($('#zO')) $('#zO').disabled = false; return; } await sincronizar(); await esperarSync(); toast(`Pronto: ${k.total} ${k.total === 1 ? 'item passou' : 'itens passaram'} para ${k.para}.`, 6000); if ($('#zV')) $('#zV').click(); }; };
+  window.scrollTo(0, 0);
+}
+const tab2 = l => `<table class="list"><tbody>${l.map(([a, b]) => `<tr><td>${esc(a)}</td><td style="text-align:right;width:80px"><b>${b}</b></td></tr>`).join('')}</tbody></table>`;
 function relIndicadores() {
   if (!isAdm()) return mural();
   VIEW = relIndicadores; menu('ajuste');
@@ -6780,11 +6802,12 @@ function administracao() {
    <button class="tile adm" data-a="docs"><div class="ic"><em class="i i-cal"></em></div><div><b>Documentos e prazos</b><span>Lista do controle de validades</span></div></button>
    <button class="tile adm" data-a="imp"><div class="ic"><em class="i i-empresa"></em></div><div><b>Importar empresas</b><span>Planilha de cadastro (.xlsx)</span></div></button>
    <button class="tile adm" data-a="cro"><div class="ic"><em class="i i-cal"></em></div><div><b>Limpar cronograma e últimas visitas</b><span>Para recomeçar o controle de visitas do zero</span></div></button>
+   <button class="tile adm" data-a="tst"><div class="ic"><em class="i i-troca"></em></div><div><b>Preparar a Empresa Teste</b><span>Passar as pendências de teste para o técnico teste</span></div></button>
    <button class="tile adm" data-a="rel"><div class="ic"><em class="i i-graf"></em></div><div><b>Relatórios de indicadores</b><span>Visitas por empresa, técnica e período</span></div></button>
    <button class="tile adm" data-a="usr"><div class="ic"><em class="i i-user"></em></div><div><b>Usuários e perfis</b><span>Acessos, aprovações e senhas</span></div>${pendUsr() ? `<i class="badge">${pendUsr()}</i>` : ''}</button></div>
    <p class="hint" style="margin-top:18px">${sitBk()[0] ? `<span class="tag ${sitBk()[0]}">${sitBk()[1]}</span> ` : ''}${sitBk()[2]}</p>`;
   ligaVolta(mural);
-  const A = { usr: abrirUsuarios, docs: docsConfig, cfg: cfgRio, cro: limpaCrono, imp: telaImportar, vis: telaImportarVisitas, rel: relIndicadores };
+  const A = { usr: abrirUsuarios, docs: docsConfig, cfg: cfgRio, cro: limpaCrono, imp: telaImportar, vis: telaImportarVisitas, rel: relIndicadores, tst: telaTeste };
   $$('[data-a]').forEach(b => b.onclick = () => A[b.dataset.a]());
 }
 
