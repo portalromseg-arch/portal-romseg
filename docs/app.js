@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.23.4';
+const VERSAO_APP = '0.23.5';
 const VERSAO_SERVIDOR = 39;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -682,7 +682,7 @@ async function sairTela(fn) {
   if (SUJO && rioNaoSalvo()) { let ok = false; try { ok = await guardaRasc(); } catch (e) { } if (ok) { SUJO = false; enviaRasc().catch(() => { }); toast('RIO não salvo: ficou em aberto para você continuar neste aparelho.', 5000); return fn(); } }
   if (SUJO && !(await confirma('Há alterações não salvas. Sair mesmo assim?', 'Sair'))) return; SUJO = false; fn(); }
 function ligaVolta(fn) { const b = $('#bVolta'); if (b) b.onclick = () => sairTela(fn || home); }
-function tituloReg(r) { if (!r) return ''; const d = r.dados || {}; return r.modulo === 'campanha' ? 'Cronograma de campanhas – ' + (d.tema || '') : r.modulo === 'dds' ? ddsTipo(r) + ' – ' + fmtD(d.data) + ' – ' + (d.tema || '') : r.modulo === 'extintor' ? (d.k === 'insp' ? 'Inspeção de extintores – ' + mesExt(d.mes) : extNome(d) + ' – ' + (d.local || '')) : r.modulo === 'comportamental' ? 'Auditoria comportamental – ' + fmtD(d.data) + ' – ' + (d.setor || '') : r.modulo === 'riorasc' ? 'RIO em aberto (não salvo)' : r.modulo === 'servico' ? 'Serviço – ' + fmtD(d.data) + ' – ' + nomeEmp(empresa(d.empresa)) : r.modulo === 'agenda' ? 'Cronograma – ' + fmtD(d.data) + ' – ' + ondeVisita(d) : r.modulo === 'treinamento' ? 'Treinamento – ' + (d.curso || d.nome || 'acompanhamento') : r.modulo === 'tarefa' ? 'Processo – ' + (d.k === 'modelo' ? 'tipo ' + d.nome : (modTar(d) || {}).nome || '') : r.modulo === 'pgrcampo' ? 'PGR – campo: ' + (d.setor || '') + ' / ' + (d.funcao || '') : r.modulo === 'pgrentrev' ? 'PGR – check list de riscos psicossociais' : r.modulo === 'pgrcliente' ? 'PGR – formulário do cliente' : r.modulo === 'solicitacao' ? 'Solicitação – ' + d.tipo + ' em ' + fmtD(d.data) : r.modulo === 'pendencia' ? 'Pendência – ' + String(d.texto || '').slice(0, 60) : r.modulo === 'interno' ? 'Controle interno – ' + (d.nome || '') : r.modulo === 'indicador' ? 'Dados mensais – ' + mesExt(d.mes) : r.modulo === 'auditoria' ? 'Patrulha – ' + fmtD(d.data) : r.modulo === 'validade' ? 'Validade – ' + (d.doc || '') : r.modulo === 'cipa' ? (d.tipo === 'reuniao' ? 'CIPA – reunião ' + fmtD(d.data) : d.tipo === 'urna' ? 'CIPA – ' + (d.nome || 'urna') : d.tipo === 'cipistas' ? 'CIPA – lista de cipistas atuais' : 'CIPA – Gestão ' + (d.gestao || '')) : r.modulo === 'inspecao' ? 'Inspeção – ' + fmtD(d.data) + ' – ' + ((CHECKLISTS[d.modelo] || {}).nome || '') : r.modulo === 'rio' ? 'RIO ' + numStr(d) + ' – ' + (d.tipoOcorr || '') + (d.local ? ' – ' + d.local : '') : d.acao || d.titulo || d.descricao || r.modulo; }
+function tituloReg(r) { if (!r) return ''; const d = r.dados || {}; return r.modulo === 'campanha' ? 'Cronograma de campanhas – ' + (d.tema || '') : r.modulo === 'dds' ? ddsTipo(r) + ' – ' + fmtD(d.data) + ' – ' + (d.tema || '') : r.modulo === 'extintor' ? (d.k === 'insp' ? 'Inspeção de extintores – ' + mesExt(d.mes) : extNome(d) + ' – ' + (d.local || '')) : r.modulo === 'comportamental' ? 'Auditoria comportamental – ' + fmtD(d.data) + ' – ' + (d.setor || '') : r.modulo === 'riorasc' ? 'RIO em aberto (não salvo)' : r.modulo === 'servico' ? 'Serviço – ' + fmtD(d.data) + ' – ' + nomeEmp(empresa(d.empresa)) : r.modulo === 'agenda' ? 'Cronograma – ' + fmtD(d.data) + ' – ' + ondeVisita(d) : r.modulo === 'treinamento' ? 'Treinamento – ' + (d.curso || d.nome || 'acompanhamento') : r.modulo === 'tarefa' ? 'Processo – ' + (d.k === 'modelo' ? 'tipo ' + d.nome : (modTar(d) || {}).nome || '') : r.modulo === 'pgrcampo' ? 'PGR – campo: ' + (d.setor || '') + ' / ' + (d.funcao || '') : r.modulo === 'pgrentrev' ? 'PGR – check list de riscos psicossociais' : r.modulo === 'pgrcliente' ? 'PGR – formulário do cliente' : r.modulo === 'solicitacao' ? 'Solicitação – ' + d.tipo + ' em ' + fmtD(d.data) : r.modulo === 'pendencia' ? 'Pendência – ' + String(d.texto || '').slice(0, 60) : r.modulo === 'interno' ? 'Controle interno – ' + (d.nome || '') : r.modulo === 'indicador' ? 'Dados mensais – ' + mesExt(d.mes) : r.modulo === 'auditoria' ? 'Patrulha – ' + fmtD(d.data) : r.modulo === 'validade' ? 'Validade – ' + (d.doc || '') : r.modulo === 'cipa' ? (d.tipo === 'reuniao' ? 'CIPA – reunião ' + fmtD(d.data) : d.tipo === 'urna' ? 'CIPA – ' + (d.nome || 'urna') : d.tipo === 'cipistas' ? 'CIPA – lista de cipistas atuais' : titG(d)) : r.modulo === 'inspecao' ? 'Inspeção – ' + fmtD(d.data) + ' – ' + ((CHECKLISTS[d.modelo] || {}).nome || '') : r.modulo === 'rio' ? 'RIO ' + numStr(d) + ' – ' + (d.tipoOcorr || '') + (d.local ? ' – ' + d.local : '') : d.acao || d.titulo || d.descricao || r.modulo; }
 
 /* ===================== DDS/CAMPANHA =====================
    A técnica escolhe o tipo (DDS ou Campanha), registra a data, o tema e anexa foto e/ou lista de presença. Cada anexo guarda em "k" se é foto ou lista. */
@@ -3072,7 +3072,7 @@ let PROC = null, CIPA_ETAPA = null;
 
 function procBlank() {
   const e = empresa(S.empresaId) || {}, a = +hoje().slice(0, 4);
-  return { tipo: 'processo', gestao: a + '/' + (a + 1), primeira: false, mandatoFim: '', empregados: '', grau: String(e.grau || ''), efetivos: '', suplentes: '', dimOk: false,
+  return { tipo: 'processo', gestao: a + '/' + (a + 1), primeira: false, inicio: '', mandatoFim: '', empregados: '', grau: String(e.grau || ''), efetivos: '', suplentes: '', dimOk: false,
     comissao: [{ nome: '', funcao: '' }], comEl: { data: hoje(), pres: '', vice: '', rep: '' },   // comEl: documento que constitui a comissão eleitoral
     edital: { cidade: e.cidade || '', data: hoje(), eleicaoData: '', locais: [{ local: '', ini: '', fim: '' }], inscIni: '', inscFim: '', sindicato: '', inscLocal: 'setor de Recursos Humanos – RH', assNome: '', assCargo: '' },
     candidatos: [],
@@ -3084,15 +3084,20 @@ function procBlank() {
 /* término do mandato em curso: vem do vencimento da CIPA no Controle de validades enquanto a eleição não foi apurada.
    Se a pessoa digitar outra data no processo (mandatoManual), vale a digitada. */
 const vencCipa = emp => (validadesDe(emp).find(x => /^CIPA\b/i.test(x.doc.nome) && x.d && x.d.vencimento) || { d: {} }).d.vencimento || '';
-const comMandato = (d, emp) => { const v = d.primeira || d.resultado || d.mandatoManual ? '' : vencCipa(emp); return v && v !== d.mandatoFim ? Object.assign({}, d, { mandatoFim: v }) : d; };
+/* na primeira CIPA não há mandato: conta do início do processo (nos processos antigos, sem esse campo, vale a data da comissão eleitoral ou do edital) */
+const comMandato = (d, emp) => { if (d.primeira) return d.inicio ? d : Object.assign({}, d, { inicio: (d.comEl || {}).data || (d.edital || {}).data || '' }); const v = d.resultado || d.mandatoManual ? '' : vencCipa(emp); return v && v !== d.mandatoFim ? Object.assign({}, d, { mandatoFim: v }) : d; };
 /* primeiro dia útil a partir de uma data: pula sábado, domingo e feriado nacional (na Bahia, também o 2 de julho). Feriado municipal não entra. */
 function sextaSanta(a) { const c = a % 19, b = Math.floor(a / 100), d = a % 100, h = (19 * c + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30, l = (32 + 2 * (b % 4) + 2 * Math.floor(d / 4) - h - d % 4) % 7, m = Math.floor((c + 11 * h + 22 * l) / 451), n = h + l - 7 * m + 114; return addDias(`${a}-${String(Math.floor(n / 31)).padStart(2, '0')}-${String(n % 31 + 1).padStart(2, '0')}`, -2); }
 const ehFeriado = (iso, uf) => ['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-25'].includes(iso.slice(5)) || (uf === 'BA' && iso.slice(5) === '07-02') || iso === sextaSanta(+iso.slice(0, 4));
 function diaUtil(iso, uf) { while ([0, 6].includes(new Date(iso + 'T12:00').getDay()) || ehFeriado(iso, uf)) iso = addDias(iso, 1); return iso; }
 /* prazos da NR-5 contados do término do mandato em curso.
    Convocação: 60 dias (5.5.1). O edital é o que convoca, por isso usa o mesmo prazo (os 45 dias eram do texto antigo).
-   Eleição: 30 dias (5.5.3, "f"). Posse: primeiro dia útil após o término (5.4.7). */
+   Eleição: 30 dias (5.5.3, "f"). Posse: primeiro dia útil após o término (5.4.7).
+   Na primeira CIPA não há mandato anterior e a norma não fixa essas datas: o cronograma conta do início do processo (d.inicio).
+   É previsão do portal, por isso não gera aviso de descumprimento da NR-5. */
+const PRI = { edital: 7, eleicao: 30, posse: 60 };
 function prazosCipa(d, emp) {
+  if (d.primeira) { const i = d.inicio; return dataOk(i) ? { conv: addDias(i, PRI.edital), edital: addDias(i, PRI.edital), eleicao: addDias(i, PRI.eleicao), posse: diaUtil(addDias(i, PRI.posse), (empresa(emp || S.empresaId) || {}).uf) } : null; }
   const f = d.mandatoFim; if (!f) return null;
   return { conv: addDias(f, -60), edital: addDias(f, -60), eleicao: addDias(f, -30), posse: diaUtil(addDias(f, 1), (empresa(emp || S.empresaId) || {}).uf) };
 }
@@ -3120,7 +3125,7 @@ function estaveisCipa(empId) {
   const h = hoje(), eleitos = {}, inscritos = [];
   S.registros.filter(r => r.modulo === 'cipa' && !r.excluido && r.empresa === empId && (r.dados.tipo || 'processo') === 'processo').forEach(r => {
     const d = r.dados, res = d.resultado, pz = prazoEstab(d);
-    const base = c => ({ nome: c.nome, funcao: [c.funcao, c.setor].filter(Boolean).join(' · '), gestao: d.gestao, ini: c.inscricao || (d.edital || {}).inscIni || '' });
+    const base = c => ({ nome: c.nome, funcao: [c.funcao, c.setor].filter(Boolean).join(' · '), gestao: d.gestao, primeira: d.primeira, ini: c.inscricao || (d.edital || {}).inscIni || '' });
     if (!res) { (d.candidatos || []).filter(c => c.nome).forEach(c => inscritos.push(Object.assign(base(c), { cond: 'Candidato(a) inscrito(a)', eleicao: (d.edital || {}).eleicaoData || '' }))); return; }
     if (pz && pz.ate < h) return;   // prazo já terminou
     const fr = res.efetivos.length ? freqCipa(Object.assign({ posse: {} }, d), reunioesDe(r.id)) : [];
@@ -3143,7 +3148,7 @@ function cipistasDe(emp) {
   const h = hoje(), m = new Map(), man = cipReg(emp), poe = (x, de) => { const k = chNome(x.nome); if (k && !m.has(k)) m.set(k, Object.assign({}, x, de)); };
   const ps = S.registros.filter(r => r.modulo === 'cipa' && !r.excluido && r.empresa === emp && (r.dados.tipo || 'processo') === 'processo' && r.dados.resultado).sort((a, b) => ((b.dados.posse || {}).data || '9').localeCompare((a.dados.posse || {}).data || '9'));
   ps.forEach(r => { const d = Object.assign({ candidatos: [] }, r.dados, { posse: r.dados.posse || {} }), pz = prazoEstab(d); if (pz && pz.fim < h) return;
-    membrosCipa(d).forEach(x => poe(Object.assign({ funcao: x.rep === 'Empregados' ? (d.candidatos.find(c => c.nome === x.nome) || {}).funcao || '' : '' }, x), { gestao: d.gestao, fim: pz ? pz.fim : '', proc: r.id })); });
+    membrosCipa(d).forEach(x => poe(Object.assign({ funcao: x.rep === 'Empregados' ? (d.candidatos.find(c => c.nome === x.nome) || {}).funcao || '' : '' }, x), { gestao: d.gestao, primeira: d.primeira, fim: pz ? pz.fim : '', proc: r.id })); });
   // a lista informada vale até o fim do mandato dela ou até a posse de uma gestão feita no portal
   const vale = man && fimMand(man.dados.posse) >= h && !ps.some(r => { const p = (r.dados.posse || {}).data; return p && p > man.dados.posse && p <= h; });
   if (vale) man.dados.l.forEach(x => poe(x, { gestao: gestaoDe(man.dados.posse), fim: fimMand(man.dados.posse), lista: true }));
@@ -3153,7 +3158,7 @@ const gestaoDe = posse => posse.slice(0, 4) + '/' + (+posse.slice(0, 4) + 1);
 function blocoCipistas() {
   const c = cipistasDe(S.empresaId), man = cipReg(S.empresaId), pode = !c.proc && (man ? podeEditar(man) : perm().lancar), bot = pode ? `<button class="${c.l.length ? '' : 'pri'}" id="bCip"><em class="i i-cipa"></em> ${c.vale ? 'Alterar a lista' : 'Listar cipistas atuais'}</button>` : '';
   if (!c.l.length) return `<div class="aviso" style="margin-top:20px"><b>${man ? 'O mandato dos cipistas informados já terminou.' : 'Esta empresa já tem CIPA, com a eleição feita antes do portal?'}</b> Liste os cipistas atuais: são eles que vão aparecer com o treinamento de CIPA obrigatório na matriz.${bot ? `<div style="margin-top:12px">${bot}</div>` : ''}</div>`;
-  return `<div class="grp">Cipistas atuais</div><div style="overflow:auto"><table class="list"><thead><tr><th>Nome</th><th>Representação</th><th class="hide-m">Mandato até</th></tr></thead><tbody>${c.l.map(x => `<tr><td><b>${esc(x.nome)}</b>${x.funcao ? `<br><span class="hint">${esc(x.funcao)}</span>` : ''}</td><td>${repMembro(x)}<br><span class="hint">Gestão ${esc(x.gestao)}${x.lista ? ' · informado na lista' : ''}</span></td><td class="hide-m">${fmtD(x.fim) || 'A definir na posse'}</td></tr>`).join('')}</tbody></table></div>
+  return `<div class="grp">Cipistas atuais</div><div style="overflow:auto"><table class="list"><thead><tr><th>Nome</th><th>Representação</th><th class="hide-m">Mandato até</th></tr></thead><tbody>${c.l.map(x => `<tr><td><b>${esc(x.nome)}</b>${x.funcao ? `<br><span class="hint">${esc(x.funcao)}</span>` : ''}</td><td>${repMembro(x)}<br><span class="hint">${esc(rotG(x))}${x.lista ? ' · informado na lista' : ''}</span></td><td class="hide-m">${fmtD(x.fim) || 'A definir na posse'}</td></tr>`).join('')}</tbody></table></div>
    <div class="toolbar" style="margin-top:12px">${bot}<span class="hint">Só eles precisam do treinamento de CIPA na matriz.</span></div>`;
 }
 /* janela para informar a CIPA de quem fez a eleição antes do portal */
@@ -3188,18 +3193,20 @@ const txtAte = x => x.ate ? fmtD(x.ate) : '1 ano após o fim do mandato (informe
 function blocoEstab() {
   const { eleitos, inscritos } = estaveisCipa(S.empresaId); if (!eleitos.length && !inscritos.length) return '';
   return `<div class="grp">Empregados com estabilidade</div><div style="overflow:auto"><table class="list"><thead><tr><th>Empregado</th><th>Condição</th><th class="hide-m">Início</th><th>Estável até</th></tr></thead><tbody>
-   ${eleitos.map(x => `<tr><td><b>${esc(x.nome)}</b><br><span class="hint">${esc(x.funcao)}</span></td><td>${esc(x.cond)}<br><span class="hint">Gestão ${esc(x.gestao)}</span>${x.perdeu ? '<br><span class="tag s-ab" style="white-space:normal">Mais de 4 faltas: confirme a situação com o jurídico</span>' : ''}</td><td class="hide-m">${fmtD(x.ini) || '—'}</td><td><b>${txtAte(x)}</b></td></tr>`).join('')}
-   ${inscritos.map(x => `<tr><td><b>${esc(x.nome)}</b><br><span class="hint">${esc(x.funcao)}</span></td><td>${esc(x.cond)}<br><span class="hint">Gestão ${esc(x.gestao)}</span></td><td class="hide-m">${fmtD(x.ini) || '—'}</td><td><b>Até a eleição${x.eleicao ? ' (' + fmtD(x.eleicao) + ')' : ''}</b></td></tr>`).join('')}
+   ${eleitos.map(x => `<tr><td><b>${esc(x.nome)}</b><br><span class="hint">${esc(x.funcao)}</span></td><td>${esc(x.cond)}<br><span class="hint">${esc(rotG(x))}</span>${x.perdeu ? '<br><span class="tag s-ab" style="white-space:normal">Mais de 4 faltas: confirme a situação com o jurídico</span>' : ''}</td><td class="hide-m">${fmtD(x.ini) || '—'}</td><td><b>${txtAte(x)}</b></td></tr>`).join('')}
+   ${inscritos.map(x => `<tr><td><b>${esc(x.nome)}</b><br><span class="hint">${esc(x.funcao)}</span></td><td>${esc(x.cond)}<br><span class="hint">${esc(rotG(x))}</span></td><td class="hide-m">${fmtD(x.ini) || '—'}</td><td><b>Até a eleição${x.eleicao ? ' (' + fmtD(x.eleicao) + ')' : ''}</b></td></tr>`).join('')}
    </tbody></table></div>${eleitos.length ? '<div class="toolbar" style="margin-top:12px"><button data-estab><em class="i i-escudo"></em> Comunicado de garantia de emprego (PDF)</button></div>' : ''}
    <p class="hint">Vale para os eleitos pelos empregados, efetivos e suplentes. Os indicados pelo empregador não têm essa garantia.</p>`;
 }
 function ligaEstab() { $$('[data-estab]').forEach(b => b.onclick = () => comunicadoEstab()); }
 
+/* a primeira CIPA da empresa não tem gestão: nas telas e nos documentos sai "Primeira CIPA". O campo d.gestao continua só para ordenar */
+const rotG = d => d.primeira ? 'Primeira CIPA' : 'Gestão ' + (d.gestao || ''), titG = d => d.primeira ? 'Primeira CIPA' : 'CIPA – Gestão ' + (d.gestao || ''), elG = d => d.primeira ? 'primeira CIPA' : titG(d);
 /* situação de cada etapa: ok / and (em andamento) / atr (atrasada) / '' (não iniciada) */
 function etapasCipa(d, reus) {
   const h = hoje(), p = prazosCipa(d) || {}, ed = d.edital || {}, res = d.resultado, po = d.posse || {};
   const st = [];
-  st.push(d.dimOk && (d.mandatoFim || d.primeira) && (d.comissao || []).some(c => c.nome) ? 'ok' : (p.conv && p.conv < h ? 'atr' : 'and'));
+  st.push(d.dimOk && (d.primeira ? d.inicio : d.mandatoFim) && (d.comissao || []).some(c => c.nome) ? 'ok' : (p.conv && p.conv < h ? 'atr' : 'and'));
   st.push(ed.eleicaoData && ed.inscIni && ed.inscFim ? 'ok' : p.edital && p.edital < h ? 'atr' : st[0] === 'ok' ? 'and' : '');
   st.push((d.candidatos || []).length && (res || (ed.inscFim && ed.inscFim < h)) ? 'ok' : (d.candidatos || []).length ? 'and' : ed.inscIni && ed.inscIni < h ? 'atr' : '');
   st.push(res ? 'ok' : (d.urnasAbertas ? 'and' : ed.eleicaoData && ed.eleicaoData < h ? 'atr' : ''));
@@ -3212,7 +3219,7 @@ function etapasCipa(d, reus) {
   st.push(!cal.length ? '' : feitas >= cal.length ? 'ok' : cal.some(c => c.data < h && !(reus || []).some(r => r.dados.data === c.data && r.dados.ata)) ? 'atr' : 'and');
   return st;
 }
-const ETAPAS_CIPA = ['Dados da gestão', 'Edital de convocação', 'Inscrição dos candidatos', 'Eleição (votação eletrônica)', 'Apuração', 'Treinamento', 'Posse', 'Comunicado de garantia de emprego', 'Reuniões e frequência'];
+const ETAPAS_CIPA = ['Dados do processo', 'Edital de convocação', 'Inscrição dos candidatos', 'Eleição (votação eletrônica)', 'Apuração', 'Treinamento', 'Posse', 'Comunicado de garantia de emprego', 'Reuniões e frequência'];
 const TAG_ET = { ok: ['s-ok', 'Concluída'], and: ['s-pe', 'Em andamento'], atr: ['s-nc', 'Atrasada'], '': ['s-na', 'Não iniciada'] };
 
 /* ---------- lista de gestões ---------- */
@@ -3222,7 +3229,7 @@ function cipaLista() {
   $('#view').innerHTML = topo('CIPA') + `
    <div class="toolbar"><div style="flex:1" class="hint">Processo eleitoral, posse, reuniões e treinamento conforme a NR-5.</div>${perm().lancar ? '<button class="pri" id="bNovo">+ Novo processo eleitoral</button>' : ''}</div>
    ${ps.length ? ps.map(r => { const d = comMandato(r.dados, r.empresa), et = etapasCipa(d, reunioesDe(r.id)), feitas = et.filter(x => x === 'ok').length, atr = et.filter(x => x === 'atr').length;
-     return `<button class="tile solto" data-p="${esc(r.id)}"><div class="ic"><em class="i i-cipa"></em></div><div style="flex:1"><b>CIPA – Gestão ${esc(d.gestao)}</b>
+     return `<button class="tile solto" data-p="${esc(r.id)}"><div class="ic"><em class="i i-cipa"></em></div><div style="flex:1"><b>${esc(titG(d))}</b>
       <span>${feitas} de ${ETAPAS_CIPA.length} etapas concluídas${d.resultado ? ' · ' + d.resultado.efetivos.length + ' efetivo(s) eleito(s)' : ''}${d.posse && d.posse.data ? ' · posse em ' + fmtD(d.posse.data) : ''}</span>
       <div class="cbar">${et.map(x => `<i class="${x}"></i>`).join('')}</div></div>${atr ? `<i class="badge">${atr} etapa(s) atrasada(s)</i>` : ''}${SETA}</button>`; }).join('')
     : '<div class="empty">Nenhum processo da CIPA para esta empresa.</div>'}${blocoCipistas()}${blocoEstab()}`;
@@ -3235,6 +3242,7 @@ async function carregaProc(id) {
   const r = S.registros.find(x => x.id === id);
   const d = Object.assign(procBlank(), { comEl: { data: '', pres: '', vice: '', rep: '' } }, JSON.parse(JSON.stringify(r.dados)));
   ['edital', 'eleicao', 'posse', 'treino'].forEach(k => d[k] = Object.assign(procBlank()[k], d[k] || {}));
+  d.inicio = comMandato(d).inicio;
   d.id = r.id; d._reg = { criadoPor: r.criadoPor, criadoPorId: r.criadoPorId, pendente: r._pendente };
   const ch = d.candidatos.map(c => c.foto && c.foto.chave || c.foto).filter(x => typeof x === 'string' && x);
   let m = {}; if (ch.length) { busy(true, 'Abrindo processo…'); try { m = await obterMidias(ch); } finally { busy(false); } }
@@ -3252,6 +3260,7 @@ async function cipaProc(id, etapa) {
 const podeProc = () => !PROC.id || podeEditar({ criadoPor: (PROC._reg || {}).criadoPor, criadoPorId: (PROC._reg || {}).criadoPorId });
 async function salvaProc(silencioso) {
   const d = PROC;
+  if (d.primeira) { if (!dataOk(d.inicio)) return toast('Informe o início do processo.'), false; d.gestao = gestaoDe(dataOk(d.posse.data) ? d.posse.data : d.inicio); }
   if (!d.gestao) return toast('Informe a gestão (ex.: 2026/2027).'), false;
   const novo = !d.id; d.id = d.id || uid();
   busy(true, 'Salvando…');
@@ -3279,7 +3288,7 @@ function renderProc() {
   const et = etapasCipa(d, reus);
   if (CIPA_ETAPA == null) { const i = et.findIndex(x => x !== 'ok'); CIPA_ETAPA = i < 0 ? 8 : i; }
   const sec = (i, corpo) => `<details class="sec cet" data-et="${i}" ${CIPA_ETAPA === i ? 'open' : ''}><summary><span class="cnum ${et[i]}">${et[i] === 'ok' ? '✓' : i + 1}</span><b>${ETAPAS_CIPA[i]}</b><span class="tag ${TAG_ET[et[i]][0]}">${TAG_ET[et[i]][1]}</span></summary><div class="in">${corpo}</div></details>`;
-  $('#view').innerHTML = `<div id="cpF"><div class="ttl"><button id="cBack0"><em class="i i-volta"></em> Voltar</button><h2>CIPA – Gestão ${esc(d.gestao)}</h2>${d.id ? '' : '<span class="hint">novo processo</span>'}</div>
+  $('#view').innerHTML = `<div id="cpF"><div class="ttl"><button id="cBack0"><em class="i i-volta"></em> Voltar</button><h2>${esc(titG(d))}</h2>${d.id ? '' : '<span class="hint">novo processo</span>'}</div>
    <p class="hint" style="margin-top:-6px">${esc(nomeEmp(empresa(S.empresaId)))}</p>
    <div class="cstep">${et.map((x, i) => `<button type="button" data-go="${i}" class="${x} ${CIPA_ETAPA === i ? 'cur' : ''}" title="${ETAPAS_CIPA[i]}"><i>${x === 'ok' ? '✓' : i + 1}</i><span>${ETAPAS_CIPA[i].split(' (')[0]}</span></button>`).join('')}</div>
    ${sec(0, etapa1())}${sec(1, etapa2())}${sec(2, etapa3())}${sec(3, etapa4(urnas))}${sec(4, etapa5())}${sec(5, etapa6())}${sec(6, etapa7())}${sec(7, etapa8())}${sec(8, etapa9(reus))}
@@ -3291,7 +3300,7 @@ function renderProc() {
 function etapa1() {
   const d = PROC, p = prazosCipa(d), dim = dimCipa(d.empregados, d.grau), vc = d.primeira || d.resultado ? '' : vencCipa(S.empresaId);
   const origem = !vc ? (d.primeira || d.resultado || d.mandatoFim ? '' : 'A CIPA desta empresa não tem vencimento no Controle de validades. Informe a data aqui.') : d.mandatoFim === vc ? 'Término do mandato conforme o Controle de validades.' : `No Controle de validades, a CIPA vence em ${fmtD(vc)}. <button type="button" class="sm" id="cUsaVal">Usar esta data</button>`;
-  return `${inp('gestao', 'Gestão', 'c4', 'text', 'placeholder="2026/2027"')}${inp('mandatoFim', 'Término do mandato em curso', 'c4', 'date')}
+  return `${d.primeira ? inp('inicio', 'Início do processo *', 'c4', 'date') : inp('gestao', 'Gestão', 'c4', 'text', 'placeholder="2026/2027"') + inp('mandatoFim', 'Término do mandato em curso', 'c4', 'date')}
    <div class="f c4"><label>&nbsp;</label><div class="opts"><label><input type="checkbox" data-ck="primeira" ${d.primeira ? 'checked' : ''}>Primeira CIPA da empresa</label></div></div>
    ${origem ? `<div class="c12 hint" style="margin-top:-6px">${origem}</div>` : ''}
    ${inp('empregados', 'Nº de empregados no estabelecimento', 'c4', 'number', 'min="0"')}
@@ -3302,13 +3311,20 @@ function etapa1() {
    <div class="f c4"><label>&nbsp;</label><div class="opts"><label><input type="checkbox" data-ck="dimOk" ${d.dimOk ? 'checked' : ''}>Dimensionamento confirmado</label></div></div>
    ${d.empregados && d.grau && dim.ef && (+d.efetivos !== dim.ef || +d.suplentes !== dim.su) ? `<div class="c12"><button type="button" class="sm" id="cUsaDim">Usar o cálculo: ${dim.ef} efetivo(s) e ${dim.su} suplente(s)</button></div>` : ''}
    <div class="c12"><label class="lbl">Comissão eleitoral</label><div id="cCom"></div></div>
-   ${p ? `<div class="c12"><label class="lbl">Prazos da NR-5 (a partir do término do mandato)</label><table class="list cpz"><tbody>
+   ${d.primeira ? (p ? `<div class="c12"><label class="lbl">Cronograma da primeira CIPA (a partir do início do processo)</label><table class="list cpz"><tbody>
+     <tr><td>Início do processo, com a comissão eleitoral</td><td><b>${fmtD(d.inicio)}</b></td></tr>
+     <tr><td>Comunicação do início do processo ao sindicato</td><td>com antecedência</td></tr>
+     <tr><td>Publicação do edital</td><td>até <b>${fmtD(p.edital)}</b></td></tr>
+     <tr><td>Período de inscrição</td><td>mínimo de <b>15 dias corridos</b></td></tr>
+     <tr><td>Eleição</td><td>até <b>${fmtD(p.eleicao)}</b></td></tr>
+     <tr><td>Posse</td><td>até <b>${fmtD(p.posse)}</b></td></tr>
+     <tr><td>Treinamento</td><td>até 30 dias após a posse</td></tr></tbody></table><div class="hint">Sem mandato anterior, a NR-5 não fixa as datas do edital, da eleição e da posse. O portal prevê ${PRI.edital}, ${PRI.eleicao} e ${PRI.posse} dias a partir do início.</div></div>` : '<div class="c12 hint">Informe o início do processo para o portal montar o cronograma da primeira CIPA.</div>') : p ? `<div class="c12"><label class="lbl">Prazos da NR-5 (a partir do término do mandato)</label><table class="list cpz"><tbody>
      <tr><td>Convocação da eleição, com a publicação do edital</td><td>até <b>${fmtD(p.edital)}</b></td></tr>
      <tr><td>Comissão eleitoral</td><td>antes do edital <span class="hint">(a norma não fixa prazo)</span></td></tr>
      <tr><td>Comunicação do início do processo ao sindicato</td><td>com antecedência</td></tr>
      <tr><td>Período de inscrição</td><td>mínimo de <b>15 dias corridos</b></td></tr>
      <tr><td>Eleição</td><td>até <b>${fmtD(p.eleicao)}</b></td></tr>
-     <tr><td>Posse da nova gestão</td><td><b>${fmtD(p.posse)}</b> <span class="hint">(primeiro dia útil após o término)</span></td></tr></tbody></table></div>` : d.primeira ? '<div class="c12 hint">Primeira CIPA: os prazos são contados pela organização; o treinamento deve ocorrer em até 30 dias após a posse.</div>' : ''}
+     <tr><td>Posse da nova gestão</td><td><b>${fmtD(p.posse)}</b> <span class="hint">(primeiro dia útil após o término)</span></td></tr></tbody></table></div>` : ''}
    <div class="c12"><label class="lbl">Constituição da comissão eleitoral</label><div class="hint">Assina ${d.primeira ? 'o representante da empresa, que ainda não tem CIPA' : 'o presidente e o vice da CIPA em exercício'} (NR-5, 5.5.2). O documento sai com os nomes da comissão eleitoral preenchidos acima.</div></div>
    ${inp('comEl.data', 'Data do documento', 'c4', 'date')}${d.primeira ? inp('comEl.rep', 'Representante da empresa', 'c8') : inp('comEl.pres', 'Presidente da CIPA em exercício', 'c4') + inp('comEl.vice', 'Vice-presidente da CIPA em exercício', 'c4')}
    <div class="c12 cbtns"><button type="button" data-doc="comissao"><em class="i i-doc"></em> Constituição da comissão eleitoral (PDF)</button></div>`;
@@ -3319,7 +3335,7 @@ const dataOk = x => /^20\d{2}-\d{2}-\d{2}$/.test(x || '');
 /* quando o treinamento cabe no cronograma: depois da eleição e antes da posse (na primeira CIPA, até 30 dias depois dela).
    Sugere os últimos dias úteis antes da posse, contando até 8 horas por dia; ini e fim ficam vazios quando não há mais tempo. */
 function janelaTreino(d) {
-  const uf = (empresa(S.empresaId) || {}).uf, p = dataOk(d.mandatoFim) ? prazosCipa(d) : null, ed = d.edital || {}, po = d.posse || {};
+  const uf = (empresa(S.empresaId) || {}).uf, p = !d.primeira && dataOk(d.mandatoFim) ? prazosCipa(d) : null, ed = d.edital || {}, po = d.posse || {};
   const elei = dataOk(ed.eleicaoData) ? ed.eleicaoData : '', posse = dataOk(po.data) ? po.data : !d.primeira && p ? p.posse : '';
   if (!elei && !posse) return null;
   const n = Math.max(1, Math.ceil((+(d.treino || {}).carga || CARGA_CIPA[d.grau] || 8) / 8)), prox = x => diaUtil(addDias(x, 1), uf), ant = x => { do x = addDias(x, -1); while (diaUtil(x, uf) !== x); return x; };
@@ -3331,11 +3347,12 @@ function janelaTreino(d) {
   return o;
 }
 function sinaisCipa(d) {
-  const o = {}, h = hoje(), ed = d.edital || {}, po = d.posse || {}, tr = d.treino || {}, p = dataOk(d.mandatoFim) ? prazosCipa(d) : null, uf = (empresa(S.empresaId) || {}).uf, f = fmtD;
+  const o = {}, h = hoje(), ed = d.edital || {}, po = d.posse || {}, tr = d.treino || {}, p = !d.primeira && dataOk(d.mandatoFim) ? prazosCipa(d) : null, uf = (empresa(S.empresaId) || {}).uf, f = fmtD;
   const poe = (k, v, t, sug) => { if (dataOk(v) && !o[k]) o[k] = { v, t, sug: dataOk(sug) && sug !== v ? sug : '' }; };
   const util = x => diaUtil(x, uf) === x, antes = x => { while (!util(x)) x = addDias(x, -1); return x; };
   if (p && !d.resultado && p.edital < h && !(dataOk(ed.data) && ed.data <= p.edital)) poe('mandatoFim', d.mandatoFim, `O prazo para convocar a eleição, de 60 dias antes do término, acabou em ${f(p.edital)}.`);
   if (p && ed.data > p.edital) poe('edital.data', ed.data, `O edital deveria sair até ${f(p.edital)}, 60 dias antes do fim do mandato (NR-5, 5.5.1).`, p.edital >= h ? p.edital : '');
+  if (d.primeira && dataOk(d.inicio) && ed.data < d.inicio) poe('edital.data', ed.data, `O edital está antes do início do processo, em ${f(d.inicio)}.`, d.inicio);
   if (dataOk(ed.sindicato) && dataOk(ed.data) && ed.sindicato > ed.data) poe('edital.sindicato', ed.sindicato, `O sindicato deve ser comunicado com antecedência; o edital é de ${f(ed.data)} (NR-5, 5.5.1.1).`);
   if (dataOk(ed.data) && ed.inscIni < ed.data) poe('edital.inscIni', ed.inscIni, `As inscrições começam antes do edital, que é de ${f(ed.data)}.`, ed.data);
   if (dataOk(ed.inscIni)) {
@@ -3502,7 +3519,7 @@ function atualizaPosse() {
   $('#cEmprL').innerHTML = emp.length ? ['Efetivo', 'Suplente'].map(t => emp.filter(x => x.tipo === t).map((x, i) => `${i + 1}º ${t}: <b>${esc(x.nome)}</b>`).join(' · ')).filter(Boolean).join(' · ') : 'Ninguém indicado ainda. Preencha na etapa 6, em Treinamento.';
   $('#cTpL').innerHTML = membrosCipa(d).map(m => `<label><input type="checkbox" data-tp="${esc(m.nome)}" ${d.treino.presentes[m.nome] ? 'checked' : ''}>${esc(m.nome)} <span class="hint">(${repMembro(m)})</span></label>`).join('') || '<span class="hint">Os membros aparecem aqui depois da apuração e da indicação do empregador.</span>';
   poe('presidente', emp.filter(x => x.tipo === 'Efetivo').map(x => x.nome), 'Digite na etapa 6, em Treinamento, o nome de quem o empregador indicou como Efetivo. Ele aparece aqui.');
-  poe('vice', r.efetivos.map(id => nomeCand(d, id)).filter(Boolean), ef ? 'Nenhum titular eleito nesta apuração.' : 'Falta o número de efetivos e suplentes. Preencha na etapa 1, em Dados da gestão, e os eleitos aparecem aqui.');
+  poe('vice', r.efetivos.map(id => nomeCand(d, id)).filter(Boolean), ef ? 'Nenhum titular eleito nesta apuração.' : 'Falta o número de efetivos e suplentes. Preencha na etapa 1, em Dados do processo, e os eleitos aparecem aqui.');
 }
 /* apuração feita sem o dimensionamento: quando ele é preenchido, define os eleitos pelos votos já contados */
 function completaEleitos(d) {
@@ -3515,7 +3532,7 @@ function etapa7() {
   const d = PROC, po = d.posse, r = d.resultado, ef = +d.efetivos || 0, su = +d.suplentes || 0, pzE = prazoEstab(d), pz = prazosCipa(d);
   if (!r) return '<div class="c12 hint">Disponível depois da apuração.</div>';
   return `${inp('posse.data', 'Data da posse', 'c4', 'date')}${inp('posse.hora', 'Hora', 'c4', 'time')}${inp('posse.local', 'Local', 'c4')}
-   ${pz ? `<div class="c12 hint" style="margin-top:-6px">Pela NR-5 (5.4.7), a posse é no primeiro dia útil após o término do mandato: <b>${fmtD(pz.posse)}</b>. Feriado municipal não entra nesta conta.</div>` : ''}
+   ${pz && d.primeira ? `<div class="c12 hint" style="margin-top:-6px">Pelo cronograma da primeira CIPA, a posse está prevista até <b>${fmtD(pz.posse)}</b>.</div>` : pz ? `<div class="c12 hint" style="margin-top:-6px">Pela NR-5 (5.4.7), a posse é no primeiro dia útil após o término do mandato: <b>${fmtD(pz.posse)}</b>. Feriado municipal não entra nesta conta.</div>` : ''}
    ${inp('posse.repLegal', 'Representante legal da empresa (presidente da sessão)', 'c6')}${inp('posse.presentes', 'Presentes', 'c6')}
    <div class="c12"><label class="lbl">Representantes dos empregados (eleitos)</label><div class="hint">${r.efetivos.map((id, i) => `${i + 1}º Efetivo: <b>${esc(nomeCand(d, id))}</b>`).join(' · ')}${r.suplentes.length ? ' · ' + r.suplentes.map((id, i) => `${i + 1}º Suplente: <b>${esc(nomeCand(d, id))}</b>`).join(' · ') : ''}</div>
     <div class="cdim" style="margin-top:10px">${pzE ? `Mandato até <b>${fmtD(pzE.fim)}</b>. Os eleitos, efetivos e suplentes, têm <b>estabilidade até ${fmtD(pzE.ate)}</b>.` : 'Informe a data da posse para calcular até quando vai a estabilidade dos eleitos.'}</div></div>
@@ -3599,7 +3616,7 @@ function ligaProc(pode, urnas, reus) {
   const d = PROC, v = $('#cpF');
   const rerender = i => { CIPA_ETAPA = i; const y = window.scrollY; renderProc(); window.scrollTo(0, y); };
   $$('#cpF [data-p]').forEach(el => el.oninput = el.onchange = () => { setPath(d, el.dataset.p, el.value); SUJO = true; if (el.type === 'date') sinaliza(pode, rerender); });
-  $$('#cpF [data-ck]').forEach(el => el.onchange = () => { d[el.dataset.ck] = el.checked; SUJO = true; rerender(CIPA_ETAPA); });
+  $$('#cpF [data-ck]').forEach(el => el.onchange = () => { d[el.dataset.ck] = el.checked; if (d.primeira && !d.inicio) d.inicio = hoje(); SUJO = true; rerender(CIPA_ETAPA); });
   $$('#cpF [data-c]').forEach(el => el.oninput = () => { const [i, k] = el.dataset.c.split('.'); d.candidatos[+i][k] = el.value; SUJO = true; if (el.type === 'date') sinaliza(pode, rerender); });
   if ($('#cTpL')) $('#cTpL').onchange = e => { d.treino.presentes[e.target.dataset.tp] = e.target.checked; SUJO = true; };
   $$('#cpF details.cet').forEach(x => x.addEventListener('toggle', () => { if (!x.open) return; CIPA_ETAPA = +x.dataset.et;
@@ -3613,7 +3630,9 @@ function ligaProc(pode, urnas, reus) {
   if ($('#cCalL')) linhasEdit($('#cCalL'), d.posse.calendario, [['data', 'Data', 'date'], ['hora', 'Hora', 'time'], ['local', 'Local']], { data: '', hora: '', local: '' }, '+ Data');
   if ($('#cUsaVal')) { $('#cUsaVal').disabled = !pode; $('#cUsaVal').onclick = () => { d.mandatoManual = false; d.mandatoFim = vencCipa(S.empresaId); SUJO = true; rerender(0); }; }
   if ($('#cUsaDim')) $('#cUsaDim').onclick = () => { const x = dimCipa(d.empregados, d.grau); d.efetivos = String(x.ef); d.suplentes = String(x.su); SUJO = true; rerender(0); };
-  ['empregados', 'grau', 'mandatoFim', 'edital.sindicato'].forEach(k => $$(`#cpF [data-p="${k}"]`).forEach(el => el.addEventListener('change', () => setTimeout(() => {
+  ['empregados', 'grau', 'mandatoFim', 'inicio', 'edital.sindicato'].forEach(k => $$(`#cpF [data-p="${k}"]`).forEach(el => el.addEventListener('change', () => setTimeout(() => {
+    // sem eleição marcada ainda, a data do edital e a da comissão acompanham o início do processo
+    if (k === 'inicio' && dataOk(d.inicio) && !d.edital.eleicaoData) [d.edital, d.comEl].forEach(x => { if (!x.data || x.data < d.inicio) x.data = d.inicio; });
     if (k === 'mandatoFim') { const v = d.primeira || d.resultado ? '' : vencCipa(S.empresaId); d.mandatoManual = !!d.mandatoFim && d.mandatoFim !== v; if (!d.mandatoFim) d.mandatoFim = v; }
     if (!el.isConnected) return;   // a tela já foi redesenhada (ex.: o campo perdeu o foco ao trocar de etapa)
     if ((k === 'empregados' || k === 'grau') && d.empregados && d.grau && (!d.efetivos || !d.dimOk)) { const x = dimCipa(d.empregados, d.grau); d.efetivos = String(x.ef); d.suplentes = String(x.su); }
@@ -3680,7 +3699,7 @@ function urnaBox(html) { let b = $('#urna'); if (!b) { b = document.createElemen
 function fecharUrnaBox() { const b = $('#urna'); if (b) b.remove(); document.body.classList.remove('emUrna'); }
 function telaMesa() {
   const d = URNA.proc, u = URNA.dados, emp = +d.empregados || 0, meus = votosUrna(), tot = urnasDe(d.id).reduce((s, x) => s + (x.id === URNA.id ? meus : nUrna(x.dados)), 0);
-  urnaBox(`<div class="umesa"><div class="uhead"><img src="img/logo-doc.png" alt=""><div><b>Mesa receptora – ${esc(u.nome)}</b><span>CIPA Gestão ${esc(d.gestao)} · ${esc(nomeEmp(empresa(S.empresaId)))}</span></div></div>
+  urnaBox(`<div class="umesa"><div class="uhead"><img src="img/logo-doc.png" alt=""><div><b>Mesa receptora – ${esc(u.nome)}</b><span>${esc(titG(d))} · ${esc(nomeEmp(empresa(S.empresaId)))}</span></div></div>
    <div class="ucont"><div><b>${meus}</b><span>votos nesta urna</span></div><div><b>${tot}</b><span>votos no total</span></div><div><b>${emp ? (tot / emp * 100).toFixed(1).replace('.', ',') + '%' : '—'}</b><span>participação</span></div></div>
    <button class="pri ubig" id="uLib">Liberar voto</button>
    <p class="hint">Confira a identificação, colha a assinatura na lista de votação e só então entregue o aparelho. A tela volta para a mesa depois do voto.</p>
@@ -3704,7 +3723,7 @@ function cartaoCand(c, num) {
 }
 function telaVoto() {
   const d = URNA.proc, cs = d.candidatos.slice().sort((a, b) => (a.apelido || a.nome).localeCompare(b.apelido || b.nome));
-  urnaBox(`<div class="uvoto"><div class="uhead"><img src="img/logo-doc.png" alt=""><div><b>Eleição da CIPA – Gestão ${esc(d.gestao)}</b><span>Toque na foto do seu candidato</span></div></div>
+  urnaBox(`<div class="uvoto"><div class="uhead"><img src="img/logo-doc.png" alt=""><div><b>Eleição da ${esc(elG(d))}</b><span>Toque na foto do seu candidato</span></div></div>
    <div class="ugrid">${cs.map(cartaoCand).join('')}<button class="ucard ubranco" data-vc="branco"><span class="usem">∅</span><b>Voto em branco</b><span>&nbsp;</span></button></div>
    <button class="ucanc" id="uCanc">Cancelar (mesa)</button></div>`);
   $$('#urna [data-vc]').forEach(b => b.onclick = () => confirmaVoto(b.dataset.vc));
@@ -3780,7 +3799,7 @@ function reuniaoForm(id, data, tipo) {
   REU.id = id; SUJO = false;
   const pode = r ? podeEditar(r) : perm().lancar, ms = membrosCipa(d);
   $('#view').innerHTML = `<div class="ttl"><button id="rBack0"><em class="i i-volta"></em> Processo</button><h2>Reunião ${esc(REU.reuTipo.toLowerCase())} – ${fmtD(REU.data)}</h2></div>
-   <div class="sec"><h2>CIPA – Gestão ${esc(d.gestao)}</h2><div class="in">
+   <div class="sec"><h2>${esc(titG(d))}</h2><div class="in">
     <div class="f c6"><label>Data</label><input type="date" data-r="data" value="${esc(REU.data)}"></div><div class="f c6"><label>Início</label><input type="time" data-r="hIni" value="${esc(REU.hIni)}"></div>
     <div class="f c6"><label>Término</label><input type="time" data-r="hFim" value="${esc(REU.hFim)}"></div><div class="f c6"><label>Tipo</label><select data-r="reuTipo">${['Ordinária', 'Extraordinária'].map(t => `<option ${REU.reuTipo === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
     <div class="f c12"><label>Local</label><input data-r="local" value="${esc(REU.local)}"></div>
@@ -3845,7 +3864,7 @@ async function pdfHtml(html, nome, paisagem, aperta) {   // aperta: classes que 
   } catch (x) { toast(x.message || 'Erro ao gerar o PDF', 5000); return false; }
   finally { w.remove(); busy(false); }
 }
-const nomeArq = (t, d) => t + '_' + String(nomeEmp(empresa(S.empresaId))).replace(/[^\wÀ-ú]+/g, '_').slice(0, 30) + '_' + String(d.gestao || '').replace('/', '-') + '.pdf';
+const nomeArq = (t, d) => t + '_' + String(nomeEmp(empresa(S.empresaId))).replace(/[^\wÀ-ú]+/g, '_').slice(0, 30) + '_' + (d.primeira ? 'Primeira' : String(d.gestao || '').replace('/', '-')) + '.pdf';
 const instrPorNome = nome => (instrutores().find(x => nome && mesmoNome(x.dados.nome, nome)) || { dados: {} }).dados;
 /* Assinaturas nos documentos da CIPA: ficam no processo (assDoc), uma por documento e por pessoa. "ct" é o conteúdo assinado:
    se o documento mudar, a assinatura não sai até o dono gerar de novo. Devolve { nome: imagem } */
@@ -3871,9 +3890,9 @@ function docCipa(tipo, extra, sigs) {
   if (tipo === 'comissao') {
     const cs = d.comissao.filter(c => String(c.nome || '').trim()), c = d.comEl, ci = ed.cidade || e.cidade; if (!cs.length) return toast('Preencha os nomes da comissão eleitoral, nesta etapa, antes de gerar o documento.', 5000);
     nome = nomeArq('Comissao_eleitoral_CIPA', d);
-    const quem = `empresa <b>${razao}</b>${e.cnpj ? ', CNPJ <b style="white-space:nowrap">' + esc(e.cnpj) + '</b>' : ''}`, fim = `a Comissão Eleitoral, responsável por organizar e acompanhar o processo eleitoral da Comissão Interna de Prevenção de Acidentes e de Assédio – CIPA, Gestão ${esc(d.gestao)}`;
+    const quem = `empresa <b>${razao}</b>${e.cnpj ? ', CNPJ <b style="white-space:nowrap">' + esc(e.cnpj) + '</b>' : ''}`, fim = `a Comissão Eleitoral, responsável por organizar e acompanhar o processo eleitoral da Comissão Interna de Prevenção de Acidentes e de Assédio – CIPA${d.primeira ? '' : ', Gestão ' + esc(d.gestao)}`;
     html = `<div class="cdoc of ce">${CSS_DOC}<style>.cdoc.ce{font-size:11pt;line-height:1.55}.cdoc.ce h1{margin:18px 0 20px;font-size:15pt;line-height:1.35}.cdoc.ce p{margin-bottom:10px}.cdoc.ce td{height:34px}.cdoc.ce .at p{margin:0 0 5px;padding-left:18px;text-indent:-18px}.cdoc.ce .ass{margin-top:64px}.cdoc.ce .ass div{font-size:10pt}</style>${cabLogo()}
-     <p style="text-align:right">${esc(ci) || '________'}, ${dataLonga(c.data)}.</p><h1>CONSTITUIÇÃO DA COMISSÃO ELEITORAL<br><span style="font-size:11pt;font-weight:normal">Processo eleitoral da CIPA – Gestão ${esc(d.gestao)}</span></h1>
+     <p style="text-align:right">${esc(ci) || '________'}, ${dataLonga(c.data)}.</p><h1>CONSTITUIÇÃO DA COMISSÃO ELEITORAL<br><span style="font-size:11pt;font-weight:normal">Processo eleitoral da ${esc(elG(d))}</span></h1>
      <p>Fica constituída nesta data, na ${quem}, ${fim}, conforme a Norma Regulamentadora NR-5, item 5.5.2.</p>
      <p style="margin-top:16px"><b>Membros da comissão eleitoral</b></p><table><thead><tr><th style="width:42%">Nome</th><th style="width:24%">Função</th><th>Assinatura</th></tr></thead><tbody>${cs.map(x => `<tr><td>${esc(x.nome)}</td><td>${esc(x.funcao)}</td><td></td></tr>`).join('')}</tbody></table>
      <div class="at pq"><p style="padding:0;text-indent:0;margin-top:14px"><b>Cabe à comissão eleitoral</b></p>${['divulgar o edital de convocação e os prazos da eleição a todos os empregados;', 'receber as inscrições dos candidatos, com entrega de comprovante;', 'organizar a votação, por voto secreto, e garantir a participação dos empregados;', 'apurar os votos, com acompanhamento de representante da empresa e dos empregados;', 'registrar o resultado em ata e guardar os documentos da eleição.'].map((t, i) => `<p>${'abcde'[i]}) ${t}</p>`).join('')}</div>
@@ -3884,7 +3903,7 @@ function docCipa(tipo, extra, sigs) {
     const hv = x => `das <b>${esc(x.ini) || '__:__'}</b> às <b>${esc(x.fim) || '__:__'}</b>`, lv = ed.locais.filter(x => x.local);
     const ondeVota = !lv.length ? 'no horário das __:__ às __:__, no local ____________________' : lv.length === 1 ? `no horário ${hv(lv[0])}, no local <b>${esc(lv[0].local)}</b>` : 'nos seguintes locais e horários: ' + lv.map(x => `<b>${esc(x.local)}</b>, ${hv(x)}`).join('; ');
     html = `<div class="cdoc of">${CSS_DOC}${cabLogo()}<p style="text-align:right">${esc(ed.cidade) || '________'}, ${dataLonga(ed.data)}.</p><h1>EDITAL DE CONVOCAÇÃO</h1>
-     <p>Ficam convocados os empregados da empresa <b>${razao}</b>${e.cnpj ? ', CNPJ <b style="white-space:nowrap">' + esc(e.cnpj) + '</b>,' : ''} para a eleição dos membros da Comissão Interna de Prevenção de Acidentes e de Assédio – CIPA, Gestão ${esc(d.gestao)}, de acordo com a Norma Regulamentadora NR-5, a ser realizada por voto secreto no dia <b>${dataLonga(ed.eleicaoData)}</b>, ${ondeVota}.</p>
+     <p>Ficam convocados os empregados da empresa <b>${razao}</b>${e.cnpj ? ', CNPJ <b style="white-space:nowrap">' + esc(e.cnpj) + '</b>,' : ''} para a eleição dos membros da Comissão Interna de Prevenção de Acidentes e de Assédio – CIPA${d.primeira ? '' : ', Gestão ' + esc(d.gestao)}, de acordo com a Norma Regulamentadora NR-5, a ser realizada por voto secreto no dia <b>${dataLonga(ed.eleicaoData)}</b>, ${ondeVota}.</p>
      <p>As inscrições estarão abertas no dia ${dataLonga(ed.inscIni)} e serão encerradas no dia ${dataLonga(ed.inscFim)}. Todo e qualquer empregado, independentemente de setor ou filiação sindical, poderá se candidatar; os interessados deverão dirigir-se ao ${esc(ed.inscLocal) || '________'}.</p>
      <p>Atenciosamente,</p><div class="ass" style="justify-content:center"><div style="flex:0 1 60%">${sigDe(ed.assNome)}${esc(ed.assNome) || '&nbsp;'}<br><b>${esc(ed.assCargo)}</b></div></div></div>`;
   } else if (tipo === 'ficha') {   // em branco, para a empresa imprimir; a parte de baixo é o comprovante do candidato (NR-5, 5.5.3, "c")
@@ -3895,21 +3914,21 @@ function docCipa(tipo, extra, sigs) {
       .cdoc.fi{font-size:10.5pt;line-height:1.45;padding-top:0}.cdoc.fi p{margin:0 0 8px}.cdoc.fi h1{font-size:14pt;margin:4px 0 12px;line-height:1.35}.cdoc.fi .cemp{margin-bottom:8px}
       .fi .ln{display:flex;gap:14px;margin-bottom:12px}.fi .ln>div{flex-grow:1!important;border-bottom:1px solid #333;height:46px}.fi .ln span{font-size:8.5pt;color:#4f5d57}
       .cdoc.fi .ass{margin-top:54px;gap:30px}.cdoc.fi .ass div{font-size:9pt}.fi .corte{border-top:1.5px dashed #7c8a85;margin:38px 0 26px;text-align:center;height:0}.fi .corte span{position:relative;top:-9px;background:#fff;padding:0 10px;font-size:8.5pt;color:#5d6b66}</style>
-     ${cabLogo()}<h1>FICHA DE INSCRIÇÃO DE CANDIDATO À CIPA<br><span style="font-size:11pt;font-weight:normal">Representante dos empregados – Gestão ${esc(d.gestao)}</span></h1>
+     ${cabLogo()}<h1>FICHA DE INSCRIÇÃO DE CANDIDATO À CIPA<br><span style="font-size:11pt;font-weight:normal">Representante dos empregados – ${esc(rotG(d))}</span></h1>
      <p>Inscrições ${per}${ed.inscLocal ? ', no ' + esc(ed.inscLocal) : ''}. Eleição em ${el0}.</p>
      <div><div><div class="ln">${cp('Nome completo', 100)}</div><div class="ln">${cp('Como quer aparecer na urna (nome ou apelido)', 100)}</div><div class="ln">${cp('Função', 50)}${cp('Setor', 50)}</div></div></div>
      <div class="ln">${cp('Matrícula', 34)}${cp('Data de admissão', 33)}${cp('Data da inscrição', 33)}</div>
      <p style="margin-top:12px">Declaro que quero me candidatar a representante dos empregados na Comissão Interna de Prevenção de Acidentes e de Assédio – CIPA desta empresa, que as informações acima são verdadeiras e que autorizo o uso do meu nome e da minha foto, tirada na inscrição, no material desta eleição.</p>
      <div class="ass"><div>Assinatura do candidato</div><div>Recebido por (nome e assinatura)</div></div>
      <div class="corte"><span>recorte aqui</span></div>
-     <p style="text-align:center;font-size:11.5pt"><b>COMPROVANTE DE INSCRIÇÃO – CIPA, GESTÃO ${esc(d.gestao)}</b></p>
+     <p style="text-align:center;font-size:11.5pt"><b>COMPROVANTE DE INSCRIÇÃO – CIPA${d.primeira ? '' : ', GESTÃO ' + esc(d.gestao)}</b></p>
      <p style="text-align:center">${razao}${e.cnpj ? ' · CNPJ ' + esc(e.cnpj) : ''}</p>
      <div class="ln">${cp('Candidato', 66)}${cp('Data da inscrição', 34)}</div>
      <p>Inscrição recebida para a eleição de ${el0}. Todos os empregados inscritos têm garantia de emprego até a eleição (NR-5, item 5.5.3, alínea “d”).</p>
      <div class="ass" style="justify-content:center;margin-top:50px"><div style="flex:0 1 60%">Recebido por (nome e assinatura)</div></div></div>`;
   } else if (tipo === 'inscritos') {
     nome = nomeArq('Inscritos_CIPA', d);
-    html = `<div class="cdoc">${CSS_DOC}${cabLogo()}<h1>RELAÇÃO DOS CANDIDATOS INSCRITOS<br><span style="font-size:11pt;font-weight:normal">CIPA – Gestão ${esc(d.gestao)}</span></h1>
+    html = `<div class="cdoc">${CSS_DOC}${cabLogo()}<h1>RELAÇÃO DOS CANDIDATOS INSCRITOS<br><span style="font-size:11pt;font-weight:normal">${esc(titG(d))}</span></h1>
      <p>Conforme o edital de convocação, encerrado o período de inscrição em ${fmtD(ed.inscFim) || '__/__/____'}, ficam relacionados os empregados inscritos para a eleição de ${fmtD(ed.eleicaoData) || '__/__/____'}:</p>
      <table><thead><tr><th>Nº</th><th>Nome</th><th>Função</th><th>Setor</th><th>Inscrição</th></tr></thead><tbody>${d.candidatos.slice().sort((a, b) => a.nome.localeCompare(b.nome)).map((c, i) => `<tr><td>${i + 1}</td><td>${esc(c.nome)}</td><td>${esc(c.funcao)}</td><td>${esc(c.setor)}</td><td>${fmtD(c.inscricao)}</td></tr>`).join('')}</tbody></table>
      <p style="text-align:right">${esc(ed.cidade) || ''}${ed.cidade ? ', ' : ''}${dataLonga(ed.inscFim || hoje())}.</p><div class="ass"><div>Comissão eleitoral</div></div></div>`;
@@ -3929,7 +3948,7 @@ function docCipa(tipo, extra, sigs) {
       .cartaz .cf{background:#1f4d3a;color:#fff;border-radius:6mm;padding:7mm 10mm;display:flex;gap:10mm}.cartaz .cf>div{flex:1}.cartaz .cf>div+div{border-left:.4mm solid #4d7565;padding-left:10mm}
       .cartaz .cf small{display:block;font-size:11pt;color:#cfe3da;margin-bottom:1mm}.cartaz .cf b{display:block;font-family:Kanit,Arial,sans-serif;font-weight:500;font-size:${String(lo || '').length > 22 ? 17 : 26}pt;line-height:1.15}
       .cartaz .fim{display:flex;align-items:center;justify-content:space-between;gap:8mm;font-size:11pt;color:#4f5d57;padding:4mm 0 0}.cartaz .fim img{height:6.4mm}</style>
-     <div class="ct"><b>${razao}</b><span>Gestão ${esc(d.gestao)}</span></div>
+     <div class="ct"><b>${razao}</b><span>${esc(rotG(d))}</span></div>
      <h1>Reuniões da CIPA</h1><div class="sb">Calendário das reuniões ordinárias de ${anos[0]}${anos.length > 1 ? ' e ' + anos[anos.length - 1] : ''}</div>
      <div class="cg">${cal.map(c => { const [y, m, dd] = c.data.split('-').map(Number), mes = MESES_EXT[m - 1]; return `<div class="dt"><span>${mes[0].toUpperCase() + mes.slice(1)}${anos.length > 1 ? ' ' + y : ''}</span><b>${String(dd).padStart(2, '0')}</b><small>${diaSem(c.data)}${hr === null && c.hora ? ', ' + esc(c.hora) : ''}</small>${lo === null && c.local ? `<small>${esc(c.local)}</small>` : ''}</div>`; }).join('')}</div>
      ${hr === null && lo === null ? '' : `<div class="cf">${hr === null ? '' : `<div><small>Horário</small><b>${esc(hr) || 'A definir'}</b></div>`}${lo === null ? '' : `<div><small>Local</small><b>${esc(lo) || 'A definir'}</b></div>`}</div>`}
@@ -3956,7 +3975,7 @@ function docCipa(tipo, extra, sigs) {
       .cartaz .cf small{display:block;font-size:11pt;color:#cfe3da;margin-bottom:1mm}.cartaz .cf b{display:block;font-family:Kanit,Arial,sans-serif;font-weight:500;font-size:29pt;line-height:1.12}.cartaz .cf span{display:block;font-size:13pt;margin-top:1.5mm}
       .cartaz .cf .vl{margin-top:2.5mm}.cartaz .cf .vl b{font-size:16pt}.cartaz .cf .vl span{font-size:11.5pt;margin-top:0}
       .cartaz .fim{display:flex;align-items:center;justify-content:space-between;gap:8mm;font-size:11pt;color:#4f5d57;padding:4mm 0 0}.cartaz .fim img{height:6.4mm}</style>
-     <div class="ct"><b>${razao}</b><span>Gestão ${esc(d.gestao)}</span></div>
+     <div class="ct"><b>${razao}</b><span>${esc(rotG(d))}</span></div>
      <h1>Conheça os candidatos à CIPA</h1>
      <div class="cg">${cs.map(c => `<div class="cc">${c.foto && c.foto.src ? `<img src="${c.foto.src}">` : `<div class="sem">${esc((c.apelido || c.nome)[0] || '?')}</div>`}<b>${esc(c.apelido || c.nome)}</b>${c.funcao ? `<span>${esc(c.funcao)}</span>` : ''}</div>`).join('')}</div>
      <div class="cf"><div><small>Dia da votação</small>${dia ? `<b>${dia} de ${MESES_EXT[mes - 1]}</b><span>${diaSem(ed.eleicaoData)}, ${ano}</span>` : '<b>A definir</b>'}</div>
@@ -3965,7 +3984,7 @@ function docCipa(tipo, extra, sigs) {
   } else if (tipo === 'votantes') {
     nome = nomeArq('Lista_de_votacao_CIPA', d);
     const vs = totaisUrnas(urnasDe(d.id)).votantes.slice().sort((a, b) => a.nome.localeCompare(b.nome));
-    html = `<div class="cdoc">${CSS_DOC}${cabLogo()}<h1>LISTA DE VOTAÇÃO<br><span style="font-size:11pt;font-weight:normal">Eleição da CIPA – Gestão ${esc(d.gestao)} · ${fmtD(ed.eleicaoData)} · votação eletrônica</span></h1>
+    html = `<div class="cdoc">${CSS_DOC}${cabLogo()}<h1>LISTA DE VOTAÇÃO<br><span style="font-size:11pt;font-weight:normal">Eleição da ${esc(elG(d))} · ${fmtD(ed.eleicaoData)} · votação eletrônica</span></h1>
      <table><thead><tr><th style="width:8%">Nº</th><th>Nome do eleitor</th><th style="width:40%">Assinatura</th></tr></thead><tbody>${vs.map((v, i) => `<tr><td>${i + 1}</td><td>${esc(v.nome)}</td><td style="height:26px"></td></tr>`).join('')}</tbody></table>
      <p>Total de votantes: <b>${vs.length}</b>${d.empregados ? ` de ${d.empregados} empregados` : ''}.</p></div>`;
   } else if (tipo === 'ataEleicao') {
@@ -3973,7 +3992,7 @@ function docCipa(tipo, extra, sigs) {
     const lE = ed.locais.map(x => esc(x.local)).filter(Boolean), locE = !lE.length ? (el.local ? 'no local ' + esc(el.local) : '') : lE.length === 1 ? 'no local ' + lE[0] : 'nos locais ' + lE.slice(0, -1).join(', ') + ' e ' + lE[lE.length - 1];   // o local vem do edital
     const ef = r.efetivos.map((id, i) => [nomeCand(d, id), `${i + 1}º Efetivo`]), su = r.suplentes.map((id, i) => [nomeCand(d, id), `${i + 1}º Suplente`]);
     const naoEl = r.votos.filter(x => !r.efetivos.includes(x.id) && !r.suplentes.includes(x.id) && x.votos > 0);
-    html = `<div class="cdoc">${CSS_DOC}${cabLogo()}<h1>ATA DE ELEIÇÃO DA CIPA<br><span style="font-size:11pt;font-weight:normal">Gestão ${esc(d.gestao)}</span></h1>
+    html = `<div class="cdoc">${CSS_DOC}${cabLogo()}<h1>ATA DE ELEIÇÃO DA CIPA<br><span style="font-size:11pt;font-weight:normal">${esc(rotG(d))}</span></h1>
      <p>Às ${horaH(el.hIni)} do dia ${dataExtenso(ed.eleicaoData || r.em.slice(0, 10))}, ${locE ? locE + ', ' : ''}na empresa ${razao}${el.presentes ? ', com a presença de ' + esc(el.presentes) : ''}, junto com a comissão eleitoral, instalou-se a mesa de apuração dos votos da eleição realizada por meio de votação eletrônica. ${el.mesaPres ? 'O(A) Presidente da mesa, ' + esc(el.mesaPres) + ', iniciou os trabalhos.' : ''} Foram apurados ${extenso(r.total)} votos (${r.total}), sendo ${extenso(r.brancos)} em branco, considerando o efetivo de ${extenso(r.empregados)} empregados (${r.empregados}), o que corresponde a uma participação de ${r.pct.toFixed(1).replace('.', ',')}%. ${el.ocorrencias ? 'Ocorrências: ' + esc(el.ocorrencias) + '.' : 'Durante a votação não se verificou nenhuma ocorrência anormal.'} Ficando os votos válidos distribuídos conforme o quadro abaixo:</p>
      <table><thead><tr><th>Nome dos candidatos</th><th style="width:22%">Nº de votos</th></tr></thead><tbody>${r.votos.map(x => `<tr><td>${esc(nomeCand(d, x.id)).toUpperCase()}</td><td>${String(x.votos).padStart(2, '0')}</td></tr>`).join('')}
       <tr><td>VOTOS EM BRANCO</td><td>${String(r.brancos).padStart(2, '0')}</td></tr><tr><th>Total de votos apurados</th><th>${String(r.total).padStart(2, '0')}</th></tr></tbody></table>
@@ -3993,7 +4012,7 @@ function docCipa(tipo, extra, sigs) {
     html = `<div class="cdoc posse">${CSS_DOC}<style>
       .posse.ap1,.posse.ap2{font-size:9.5pt;line-height:1.36}.posse.ap1 p,.posse.ap2 p{margin-bottom:6px}.posse.ap1 h1,.posse.ap2 h1{font-size:12.5pt;margin:2px 0 10px}.posse.ap1 .ch,.posse.ap2 .ch{margin-bottom:10px}.posse.ap1 table,.posse.ap2 table{margin:4px 0 8px;font-size:9pt}.posse.ap1 th,.posse.ap1 td,.posse.ap2 th,.posse.ap2 td{padding:3px 7px}
       .posse .ls td{height:30px}.posse.ap1 .ls td{height:27px}.posse.ap2 .ls td{height:26px}.posse.ap2 .reps{display:flex;gap:12px}.posse.ap2 .reps>div{flex:1}
-      .posse .ass{flex-wrap:nowrap;gap:22px}.posse .ass div{flex:1 1 0}.posse.ap1 .ass,.posse.ap2 .ass{margin-top:40px}</style>${cabLogo()}<h1>ATA DE POSSE DA COMISSÃO INTERNA DE PREVENÇÃO DE ACIDENTES E DE ASSÉDIO – CIPA<br><span style="font-size:11pt;font-weight:normal">Gestão ${esc(d.gestao)}</span></h1>
+      .posse .ass{flex-wrap:nowrap;gap:22px}.posse .ass div{flex:1 1 0}.posse.ap1 .ass,.posse.ap2 .ass{margin-top:40px}</style>${cabLogo()}<h1>ATA DE POSSE DA COMISSÃO INTERNA DE PREVENÇÃO DE ACIDENTES E DE ASSÉDIO – CIPA<br><span style="font-size:11pt;font-weight:normal">${esc(rotG(d))}</span></h1>
      <p>Às ${horaH(po.hora)} do dia ${dataExtenso(po.data)}, ${po.local ? 'na ' + esc(po.local) + ' ' : ''}da empresa ${razao}${po.presentes ? ', com a presença de ' + esc(po.presentes) : ''}, para empossar a nova comissão da CIPA desta empresa, conforme o estabelecido pela Norma Regulamentadora NR-5, ${po.repLegal ? 'o(a) Sr.(a) ' + esc(po.repLegal) + ', representante legal da empresa e presidente da sessão,' : 'o representante legal da empresa e presidente da sessão'} declarou abertos os trabalhos, lembrando a todos dos objetivos, quais sejam: posse dos componentes da CIPA. Continuando, declarou instalada a comissão e empossados os</p>
      <div class="reps"><div><p><b>Representantes dos empregados:</b></p><table class="pq ls"><thead><tr><th>Nome</th><th style="width:18%"></th><th style="width:34%">Assinatura</th></tr></thead><tbody>${linhas(r.efetivos.map(id => nomeCand(d, id)), 'Efetivo')}${linhas(r.suplentes.map(id => nomeCand(d, id)), 'Suplente')}</tbody></table>
 </div><div><p>Da mesma forma, declarou empossados os <b>Representantes do empregador:</b></p><table class="pq ls"><thead><tr><th>Nome</th><th style="width:18%"></th><th style="width:34%">Assinatura</th></tr></thead><tbody>${linhas(emp.filter(x => x.tipo === 'Efetivo').map(x => x.nome), 'Efetivo')}${linhas(emp.filter(x => x.tipo === 'Suplente').map(x => x.nome), 'Suplente')}</tbody></table></div></div>
@@ -4005,7 +4024,7 @@ function docCipa(tipo, extra, sigs) {
     const x = extra; nome = nomeArq('Ata_reuniao_CIPA_' + (x.data || ''), d);
     const ms = membrosCipa(d), PR = { P: 'Presente', F: 'Falta', J: 'Falta justificada' };
     const lin = (t, ini = '') => (String(t || '').trim() || '—').split('\n').map((l, i) => `<div class="pq">${i ? '' : ini}${esc(l) || '&nbsp;'}</div>`).join('');   // cada parágrafo inteiro na mesma página
-    html = `<div class="cdoc">${CSS_DOC}${cabLogo()}<h1>ATA DE REUNIÃO ${x.reuTipo === 'Extraordinária' ? 'EXTRAORDINÁRIA' : 'ORDINÁRIA'} DA CIPA<br><span style="font-size:11pt;font-weight:normal">Gestão ${esc(d.gestao)}</span></h1>
+    html = `<div class="cdoc">${CSS_DOC}${cabLogo()}<h1>ATA DE REUNIÃO ${x.reuTipo === 'Extraordinária' ? 'EXTRAORDINÁRIA' : 'ORDINÁRIA'} DA CIPA<br><span style="font-size:11pt;font-weight:normal">${esc(rotG(d))}</span></h1>
      <p>No dia ${dataExtenso(x.data)}, às ${horaH(x.hIni)}, ${x.local ? 'na ' + esc(x.local) + ', ' : ''}reuniram-se os membros da CIPA da empresa ${razao}, sob a presidência de ${esc(po.presidente) || '________'}${x.convidados ? ', com a participação de ' + esc(x.convidados) : ''}, para tratar da seguinte pauta:</p>
      <div style="margin:0 0 10px 20px">${lin(x.pauta)}</div>
      <div style="margin:0 0 10px;text-align:justify">${lin(x.discussao, '<b>Assuntos tratados:</b> ')}</div>
@@ -4016,7 +4035,7 @@ function docCipa(tipo, extra, sigs) {
   } else if (tipo === 'presTreino') {
     const tr = d.treino; nome = nomeArq('Presenca_treinamento_CIPA', d);
     const ins = instrPorNome(tr.instrutor);
-    html = htmlLista({ tema: `Treinamento para membros da CIPA – Gestão ${d.gestao}`, emp: S.empresaId, local: tr.local, instrutor: [tr.instrutor, ins.qualif].filter(Boolean).join(' – '), data: tr.ini, dataFim: tr.fim && tr.fim !== tr.ini ? tr.fim : '', carga: tr.carga,
+    html = htmlLista({ tema: `Treinamento para membros da ${elG(d)}`, emp: S.empresaId, local: tr.local, instrutor: [tr.instrutor, ins.qualif].filter(Boolean).join(' – '), data: tr.ini, dataFim: tr.fim && tr.fim !== tr.ini ? tr.fim : '', carga: tr.carga,
       ps: membrosCipa(d), conteudo: `<div style="text-align:justify">${esc(tr.conteudo).replace(/\n/g, '<br>')}</div>` });
   } else if (tipo === 'certificados') return certCipa(d);
   if (html && !sigs && assina.length) return assDocCipa(tipo, assina, html).then(s => docCipa(tipo, extra, s));
@@ -4049,8 +4068,8 @@ function comunicadoEstab(d) {
        <h1>COMUNICADO DE GARANTIA DE EMPREGO<br><span style="font-size:11pt;font-weight:normal">Comissão Interna de Prevenção de Acidentes e de Assédio – CIPA</span></h1>
        <p>À <b>${razao}</b>${ac ? '<br>A/C: ' + ac : ''}</p>
        <p>Relacionamos abaixo os empregados dessa empresa que têm garantia provisória de emprego por participarem da Comissão Interna de Prevenção de Acidentes e de Assédio – CIPA, para que essa condição seja observada antes de qualquer decisão de desligamento ou transferência.</p>
-       ${eleitos.length ? `${num('Empregados eleitos')}<table><thead><tr><th>Nome</th><th>Condição</th><th>Início da garantia</th><th>Fim do mandato</th><th>Garantia até</th></tr></thead><tbody>${eleitos.map(x => `<tr><td><b>${esc(x.nome)}</b>${x.funcao ? '<br>' + esc(x.funcao) : ''}</td><td>${esc(x.cond)}<br>Gestão ${esc(x.gestao)}</td><td>${fmtD(x.ini) || 'Registro da candidatura'}</td><td>${fmtD(x.fim) || 'A definir na posse'}</td><td><b>${x.ate ? fmtD(x.ate) : '1 ano após o fim do mandato'}</b></td></tr>`).join('')}</tbody></table>` : ''}
-       ${inscritos.length ? `${num('Candidatos inscritos em eleição ainda não apurada')}<table><thead><tr><th>Nome</th><th>Gestão</th><th>Inscrição</th><th>Garantia</th></tr></thead><tbody>${inscritos.map(x => `<tr><td><b>${esc(x.nome)}</b>${x.funcao ? '<br>' + esc(x.funcao) : ''}</td><td>${esc(x.gestao)}</td><td>${fmtD(x.ini) || '—'}</td><td>Até a eleição${x.eleicao ? ', prevista para ' + fmtD(x.eleicao) : ''}</td></tr>`).join('')}</tbody></table>
+       ${eleitos.length ? `${num('Empregados eleitos')}<table><thead><tr><th>Nome</th><th>Condição</th><th>Início da garantia</th><th>Fim do mandato</th><th>Garantia até</th></tr></thead><tbody>${eleitos.map(x => `<tr><td><b>${esc(x.nome)}</b>${x.funcao ? '<br>' + esc(x.funcao) : ''}</td><td>${esc(x.cond)}<br>${esc(rotG(x))}</td><td>${fmtD(x.ini) || 'Registro da candidatura'}</td><td>${fmtD(x.fim) || 'A definir na posse'}</td><td><b>${x.ate ? fmtD(x.ate) : '1 ano após o fim do mandato'}</b></td></tr>`).join('')}</tbody></table>` : ''}
+       ${inscritos.length ? `${num('Candidatos inscritos em eleição ainda não apurada')}<table><thead><tr><th>Nome</th><th>Gestão</th><th>Inscrição</th><th>Garantia</th></tr></thead><tbody>${inscritos.map(x => `<tr><td><b>${esc(x.nome)}</b>${x.funcao ? '<br>' + esc(x.funcao) : ''}</td><td>${x.primeira ? 'Primeira CIPA' : esc(x.gestao)}</td><td>${fmtD(x.ini) || '—'}</td><td>Até a eleição${x.eleicao ? ', prevista para ' + fmtD(x.eleicao) : ''}</td></tr>`).join('')}</tbody></table>
         <p>Os candidatos que forem eleitos, efetivos ou suplentes, passam a ter a garantia até um ano após o fim do mandato. Um novo comunicado será enviado depois da apuração.</p>` : ''}
        <div class="pq">${num('Amparo legal')}${li([
         '<b>Constituição Federal, ADCT, art. 10, inciso II, alínea “a”</b>: proíbe a dispensa arbitrária ou sem justa causa do empregado eleito para cargo de direção da CIPA, desde o registro da candidatura até um ano após o final do mandato.',
@@ -4064,7 +4083,7 @@ function comunicadoEstab(d) {
         'O término normal de contrato por prazo determinado não caracteriza dispensa arbitrária (NR-5, item 5.4.12.1). Também não há despedida arbitrária na extinção do estabelecimento (Súmula 339, item II, do TST).'])}</div>
        <p style="font-size:9pt;color:#5d6b66">Este comunicado tem caráter informativo e não substitui a análise do jurídico da empresa em cada caso.</p>
        <div class="pq"><p>Atenciosamente,</p><div class="ass" style="margin-top:36px"><div>${dele ? sigImg(sig) : assImg(asB)}${as || '&nbsp;'}<br><b>${cg || 'Romseg – Segurança e Saúde do Trabalho'}</b>${cg ? '<br>Romseg – Segurança e Saúde do Trabalho' : ''}</div><div>Recebido pela empresa<br>Nome: ____________________ Data: ___/___/_____</div></div></div></div>`,
-       nomeArq('Comunicado_garantia_de_emprego_CIPA', { gestao: (d && d.gestao) || (eleitos[0] || inscritos[0]).gestao }), false, ['co1', 'co2']);
+       nomeArq('Comunicado_garantia_de_emprego_CIPA', d && d.gestao ? d : eleitos[0] || inscritos[0]), false, ['co1', 'co2']);
       if (ok && dele && !sig) toast(`O PDF saiu sem a imagem da assinatura de ${ASSINA_ESTAB}. ${navigator.onLine ? 'Confira se o servidor está atualizado e se ele cadastrou a assinatura.' : 'Conecte-se à internet e gere de novo.'}`, 8000);
       if (ok && d && d === PROC && d.id && d.resultado && podeProc()) { d.estab = { em: hoje(), por: S.user.nome }; SUJO = true; if (await salvaProc(true) && $('#cpF')) renderProc(); }
     };
@@ -4869,7 +4888,7 @@ async function certCipa(d) {
     const tr = d.treino, e = empresa(S.empresaId) || {}, ps = membrosCipa(d).filter(m => tr.presentes[m.nome]), quemAss = String(tr.instrutor || '').trim(), sig = quemAss ? (await assDocCipa('certificados', [quemAss], JSON.stringify([d.gestao, e.razao || nomeEmp(e), ps.map(m => m.nome), tr.ini, tr.fim, tr.carga, tr.local, tr.conteudo, tr.instrutor, (d.edital || {}).cidade])))[quemAss] || '' : '', ins = instrPorNome(tr.instrutor), varios = tr.fim && tr.fim !== tr.ini;
     await geraCert({ arquivo: nomeArq('Certificados_CIPA', d), titulo: 'Treinamento para membros da CIPA – Comissão Interna de Prevenção de Acidentes e de Assédio (NR-5)', pessoas: ps.map(m => ({ nome: m.nome })),
       assinatura: sig,
-      trechos: [['participou do', 0], ['Treinamento para membros da CIPA', 1], ['– Comissão Interna de Prevenção de Acidentes e de Assédio, conforme a NR-5, realizado ' + (varios ? `de ${fmtD(tr.ini)} a ${fmtD(tr.fim)}` : 'em ' + fmtD(tr.ini)) + ', com carga horária de', 0], [`${tr.carga} horas,`, 1], ['na empresa', 0], [`${e.razao || nomeEmp(e)} – Gestão ${d.gestao}.`, 1]],
+      trechos: [['participou do', 0], ['Treinamento para membros da CIPA', 1], ['– Comissão Interna de Prevenção de Acidentes e de Assédio, conforme a NR-5, realizado ' + (varios ? `de ${fmtD(tr.ini)} a ${fmtD(tr.fim)}` : 'em ' + fmtD(tr.ini)) + ', com carga horária de', 0], [`${tr.carga} horas,`, 1], ['na empresa', 0], [`${e.razao || nomeEmp(e)}${d.primeira ? '' : ' – Gestão ' + d.gestao}.`, 1]],
       periodo: varios ? `${fmtD(tr.ini)} a ${fmtD(tr.fim)}` : fmtD(tr.ini), carga: tr.carga ? tr.carga + ' horas' : '', local: tr.local, cidadeData: dataCert((d.edital || {}).cidade, varios ? tr.fim : tr.ini),
       blocos: [{ t: '', i: String(tr.conteudo || '').split('\n').map(t => { t = t.trim().replace(/^[a-z]\)\s*/i, '').replace(/[;.]$/, ''); return t.charAt(0).toUpperCase() + t.slice(1); }).join('\n') }],
       instrutor: { nome: tr.instrutor || '', linhas: ['Instrutor(a)'].concat(String(ins.papel || '').split('\n').filter(t => !/^\s*instrutor(a|\(a\))?\s*$/i.test(t))) } });
@@ -5731,8 +5750,8 @@ function pendencias(empId) {
     if (r.modulo === 'cipa' && (d.tipo || 'processo') === 'processo') {
       const pz = prazoEstab(d); if (pz && pz.fim < h) return;
       const reus = reunioesDe(r.id), et = etapasCipa(Object.assign(procBlank(), comMandato(d, r.empresa)), reus), atr = ETAPAS_CIPA.filter((_, i) => et[i] === 'atr');
-      if (atr.length) add('cipa', r, `CIPA ${d.gestao || ''}: atrasado em ${atr.join(', ').toLowerCase()}`, r.criadoPorId, nome(r), { atrasada: true });
-      else if (!pz && difDias(diaLocal(r.atualizado || r.criado), h) >= DIAS_PARADA) add('cipa', r, `CIPA ${d.gestao || ''}: processo parado`, r.criadoPorId, nome(r));
+      if (atr.length) add('cipa', r, `${d.primeira ? 'Primeira CIPA' : 'CIPA ' + (d.gestao || '')}: atrasado em ${atr.join(', ').toLowerCase()}`, r.criadoPorId, nome(r), { atrasada: true });
+      else if (!pz && difDias(diaLocal(r.atualizado || r.criado), h) >= DIAS_PARADA) add('cipa', r, `${d.primeira ? 'Primeira CIPA' : 'CIPA ' + (d.gestao || '')}: processo parado`, r.criadoPorId, nome(r));
     }
     if (r.modulo === 'tarefa' && d.status === 'Em andamento' && d.tipo === 'pgr') { const et = etapasTar(r), v = et.find(x => x.k === 'visita'); faltaVis(r, et).forEach(f => add('tarefa', r, `${modTar(d).nome}: ${f.charAt(0).toLowerCase() + f.slice(1)}`, respEt(r, 'visita'), nomeEt(r, 'visita'), { prazo: v.prazo, desde: v.fim })); }
     if (r.modulo === 'tarefa' && d.status === 'Em andamento') { const a = etapasTar(r).find(x => !x.fim); if (a) add('tarefa', r, `${modTar(d).nome}: ${a.nome}`, respEt(r, a.k), nomeEt(r, a.k), { prazo: a.prazo, desde: a.ini }); }
