@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.23.11';
+const VERSAO_APP = '0.23.12';
 const VERSAO_SERVIDOR = 40;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -5521,13 +5521,14 @@ async function campoForm(tid, id, pre) {   // pre: setor e função que o client
      <div class="in"><div class="f c12"><label>Fonte geradora</label><input data-r="${i}.fonte" value="${esc(x.fonte)}"></div>
       <div class="f c12"><label>Medidas de controle existentes</label><div class="opts">${MED_PGR.map(([k, l]) => `<label><input type="checkbox" data-m="${i}.${k}" ${x.med[k] ? 'checked' : ''}>${l === 'Trei.' ? 'Treinamento' : l}</label>`).join('')}</div></div>
       <div class="f c12"><label>Outras medidas</label><input data-r="${i}.outros" value="${esc(x.outros)}"></div>
+      ${x.tipo === 'quimico' ? `<div class="f c12" data-fds="${i}"><label>FDS do produto (opcional)</label>${(x.fds || []).length ? anexosVis({ anexos: x.fds }, pode) : pode ? '' : '<span class="hint">Nenhuma FDS anexada.</span>'}${pode ? `<div class="cbtns" style="margin-top:6px"><label class="btn sm"><em class="i i-camera"></em> Tirar foto<input type="file" accept="image/*" capture="environment" data-fa="${i}" hidden></label><label class="btn sm"><em class="i i-clipe"></em> Anexar imagem ou PDF<input type="file" accept="image/*,.pdf,application/pdf" multiple data-fa="${i}" hidden></label></div>` : ''}</div>` : ''}
       <div class="f c12"><label>Tempo de exposição</label><div class="opts">${EXPO_PGR.map(([v, l, q]) => `<label><input type="radio" name="ex${i}" data-r="${i}.expo" value="${v}" ${x.expo === v ? 'checked' : ''}>${l}: ${q}</label>`).join('')}</div></div>
       <div class="f c12"><label>Precisa de medição?</label><div class="opts">${['Sim', 'Não'].map(v => `<label><input type="radio" name="md${i}" data-r="${i}.medir" value="${v}" ${x.medir === v ? 'checked' : ''}>${v}</label>`).join('')}</div></div></div></div></div>`; };
   const pinta = () => { const y = window.scrollY, gs = d.riscos.some(x => x.tipo === 'outro') ? AG_PGR.concat([['outro', 'Outros', 'Outros agentes']]) : AG_PGR;
     $('#cR').innerHTML = gs.map(([k, , tit]) => { const meus = d.riscos.filter(x => x.tipo === k);
       return `<div class="sec agt" data-tp="${k}"><h2>${tit}</h2><div class="agi">${k === 'outro' ? '' : `<div class="agn">${pode ? `<input data-o="${k}" placeholder="Escreva o agente encontrado" aria-label="${tit}: escreva o agente" maxlength="80"><button type="button" class="sm" data-ob="${k}">Adicionar</button>` : ''}${meus.length ? '' : `<div class="opts"><label class="nen"><input type="checkbox" data-n="${k}" ${d.nao[k] ? 'checked' : ''}>Nenhum identificado</label></div>`}</div>`}${meus.map(cartao).join('')}</div></div>`; }).join('');
     const novo = (k, n) => { d.riscos.push({ tipo: k, risco: n, fonte: '', med: {}, outros: '', expo: '', medir: '', foto: '' }); d.nao[k] = false; SUJO = true; };
-    const tira = async x => { if ((x.fonte || x.outros || x.expo || x.medir || x.foto || x._src || Object.values(x.med).some(Boolean)) && !(await confirma(`Remover "${x.risco}" e o que foi respondido?`, 'Remover'))) return pinta(); d.riscos.splice(d.riscos.indexOf(x), 1); SUJO = true; pinta(); };
+    const tira = async x => { if ((x.fonte || x.outros || x.expo || x.medir || x.foto || x._src || (x.fds || []).length || Object.values(x.med).some(Boolean)) && !(await confirma(`Remover "${x.risco}" e o que foi respondido?`, 'Remover'))) return pinta(); d.riscos.splice(d.riscos.indexOf(x), 1); SUJO = true; pinta(); };
     $$('#cR [data-n]').forEach(el => el.onchange = () => { d.nao[el.dataset.n] = el.checked; SUJO = true; });
     const outro = k => { const n = $(`#cR [data-o="${k}"]`).value.trim(); if (!n) return toast('Escreva o nome do agente.'); if (d.riscos.some(x => x.tipo === k && x.risco.toLowerCase() === n.toLowerCase())) return toast('Este agente já foi adicionado.'); novo(k, n); pinta(); const f = $(`#cR [data-r="${d.riscos.length - 1}.fonte"]`); if (f) f.focus(); };
     $$('#cR [data-ob]').forEach(b => b.onclick = () => outro(b.dataset.ob)); $$('#cR [data-o]').forEach(el => el.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); outro(el.dataset.o); } });
@@ -5535,6 +5536,14 @@ async function campoForm(tid, id, pre) {   // pre: setor e função que o client
     $$('#cR [data-rr]').forEach(b => b.onclick = () => tira(d.riscos[+b.dataset.rr]));
     $$('#cR [data-ft]').forEach(el => el.onchange = async () => { const f = el.files[0], x = d.riscos[+el.dataset.ft]; el.value = ''; if (!f) return; busy(true, 'Preparando foto…'); try { x._src = 'data:image/jpeg;base64,' + await prepararFoto(f); x.foto = ''; SUJO = true; pinta(); } catch (e) { toast(e.message, 5000); } finally { busy(false); } });
     $$('#cR [data-rf]').forEach(b => b.onclick = () => { const x = d.riscos[+b.dataset.rf]; x.foto = ''; delete x._src; SUJO = true; pinta(); });
+    // FDS (ficha com dados de segurança) do agente químico: fotos das páginas ou PDF. Entra na fila e sobe quando houver internet
+    $$('#cR [data-fds]').forEach(cx => { const x = d.riscos[+cx.dataset.fds]; cx.querySelectorAll('[data-at]').forEach((b, j) => b.onclick = () => { x.fds.splice(j, 1); SUJO = true; pinta(); }); cx.querySelectorAll('[data-av=""]').forEach(b => { b.disabled = true; }); });
+    $$('#cR [data-fa]').forEach(el => el.onchange = async () => { const arqs = [...el.files], x = d.riscos[+el.dataset.fa]; el.value = ''; x.fds = x.fds || [];
+      for (const f of arqs) { if (x.fds.length >= 10) { toast('São até 10 arquivos por agente.', 4000); break; } const pdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+        if (pdf && f.size > 10e6) { toast(`${f.name}: o PDF precisa ter até 10 MB.`, 5000); continue; } busy(true, 'Preparando arquivo…');
+        try { const b64 = pdf ? await lerB64(f) : await prepararFoto(f); if (pdf && !b64.startsWith('JVBER')) throw Error(`${f.name} não é um PDF válido.`); let n = 1; while (x.fds.some(a => a.nome === `FDS página ${n}.jpg`)) n++;
+          x.fds.push({ chave: '', nome: pdf ? f.name.slice(0, 90) : `FDS página ${n}.jpg`, mime: pdf ? 'application/pdf' : 'image/jpeg', _b64: b64 }); SUJO = true; } catch (e) { toast(e.message || 'Não foi possível ler o arquivo.', 5000); } finally { busy(false); } }
+      pinta(); });
     if (!pode) $$('#cfF input,#cfF select,#cfF textarea').forEach(x => x.disabled = true); window.scrollTo(0, y); };
   /* só o técnico que fez a ficha assina, com o dedo, no próprio celular */
   const assina = () => { const a = d.assin || {}, im = a._src || src[a.chave], box = $('#cA');
@@ -5563,6 +5572,7 @@ async function campoForm(tid, id, pre) {   // pre: setor e função que o client
     if (nova) d.assin = { chave: await guardarMidia(nova, 'image/png', nid), por: S.user.nome, porId: S.user.id, em: hoje() };
     let caiu = false; if (!aMinha && (d.assin || {}).chave && (JSON.stringify(d) !== antes || d.riscos.some(x => x._src))) { d.assin = null; caiu = true; }   // mudou depois de assinada, por outra pessoa: precisa assinar de novo
     for (const x of d.riscos) if (x._src) { x.foto = await guardarMidia(x._src.split(',')[1], 'image/jpeg', nid); delete x._src; }
+    for (const x of d.riscos) if (x.fds) { const l = []; for (const a of x.fds) l.push(a._b64 ? { chave: await guardarMidia(a._b64, a.mime, 'visita:' + t.empresa, `FDS - ${x.risco} - ${a.nome.replace(/^FDS /, "")}`), nome: a.nome, mime: a.mime, por: S.user.nome, em: hoje() } : a); if (l.length) x.fds = l; else delete x.fds; }
     await salvarRegistro('pgrcampo', nid, d.data || hoje(), d, t.empresa); SUJO = false; const n = faltaCampo(d);
     toast(caiu ? 'Ficha salva. Como o conteúdo mudou, o técnico precisa assinar de novo.' : (navigator.onLine ? 'Ficha salva' : 'Salva no aparelho. Será enviada quando houver internet') + (n.length ? `. Falta responder: ${n.slice(0, 3).join(', ')}${n.length > 3 ? '…' : ''}` : ''), 5000); volta();
   };
@@ -5585,7 +5595,7 @@ async function pdfCampo(t, l) {
     return `<div class="${i ? 'quebra' : ''}"><div class="ch"><img src="img/logo-doc.png"><div><b style="font-size:12pt;text-align:center">FORMULÁRIO DE CAMPO PARA ELABORAÇÃO DO PROGRAMA DE GERENCIAMENTO DE RISCOS - PGR</b></div><span>${fmtD(x.dados.data)}</span></div>
     <table><tbody><tr><td style="width:26%"><b>EMPRESA</b></td><td>${esc(e.razao || nomeEmp(e))}</td></tr><tr><td><b>CNPJ</b></td><td>${esc(e.cnpj)}</td></tr><tr><td><b>TÉCNICO RESPONSÁVEL</b></td><td>${esc(nomeUsr(x.criadoPorId || S.user.id))}</td></tr>${x.dados.resp ? `<tr><td><b>ACOMPANHADO POR</b></td><td>${esc(x.dados.resp)}</td></tr>` : ''}</tbody></table>
     <p style="font-size:8.5pt">Obs.: Visita em campo na avaliação qualitativa dos riscos ocupacionais e participação dos colaboradores quanto à percepção de riscos ocupacionais existentes.</p>${tabCampo(x.dados, nf)}
-    <p style="font-size:8pt;margin-top:8px"><b>Legenda – Exposição:</b> Eventual: até 30 min · Intermitente: até 400 min · Permanente/contínua: acima de 400 min</p>
+    <p style="font-size:8pt;margin-top:8px"><b>Legenda – Exposição:</b> Eventual: até 30 min · Intermitente: até 400 min · Permanente/contínua: acima de 400 min</p>${ordAg(x.dados).some(y => (y.fds || []).length) ? `<p style="font-size:8.5pt"><b>FDS anexadas no portal:</b> ${ordAg(x.dados).filter(y => (y.fds || []).length).map(y => `${esc(y.risco)} (${esc(y.fds.map(a => a.nome).join(', '))})`).join(' · ')}</p>` : ''}
     ${lin.map(g => `<div class="agf pq">${g.map(y => `<div><img src="${m[y.foto]}"><b>Foto ${nf.get(y)}</b> – ${esc(y.risco)}${y.fonte ? ' (' + esc(y.fonte) + ')' : ''}</div>`).join('')}</div>`).join('')}
     <div class="pq" style="width:300px;margin:22px auto 0;text-align:center;font-size:9pt"><div style="height:62px;display:flex;align-items:flex-end;justify-content:center">${m[(x.dados.assin || {}).chave] ? `<img src="${m[x.dados.assin.chave]}" style="max-height:62px;max-width:280px">` : ''}</div><div style="border-top:1px solid #333;padding-top:4px">${esc((x.dados.assin || {}).por || nomeUsr(x.criadoPorId || S.user.id))}<br><b>Técnico responsável</b>${(x.dados.assin || {}).em ? '<br>Assinado em ' + fmtD(x.dados.assin.em) : ''}</div></div></div>`; }).join('')}</div>`, 'Formulario_de_campo_PGR_' + nomeEmp(e).replace(/[^\wÀ-ú]+/g, '_').slice(0, 30) + '.pdf', true);
 }
