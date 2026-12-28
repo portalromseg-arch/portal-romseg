@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.23.6';
+const VERSAO_APP = '0.23.7';
 const VERSAO_SERVIDOR = 39;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -4073,7 +4073,7 @@ function docCipa(tipo, extra, sigs) {
   } else if (tipo === 'presTreino') {
     const tr = d.treino; nome = nomeArq('Presenca_treinamento_CIPA', d);
     const ins = instrPorNome(tr.instrutor);
-    html = htmlLista({ tema: `Treinamento para membros da ${elG(d)}`, emp: S.empresaId, local: tr.local, instrutor: [tr.instrutor, ins.qualif].filter(Boolean).join(' – '), data: tr.ini, dataFim: tr.fim && tr.fim !== tr.ini ? tr.fim : '', carga: tr.carga,
+    html = htmlLista({ tema: `Treinamento para membros da ${elG(d)}`, emp: S.empresaId, local: tr.local, instrutor: txtInstr(tr.instrutor, ins), data: tr.ini, dataFim: tr.fim && tr.fim !== tr.ini ? tr.fim : '', carga: tr.carga,
       ps: membrosCipa(d), conteudo: `<div style="text-align:justify">${esc(tr.conteudo).replace(/\n/g, '<br>')}</div>` });
   } else if (tipo === 'certificados') return certCipa(d);
   if (html && !sigs && assina.length) return assDocCipa(tipo, assina, html).then(s => docCipa(tipo, extra, s));
@@ -4605,7 +4605,14 @@ async function verArquivo(chave, nome) {
   await dialogo(`<h3 style="margin-top:0;overflow-wrap:anywhere">${esc(nome)}</h3>${/^image/.test(f.mime) ? `<img src="${u}" alt="${esc(nome)}" style="max-width:100%;border-radius:8px">` : '<p>O arquivo está pronto para abrir ou baixar.</p>'}<div class="dlgbar"><button id="aX">Fechar</button><a class="btn" href="${u}" download="${esc(nome)}">Baixar</a><a class="btn pri-o" href="${u}" target="_blank" rel="noopener">Abrir</a></div>`, fim => { $('#aX').onclick = () => fim(); }); setTimeout(() => URL.revokeObjectURL(u), 60000);
 }
 /* guarda o que saiu no certificado, para a reimpressão ser igual mesmo que o cadastro mude depois */
-const fotoCert = r => { const c = (curso(r.dados.cursoId) || { dados: {} }).dados, i = (instrutores().find(x => x.id === r.dados.instrutor) || { dados: { nome: r.dados.instrutorNome } }).dados; return { c: { nome: c.nome || r.dados.curso, texto: c.texto || 'concluiu o treinamento de', nomeCert: c.nomeCert || '', blocos: c.blocos || [] }, ins: { nome: i.nome, papel: i.papel || '', rg: i.rg || '', cpf: i.cpf || '' }, venc: vencTr(r.dados) }; };
+/* responsável técnico das listas de presença e dos certificados. Qualificação e registro vêm do cadastro dele, na aba Instrutores */
+const RESP_TEC = 'Romel Jorge Lima Dias';
+const regRT = () => instrutores().find(x => mesmoNome(x.dados.nome, RESP_TEC));
+const respTec = () => { const d = (regRT() || { dados: {} }).dados; return { nome: RESP_TEC, qualif: d.qualif || '', reg: d.reg || '' }; };
+/* qualificação e registro em linhas, sem repetir o que já está nas linhas livres do certificado */
+const credInstr = (i, ja = '') => { const tem = norm(ja), n = t => norm(String(t)).replace(/\s+/g, ' ').trim(); return [i.qualif && !tem.includes(n(i.qualif)) && i.qualif.split('\n').join(' '), i.reg && !(tem + n(i.qualif || '')).includes(n(i.reg)) && 'Registro: ' + i.reg].filter(Boolean); };
+const txtInstr = (nome, i) => [nome].concat(credInstr(i)).filter(Boolean).join(' – ');
+const fotoCert = r => { const c = (curso(r.dados.cursoId) || { dados: {} }).dados, i = (instrutores().find(x => x.id === r.dados.instrutor) || { dados: { nome: r.dados.instrutorNome } }).dados; return { c: { nome: c.nome || r.dados.curso, texto: c.texto || 'concluiu o treinamento de', nomeCert: c.nomeCert || '', blocos: c.blocos || [] }, ins: { nome: i.nome, papel: i.papel || '', rg: i.rg || '', cpf: i.cpf || '', qualif: i.qualif || '', reg: i.reg || '' }, rt: respTec(), venc: vencTr(r.dados) }; };
 async function reimprime(r, quem) { const as = await assCert(r); if (as !== null) await pdfCert(r, quem, as, true); }
 function trData(r, grava) {
   const d = r.dados, sol = S.registros.find(x => x.id === d.sol && !x.excluido), muda = sol && stSol(sol) === 'Pendente' && (isAdm() || sol.criadoPorId === S.user.id);
@@ -4771,33 +4778,33 @@ function trCursos() {
 function cursoForm(id) {
   const c = id ? curso(id) : null, d = c ? c.dados : { nome: '', nomeCert: '', texto: 'concluiu o treinamento de', carga: '', meses: '', blocos: [] }, b = [0, 1, 2, 3].map(i => d.blocos[i] || { t: '', c: '', i: '' }); VIEW = null; SUJO = false;
   $('#view').innerHTML = topo(c ? d.nome : 'Novo curso') + `<div id="cuF"><div class="sec"><h2>Dados do curso</h2><div class="in"><div class="f c12"><label for="uN">Nome do curso *</label><input id="uN" value="${esc(d.nome)}" list="uL"><datalist id="uL">${INT_TIPOS.treino.sug.map(x => `<option value="${esc(x)}">`).join('')}</datalist></div><div class="f c6"><label for="uH">Carga horária (horas)</label><input id="uH" inputmode="decimal" value="${esc(d.carga)}"></div><div class="f c6"><label for="uM">Validade em meses</label><input id="uM" inputmode="numeric" value="${esc(d.meses ?? '')}" placeholder="0 = não vence"></div>
-    <div class="f c12"><label for="uT">Texto do certificado (vem depois da empresa e do CNPJ)</label><textarea id="uT" rows="2">${esc(d.texto)}</textarea></div><div class="f c12"><label for="uC">Nome em destaque no certificado</label><input id="uC" value="${esc(d.nomeCert)}" placeholder="Em branco: usa o nome do curso"></div></div></div>
+    <div class="f c12"><label for="uT">Texto do certificado (vem depois da empresa e do CNPJ)</label><textarea id="uT" rows="2">${esc(d.texto)}</textarea></div></div></div>
    <div class="grp">Conteúdo programático</div><p class="hint">Sai no verso do certificado e na lista de presença. Use de 1 a 4 blocos, com um item por linha.</p>
    ${b.map((x, i) => `<div class="sec"><div class="in"><div class="f c8"><label for="b${i}t">Bloco ${i + 1}: título</label><input id="b${i}t" value="${esc(x.t)}"></div><div class="f c4"><label for="b${i}c">Carga horária</label><input id="b${i}c" value="${esc(x.c)}" placeholder="Ex.: 2h"></div><div class="f c12"><label for="b${i}i">Itens</label><textarea id="b${i}i" rows="5">${esc(x.i)}</textarea></div></div></div>`).join('')}
    <div class="formbar">${c && !CURSOS_BASE.includes(c) && isAdm() ? '<button class="dan" id="uD">Excluir</button>' : ''}<div style="flex:1"></div><button id="uV">Voltar</button><button class="pri" id="uS">Salvar</button></div></div>`;
   const volta = () => trTela('', 'curso'); ligaVolta(volta); $('#uV').onclick = () => sairTela(volta); $$('#cuF input,#cuF textarea').forEach(x => x.oninput = () => { SUJO = true; });
   if ($('#uD')) $('#uD').onclick = async () => { if (!(await confirma('Excluir este curso do cadastro? As turmas já feitas continuam no controle.', 'Excluir'))) return; await excluirRegistro(c); SUJO = false; volta(); };
-  $('#uS').onclick = async () => { const n = { k: 'curso', nome: $('#uN').value.trim(), carga: $('#uH').value.trim().replace(',', '.'), meses: $('#uM').value.trim(), texto: $('#uT').value.trim(), nomeCert: $('#uC').value.trim(), blocos: b.map((_, i) => ({ t: $(`#b${i}t`).value.trim(), c: $(`#b${i}c`).value.trim(), i: $(`#b${i}i`).value.split('\n').map(x => x.trim()).filter(Boolean).join('\n') })).filter(x => x.t || x.i) };
+  $('#uS').onclick = async () => { const n = { k: 'curso', nome: $('#uN').value.trim(), carga: $('#uH').value.trim().replace(',', '.'), meses: $('#uM').value.trim(), texto: $('#uT').value.trim(), nomeCert: d.nomeCert || '', blocos: b.map((_, i) => ({ t: $(`#b${i}t`).value.trim(), c: $(`#b${i}c`).value.trim(), i: $(`#b${i}i`).value.split('\n').map(x => x.trim()).filter(Boolean).join('\n') })).filter(x => x.t || x.i) };
     if (!n.nome) return toast('Informe o nome do curso.'); if (n.carga && !(+n.carga > 0)) return toast('Confira a carga horária.'); if (n.meses && !/^\d{1,3}$/.test(n.meses)) return toast('Informe a validade em meses.'); if (cursos().some(x => x.id !== id && chNome(x.dados.nome) === chNome(n.nome))) return toast('Já existe um curso com este nome.'); n.meses = n.meses === '' ? '' : +n.meses;
     await salvarRegistro('treinamento', id || null, hoje(), n, '*'); SUJO = false; toast('Curso salvo'); volta(); };
   window.scrollTo(0, 0);
 }
 function trInstr() {
-  const l = instrutores();
-  $('#trC').innerHTML = `<div class="toolbar"><div class="sp"></div><button class="pri" id="iN">+ Instrutor</button></div>${l.length ? `<div style="overflow:auto"><table class="list"><thead><tr><th>Instrutor</th><th>Função no certificado</th></tr></thead><tbody>${l.map(c => `<tr class="cl" data-i="${esc(c.id)}"><td><b>${esc(c.dados.nome)}</b></td><td>${esc(String(c.dados.papel || '').split('\n').join(' · '))}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Cadastre os instrutores com os dados que saem no certificado e na lista de presença.</div>'}`;
-  $('#iN').onclick = () => instrForm(); $$('tr[data-i]').forEach(t => t.onclick = () => instrForm(instrutores().find(x => x.id === t.dataset.i)));
+  const rt = regRT(), l = instrutores().filter(x => x !== rt), c = respTec(), falta = [!c.qualif && 'qualificação', !c.reg && 'número de registro'].filter(Boolean);
+  $('#trC').innerHTML = `<button class="tile solto" id="iT"><div class="ic"><em class="i i-escudo"></em></div><div style="flex:1"><b>${esc(RESP_TEC)}</b><span>Responsável técnico · ${falta.length ? 'falta ' + falta.join(' e ') : esc(credInstr(c).join(' · '))}</span></div>${SETA}</button><div class="toolbar"><div class="sp"></div><button class="pri" id="iN">+ Instrutor</button></div>${l.length ? `<div style="overflow:auto"><table class="list"><thead><tr><th>Instrutor</th><th>Qualificação e registro</th></tr></thead><tbody>${l.map(c => `<tr class="cl" data-i="${esc(c.id)}"><td><b>${esc(c.dados.nome)}</b></td><td>${esc(credInstr(c.dados).join(' · ')) || '<span class="hint">Não informados</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Cadastre os instrutores com os dados que saem no certificado e na lista de presença.</div>'}`;
+  $('#iT').onclick = () => instrForm(rt, RESP_TEC); $('#iN').onclick = () => instrForm(); $$('tr[data-i]').forEach(t => t.onclick = () => instrForm(instrutores().find(x => x.id === t.dataset.i)));
 }
-function instrForm(r) {
-  const d = r ? r.dados : { nome: '', papel: 'Coordenador do Curso', qualif: '', rg: '', cpf: '', usuario: '' }, trava = !isAdm() && !!d.usuario; let nova = null;
-  dialogo(`<h3 style="margin-top:0">Instrutor</h3><div class="in2"><div class="f"><label>Nome completo *</label><input id="iA" value="${esc(d.nome)}"></div><div class="f"><label>Linhas abaixo da assinatura, no certificado</label><textarea id="iB" rows="3" placeholder="Ex.: Coordenador do Curso&#10;Instrutor APH e PCI&#10;N° de Registro …">${esc(d.papel)}</textarea></div><div class="duo"><div class="f"><label>RG</label><input id="iR" value="${esc(d.rg)}"></div><div class="f"><label>CPF</label><input id="iC" value="${esc(d.cpf)}"></div></div>
-    <div class="f"><label>Qualificação na lista de presença</label><textarea id="iQ" rows="3" placeholder="Ex.: Técnico de Segurança do Trabalho – SRTE/BA: …">${esc(d.qualif)}</textarea></div>${isAdm() ? '' : '<div hidden>'}<div class="f"><label>Usuário do portal</label><select id="iU"><option value="">Não usa o portal</option>${S.usuarios.filter(u => u.ativo === 'Sim' && u.perfil !== 'Cliente').map(u => `<option value="${esc(u.id)}" ${u.id === d.usuario ? 'selected' : ''}>${esc(u.nome)}</option>`).join('')}</select></div>${isAdm() ? '' : '</div>'}<div class="f" id="iZ"><label>Assinatura para os certificados</label><div class="sigprev" id="iP"><span class="hint">${d.ass ? 'Assinatura cadastrada' : 'Nenhuma assinatura cadastrada'}</span></div><div class="cbtns" style="margin-top:8px"><label class="btn sm"><em class="i i-imagem"></em> Escolher imagem<input type="file" id="iF" accept="image/*" hidden></label>${d.ass ? '<button type="button" class="sm dan" id="iK">Remover</button>' : ''}</div><span class="hint">Foto ou imagem em fundo branco. Cadastre só com a autorização do instrutor.</span></div><p class="hint" id="iY">Sai nos certificados a assinatura que a própria pessoa cadastrou em Minha assinatura.</p></div>
+function instrForm(r, nome) {
+  const d = r ? r.dados : { nome: nome || '', papel: nome ? '' : 'Coordenador do Curso', qualif: '', reg: '', rg: '', cpf: '', usuario: '' }, trava = !isAdm() && !!d.usuario; let nova = null;
+  dialogo(`<h3 style="margin-top:0">${mesmoNome(d.nome, RESP_TEC) ? 'Responsável técnico' : 'Instrutor'}</h3><div class="in2"><div class="f"><label for="iA">Nome completo *</label><input id="iA" value="${esc(d.nome)}" ${mesmoNome(d.nome, RESP_TEC) ? 'readonly' : ''}></div><div class="f"><label>Linhas abaixo da assinatura, no certificado</label><textarea id="iB" rows="3" placeholder="Ex.: Coordenador do Curso&#10;Instrutor APH e PCI">${esc(d.papel)}</textarea></div><div class="duo"><div class="f"><label>RG</label><input id="iR" value="${esc(d.rg)}"></div><div class="f"><label>CPF</label><input id="iC" value="${esc(d.cpf)}"></div></div>
+    <div class="f"><label for="iQ">Qualificação</label><textarea id="iQ" rows="2" placeholder="Ex.: Técnico de Segurança do Trabalho">${esc(d.qualif)}</textarea></div><div class="f"><label for="iG">Número de registro</label><input id="iG" maxlength="60" value="${esc(d.reg)}" placeholder="Ex.: MTE/BA 000000"><span class="hint">Qualificação e registro saem na lista de presença e no certificado.</span></div>${isAdm() ? '' : '<div hidden>'}<div class="f"><label>Usuário do portal</label><select id="iU"><option value="">Não usa o portal</option>${S.usuarios.filter(u => u.ativo === 'Sim' && u.perfil !== 'Cliente').map(u => `<option value="${esc(u.id)}" ${u.id === d.usuario ? 'selected' : ''}>${esc(u.nome)}</option>`).join('')}</select></div>${isAdm() ? '' : '</div>'}<div class="f" id="iZ"><label>Assinatura para os certificados</label><div class="sigprev" id="iP"><span class="hint">${d.ass ? 'Assinatura cadastrada' : 'Nenhuma assinatura cadastrada'}</span></div><div class="cbtns" style="margin-top:8px"><label class="btn sm"><em class="i i-imagem"></em> Escolher imagem<input type="file" id="iF" accept="image/*" hidden></label>${d.ass ? '<button type="button" class="sm dan" id="iK">Remover</button>' : ''}</div><span class="hint">Foto ou imagem em fundo branco. Cadastre só com a autorização do instrutor.</span></div><p class="hint" id="iY">Sai nos certificados a assinatura que a própria pessoa cadastrou em Minha assinatura.</p></div>
    <div class="dlgbar">${r && isAdm() ? '<button class="dan" id="iE">Excluir</button><div style="flex:1"></div>' : ''}<button id="iX">${trava ? 'Fechar' : 'Cancelar'}</button>${trava ? '' : '<button class="pri" id="iS">Salvar</button>'}</div>`, fim => {
     const modo = () => { const u = !!$('#iU').value; $('#iZ').hidden = u; $('#iY').hidden = !u; }; $('#iU').onchange = modo; modo(); if (trava) { $$('#dlgB input,#dlgB textarea').forEach(x => x.disabled = true); $('#iX').onclick = () => fim(); return; }
     if (d.ass && !d.usuario && navigator.onLine) api('assinaturaInstrutor', S.token, { instrutor: r.id }).then(b => { if (b && nova === null && $('#iP')) $('#iP').innerHTML = `<img src="data:image/png;base64,${b}" alt="Assinatura atual">`; }).catch(() => { });
     $('#iF').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; if (!navigator.onLine) return toast('Para cadastrar a assinatura é preciso estar conectado.'); try { nova = await preparaAssinatura(f); $('#iP').innerHTML = `<img src="${nova}" alt="Nova assinatura">`; } catch (x) { toast(x.message, 5000); } };
     if ($('#iK')) $('#iK').onclick = () => { nova = ''; $('#iP').innerHTML = '<span class="hint">Será removida ao salvar</span>'; };
     $('#iX').onclick = () => fim(); if ($('#iE')) $('#iE').onclick = async () => { fim(); if (await confirma('Excluir este instrutor?', 'Excluir')) { await excluirRegistro(r); trTela(); } };
-    $('#iS').onclick = async () => { const n = { k: 'instrutor', nome: $('#iA').value.trim(), papel: $('#iB').value.trim(), qualif: $('#iQ').value.trim(), rg: $('#iR').value.trim(), cpf: fmtCpf($('#iC').value), usuario: $('#iU').value }; if (!n.nome) return toast('Informe o nome.'); n.ass = d.ass || ''; const rec = await salvarRegistro('treinamento', r ? r.id : null, hoje(), n, '*'); fim(); if (nova !== null && !n.usuario) { await esperarSync(); await sincronizar(); await esperarSync(); try { await call('Salvando assinatura…', 'salvarAssinaturaInstrutor', S.token, rec.id, nova.split(',')[1] || ''); await sincronizar(); await esperarSync(); } catch (e) { return trTela(); } } toast('Instrutor salvo'); trTela(); };
+    $('#iS').onclick = async () => { const n = { k: 'instrutor', nome: $('#iA').value.trim(), papel: $('#iB').value.trim(), qualif: $('#iQ').value.trim(), reg: $('#iG').value.trim(), rg: $('#iR').value.trim(), cpf: fmtCpf($('#iC').value), usuario: $('#iU').value }; if (!n.nome) return toast('Informe o nome.'); n.ass = d.ass || ''; const rec = await salvarRegistro('treinamento', r ? r.id : null, hoje(), n, '*'); fim(); if (nova !== null && !n.usuario) { await esperarSync(); await sincronizar(); await esperarSync(); try { await call('Salvando assinatura…', 'salvarAssinaturaInstrutor', S.token, rec.id, nova.split(',')[1] || ''); await sincronizar(); await esperarSync(); } catch (e) { return trTela(); } } toast('Instrutor salvo'); trTela(); };
   });
 }
 
@@ -4820,7 +4827,7 @@ function htmlLista(x) {
   const fant = e.fantasia && e.fantasia !== e.razao ? ` (${e.fantasia})` : '';
   return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:9.5pt;color:#111;background:#fff">${dias.map((dia, k) => `${k ? '<div class="quebra"></div><div style="height:4px"></div>' : ''}${cab}<table style="width:100%;border-collapse:collapse">
     <tr><td colspan="3" style="${td}"><b>Evento / Tema:</b> ${esc(x.tema)}</td></tr><tr><td colspan="3" style="${td}"><b>Empresa:</b> <b>${esc((e.razao || nomeEmp(e)) + fant)}</b></td></tr><tr><td colspan="3" style="${td}"><b>Local:</b> ${esc(x.local)}</td></tr>
-    <tr><td colspan="3" style="${td}"><b>Instrutor/Responsável Técnico pelo treinamento:</b> ${esc(x.instrutor)}</td></tr>
+    <tr><td colspan="3" style="${td}"><b>Instrutor(a):</b> ${esc(x.instrutor)}</td></tr><tr><td colspan="3" style="${td}"><b>Responsável técnico:</b> ${esc(txtInstr(RESP_TEC, respTec()))}</td></tr>
     <tr><td colspan="3" style="${td};text-align:center"><b>Data:</b> ${fmtD(dia)}${dias.length > 1 ? ` (dia ${k + 1} de ${dias.length})` : ''} &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <b>Carga Horária:</b> ${x.carga ? String(x.carga).padStart(2, '0') : '____'} horas${dias.length > 1 ? ' no total' : ''}</td></tr>
     <tr><td style="${vd};width:6%">Nº</td><td style="${vd};width:56%">Colaborador</td><td style="${vd}">Assinatura</td></tr>
     ${Array.from({ length: n }, (_, i) => `<tr><td style="${td};height:25px;text-align:center">${String(i + 1).padStart(2, '0')}</td><td style="${td}">${esc(((ps[i] || {}).nome || '').toUpperCase())}</td><td style="${td}"></td></tr>`).join('')}</table>`).join('')}
@@ -4829,7 +4836,7 @@ function htmlLista(x) {
 }
 async function pdfLista(r) {
   const d = r.dados, c = (curso(d.cursoId) || { dados: { blocos: [] } }).dados, ins = (instrutores().find(x => x.id === d.instrutor) || { dados: {} }).dados;
-  return await pdfHtml(htmlLista({ tema: 'Treinamento – ' + d.curso, emp: r.empresa, local: d.local, instrutor: [ins.nome || d.instrutorNome, ins.qualif].filter(Boolean).join(' – '), data: d.data, dataFim: d.dataFim, carga: d.carga, ps: d.participantes || [],
+  return await pdfHtml(htmlLista({ tema: 'Treinamento – ' + d.curso, emp: r.empresa, local: d.local, instrutor: txtInstr(ins.nome || d.instrutorNome, ins), data: d.data, dataFim: d.dataFim, carga: d.carga, ps: d.participantes || [],
     conteudo: c.blocos.map(b => `<div style="text-align:center;font-weight:bold;margin-top:4px">${esc(b.t)}${b.c ? ` (${esc(b.c)})` : ''}</div><div style="text-align:justify">${esc(b.i.split('\n').join('; '))}.</div>`).join('') }), arqTr('Lista_de_presenca', r));
 }
 /* protocolo de entrega dos certificados, com o mini relatório do curso */
@@ -4883,10 +4890,11 @@ async function geraCert(x) {
     s = 12.5; while (s > 9 && corrido(x.trechos, px, 260, lg, s) > 370) s -= .25; const y = corrido(x.trechos, px, 260, lg, s, true);
     f('Sans', 10.5, CERT.suave); if (x.cidadeData) pdf.text(lp(x.cidadeData), px, y + 14);
     // assinaturas: participante e instrutor
-    const la = 246, ay = 484, a1 = px, a2 = W - 50 - la, bloco = (ax, nome, linhas) => { linha(ax, ay, ax + la, ay, CERT.texto, .7); let z = 10.5; for (; z > 5.5; z -= .25) { f('SansB', z, CERT.texto); if (larg(lp(nome)) <= la) break; } pdf.text(lp(nome), ax + la / 2, ay + 14, { align: 'center' }); f('Sans', 8.5, CERT.suave);
-      linhas.filter(Boolean).flatMap(t => pdf.splitTextToSize(lp(t), la)).slice(0, 5).forEach((t, i) => pdf.text(t, ax + la / 2, ay + 26 + i * 11, { align: 'center' })); };
-    if (x.assinatura) { const im = pdf.getImageProperties(x.assinatura), k = Math.min(170 / im.width, 58 / im.height); pdf.addImage(x.assinatura, 'PNG', a2 + la / 2 - im.width * k / 2, ay + 3 - im.height * k, im.width * k, im.height * k, 'assinatura', 'FAST'); }
-    bloco(a1, nm, ['Participante', [p.rg && 'RG ' + p.rg, p.cpf && 'CPF ' + p.cpf].filter(Boolean).join(' · ')]); bloco(a2, x.instrutor.nome || '', x.instrutor.linhas);
+    const rt = x.rt && !mesmoNome(x.rt.nome, x.instrutor.nome) ? x.rt : null, la = rt ? 180 : 246, ay = 484, a1 = px, a2 = rt ? px + (lg - la) / 2 : W - 50 - la, bloco = (ax, nome, linhas) => { linha(ax, ay, ax + la, ay, CERT.texto, .7); let z = 10.5; for (; z > 5.5; z -= .25) { f('SansB', z, CERT.texto); if (larg(lp(nome)) <= la) break; } pdf.text(lp(nome), ax + la / 2, ay + 14, { align: 'center' }); f('Sans', 8.5, CERT.suave);
+      linhas.filter(Boolean).flatMap(t => pdf.splitTextToSize(lp(t), la)).slice(0, 6).forEach((t, i) => pdf.text(t, ax + la / 2, ay + 26 + i * 11, { align: 'center' })); };
+    if (x.assinatura) { const im = pdf.getImageProperties(x.assinatura), k = Math.min(Math.min(170, la) / im.width, 58 / im.height); pdf.addImage(x.assinatura, 'PNG', a2 + la / 2 - im.width * k / 2, ay + 3 - im.height * k, im.width * k, im.height * k, 'assinatura', 'FAST'); }
+    bloco(a1, nm, ['Participante', [p.rg && 'RG ' + p.rg, p.cpf && 'CPF ' + p.cpf].filter(Boolean).join(' · ')]); bloco(a2, x.instrutor.nome || '', (x.rt && !rt ? ['Instrutor e responsável técnico'] : []).concat(x.instrutor.linhas));
+    if (rt) bloco(W - 50 - la, rt.nome, ['Responsável técnico'].concat(credInstr(rt)));
     /* verso */
     pdf.addPage('a4', 'landscape'); rodape(); f('Kanit', 26, CERT.verde); pdf.text(bl.length ? 'Conteúdo programático' : 'Dados do treinamento', M - 1, 64); pdf.addImage(logo, 'PNG', W - M - 101, 42, 101, 24, 'logo', 'FAST');
     let tt = lp(x.titulo); f('Sans', 10.5, CERT.suave); pdf.text(pdf.splitTextToSize(tt, 640)[0], M, 87); linha(M, 101, W - M, 101);
@@ -4911,11 +4919,11 @@ async function pdfCert(r, quem, minha, igual) {
   busy(true, 'Gerando certificados…');
   try {
     const d = r.dados, sn = (igual && d.snap) || fotoCert(r), c = sn.c, ins = sn.ins, e = empresa(r.empresa) || {}, ch = +d.carga, cht = Number.isInteger(ch) ? `${String(ch).padStart(2, '0')} (${extenso(ch)})` : String(d.carga).replace('.', ',');
-    const tit = c.nomeCert || c.nome || d.curso;
+    const tit = (igual && c.nomeCert) || c.nome || d.curso;   // reimpressão sai igual ao que foi emitido
     await geraCert({ arquivo: arqTr(quem.length === 1 ? 'Certificado_' + quem[0].nome : 'Certificados', r), abertura: 'A Romseg certifica que', titulo: tit, pessoas: quem, assinatura: minha,
       trechos: [['colaborador(a) da empresa', 0], [(e.razao || nomeEmp(e)) + ',', 1]].concat(e.cnpj ? [['inscrita no CNPJ', 0], [e.cnpj + ',', 1]] : []).concat([[c.texto || 'concluiu o treinamento de', 0], [tit + ',', 1], [`com carga horária de ${cht} horas/aula${d.dataFim ? `, realizado de ${fmtD(d.data)} a ${fmtD(d.dataFim)}` : ''}.`, 0]]),
       periodo: d.dataFim && d.dataFim !== d.data ? `${fmtD(d.data)} a ${fmtD(d.dataFim)}` : fmtD(d.data), carga: `${String(d.carga).replace('.', ',')} horas`, local: d.local, validade: sn.venc ? fmtD(sn.venc) : '', blocos: c.blocos, cidadeData: dataCert(d.cidade, fimTr(d)),
-      instrutor: { nome: ins.nome, linhas: String(ins.papel || '').split('\n').concat([[ins.rg && 'RG ' + ins.rg, ins.cpf && 'CPF ' + ins.cpf].filter(Boolean).join(' · ')]) } });
+      rt: sn.rt, instrutor: { nome: ins.nome, linhas: String(ins.papel || '').split('\n').concat(credInstr(ins, ins.papel), [[ins.rg && 'RG ' + ins.rg, ins.cpf && 'CPF ' + ins.cpf].filter(Boolean).join(' · ')]) } });
     toast(`${quem.length} certificado(s) gerado(s)${minha ? '' : '. A assinatura do instrutor fica em branco para assinar'}`, 6000); return true;
   } catch (x) { toast(x.message || 'Erro ao gerar os certificados', 6000); return false; } finally { busy(false); }
 }
@@ -4929,7 +4937,7 @@ async function certCipa(d) {
       trechos: [['participou do', 0], ['Treinamento para membros da CIPA', 1], ['– Comissão Interna de Prevenção de Acidentes e de Assédio, conforme a NR-5, realizado ' + (varios ? `de ${fmtD(tr.ini)} a ${fmtD(tr.fim)}` : 'em ' + fmtD(tr.ini)) + ', com carga horária de', 0], [`${tr.carga} horas,`, 1], ['na empresa', 0], [`${e.razao || nomeEmp(e)}${d.primeira ? '' : ' – Gestão ' + d.gestao}.`, 1]],
       periodo: varios ? `${fmtD(tr.ini)} a ${fmtD(tr.fim)}` : fmtD(tr.ini), carga: tr.carga ? tr.carga + ' horas' : '', local: tr.local, cidadeData: dataCert((d.edital || {}).cidade, varios ? tr.fim : tr.ini),
       blocos: [{ t: '', i: String(tr.conteudo || '').split('\n').map(t => { t = t.trim().replace(/^[a-z]\)\s*/i, '').replace(/[;.]$/, ''); return t.charAt(0).toUpperCase() + t.slice(1); }).join('\n') }],
-      instrutor: { nome: tr.instrutor || '', linhas: ['Instrutor(a)'].concat(String(ins.papel || '').split('\n').filter(t => !/^\s*instrutor(a|\(a\))?\s*$/i.test(t))) } });
+      rt: respTec(), instrutor: { nome: tr.instrutor || '', linhas: ['Instrutor(a)'].concat(String(ins.papel || '').split('\n').filter(t => !/^\s*instrutor(a|\(a\))?\s*$/i.test(t)), credInstr(ins, ins.papel)) } });
     toast(`${ps.length} certificado(s) gerado(s)`, 5000); return true;
   } catch (x) { toast(x.message || 'Erro ao gerar os certificados', 6000); return false; } finally { busy(false); }
 }
