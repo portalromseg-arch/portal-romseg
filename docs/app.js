@@ -4820,9 +4820,9 @@ function pdfRelTr(l) {
    'Relatorio_de_treinamentos_' + [f.de, f.ate].filter(Boolean).join('_a_') + '.pdf', true);
 }
 function trCursos() {
-  $('#trC').innerHTML = `<div class="toolbar"><input id="cQ" placeholder="Buscar por curso ou observação…" aria-label="Buscar curso" value="${esc(TRV.cq || '')}"><button class="pri" id="cN">+ Curso</button></div><div style="overflow:auto"><table class="list"><thead><tr><th>Curso</th><th>Carga horária</th><th>Observação</th><th>Validade</th></tr></thead><tbody id="cB"></tbody></table></div>`;
+  $('#trC').innerHTML = `<div class="toolbar"><input id="cQ" placeholder="Buscar por curso ou observação…" aria-label="Buscar curso" value="${esc(TRV.cq || '')}"><button class="pri" id="cN">+ Curso</button></div><div id="cB"></div>`;
   const lin = () => { const q = norm(TRV.cq || '').trim(), l = cursos().filter(c => !q || norm(c.dados.nome + ' ' + (c.dados.obs || '')).includes(q));
-    $('#cB').innerHTML = l.map(c => `<tr class="cl" data-c="${esc(c.id)}"><td><b>${esc(c.dados.nome)}</b></td><td style="white-space:nowrap">${c.dados.carga ? esc(c.dados.carga) + ' h' : '—'}</td><td style="white-space:pre-wrap;overflow-wrap:break-word;min-width:150px;max-width:380px">${c.dados.obs ? esc(c.dados.obs) : '—'}</td><td>${+c.dados.meses ? c.dados.meses + ' meses' : c.dados.meses === 0 ? 'Não vence' : '<span class="tag s-ab">A definir</span>'}</td></tr>`).join('') || '<tr><td colspan="4"><span class="hint">Nenhum curso encontrado.</span></td></tr>';
+    $('#cB').innerHTML = l.length ? `<div class="sec">${tabCol(['Curso', 'Carga horária', 'Observação', 'Validade'], l.map(c => `<tr class="cl" data-c="${esc(c.id)}"><td><b>${esc(c.dados.nome)}</b></td><td data-l="Carga horária">${c.dados.carga ? esc(c.dados.carga) + ' h' : '—'}</td><td data-l="Observação"><span style="white-space:pre-wrap;overflow-wrap:anywhere">${c.dados.obs ? esc(c.dados.obs) : '—'}</span></td><td data-l="Validade">${+c.dados.meses ? c.dados.meses + ' meses' : c.dados.meses === 0 ? 'Não vence' : '<span class="tag s-ab">A definir</span>'}</td></tr>`))}</div>` : '<div class="empty">Nenhum curso encontrado.</div>';
     $$('tr[data-c]').forEach(t => t.onclick = () => cursoForm(t.dataset.c)); };
   $('#cQ').oninput = e => { TRV.cq = e.target.value; lin(); }; $('#cN').onclick = () => cursoForm(); lin();
 }
