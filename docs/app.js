@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.23.14';
+const VERSAO_APP = '0.23.15';
 const VERSAO_SERVIDOR = 40;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -5032,6 +5032,7 @@ function relogioMsg() { const n = Date.now() - msgUlt; if (n >= (document.hidden
 async function trocaMsg() {
   if (!S.token || !S.user || ehCliente() || !navigator.onLine || !(S.versaoServ >= 32)) return; if (msgRoda) { msgDenovo = true; return; }
   msgRoda = true; msgUlt = Date.now();
+  const longe = document.hidden || !document.hasFocus();   // em outra aba, minimizado ou atrás de outra janela
   try {
     const presas = new Set(S.fila.filter(f => f.tipo === 'midia').map(f => f.chave));   // a mensagem só vai depois que o arquivo dela chegou
     const c = await abreConv(), dono = c.dono, novas = c.novas.filter(m => !m.anexo || !presas.has(m.anexo.chave)).slice(0, 50), lidas = Object.assign({}, c.lidas), apagar = c.apagar.slice(0, 50), antes = nNovas(), r = await api('conversas', S.token, { desde: c.desde, novas: novas.map(m => ({ id: m.id, para: m.para, texto: m.texto, anexo: m.anexo })), lidas, apagar });
@@ -5042,16 +5043,36 @@ async function trocaMsg() {
     r.falhas.forEach(f => { const m = novas.find(x => x.id === f.id); if (m) { c.msgs[m.id] = Object.assign({}, m, { erro: f.erro }); toast(f.erro, 5000); } });
     c.desde = r.desde; if (naConv() && CONV && !document.hidden) leuConv(CONV); await guardaConv();
     if (r.msgs.length || novas.length || r.falhas.length) { pintaNMsg(); if (naConv()) { listaMsg(); fioMsg(); } else if (VIEW === mural && !SUJO && nNovas() !== antes) { const y = window.scrollY; mural(); window.scrollTo(0, y); } }
-    if (chegou.length && document.hidden) avisaMsg(chegou);
+    if (chegou.length) { if (longe) avisaMsg(chegou); else { const f = chegou.filter(m => !(naConv() && m.de === CONV)); if (f.length) { toast('Mensagem nova de ' + [...new Set(f.map(m => nomeUsr(m.de)))].join(', '), 6000); bipe(); } } }
     if (Object.keys(c.lidas).length) msgDenovo = true;
   } catch (e) { /* sem conexão ou servidor ocupado: tenta de novo no próximo ciclo; a sessão expirada é tratada na sincronização */ }
   finally { msgRoda = false; if (msgDenovo) { msgDenovo = false; setTimeout(trocaMsg, 400); } }
 }
 function pintaNMsg() { const el = $('#nMsg'), n = nNovas(); if (el) { el.textContent = n; el.hidden = !n; } }
 async function avisaMsg(l) {   // aviso do aparelho, só com o nome de quem mandou: o texto não aparece na tela bloqueada
-  try { if (!('Notification' in window) || Notification.permission !== 'granted') return; const nomes = [...new Set(l.map(m => nomeUsr(m.de)))].join(', '), reg = await navigator.serviceWorker.getRegistration(), o = { body: l.length === 1 ? 'Você tem uma mensagem nova.' : `Você tem ${l.length} mensagens novas.`, icon: 'img/icon-192.png', tag: 'romseg-msg', renotify: true };
-    if (reg) await reg.showNotification('Mensagem de ' + nomes, o); } catch (e) { }
+  const nomes = [...new Set(l.map(m => nomeUsr(m.de)))].join(', '); bipe();
+  return mostraAviso('Mensagem de ' + nomes, l.length === 1 ? 'Você tem uma mensagem nova.' : `Você tem ${l.length} mensagens novas.`);
 }
+/* devolve '' se o aparelho aceitou mostrar, ou o motivo */
+async function mostraAviso(tit, body) {
+  if (!('Notification' in window)) return 'sem'; if (Notification.permission !== 'granted') return Notification.permission;
+  const o = { body, icon: 'img/icon-192.png', tag: 'romseg-msg', renotify: true };
+  try { const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null; if (reg && reg.active) await reg.showNotification(tit, o); else { const n = new Notification(tit, { body, icon: o.icon, tag: o.tag }); n.onclick = () => { window.focus(); n.close(); }; } return ''; } catch (e) { return 'erro'; }
+}
+/* som curto; o navegador só deixa tocar depois que a pessoa usou a página */
+let somMsg = null;
+function bipe() { try { somMsg = somMsg || new (window.AudioContext || window.webkitAudioContext)(); if (somMsg.state === 'suspended') somMsg.resume().catch(() => { }); const t = somMsg.currentTime, o = somMsg.createOscillator(), g = somMsg.createGain(); o.frequency.setValueAtTime(880, t); o.frequency.setValueAtTime(1175, t + .12); g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.18, t + .02); g.gain.exponentialRampToValueAtTime(.0001, t + .32); o.connect(g).connect(somMsg.destination); o.start(t); o.stop(t + .34); } catch (e) { } }
+/* liga os avisos (se ainda não foram liberados), manda um de teste e diz o que conferir quando ele não aparece */
+async function testaAviso() {
+  let r = 'sem'; if ('Notification' in window) { if (Notification.permission === 'default') try { await Notification.requestPermission(); } catch (e) { } r = await mostraAviso('Portal ROMSEG', 'Teste: os avisos de mensagem estão funcionando.'); } bipe();
+  const li = l => `<ol style="padding-left:20px;margin:8px 0 0">${l.map(x => `<li style="margin:6px 0">${x}</li>`).join('')}</ol>`, ios = /iPhone|iPad/.test(navigator.userAgent);
+  const tx = r === '' ? `<p>Mandamos um aviso de teste agora. <b>Apareceu na tela do aparelho?</b></p><p>Se apareceu, está pronto. Se não apareceu, o navegador liberou, mas o aparelho está segurando os avisos:</p>${li(['<b>Windows:</b> Configurações › Sistema › Notificações. Ligue as notificações, ligue a do <b>Google Chrome</b> e desligue o “Não incomodar”.', '<b>Celular Android:</b> Configurações › Apps › Chrome (ou Portal ROMSEG) › Notificações. Deixe permitido.'])}<p style="margin-top:12px">Depois, toque em Testar de novo.</p>`
+    : r === 'denied' ? `<p><b>Os avisos estão bloqueados para este site.</b></p>${li(['Toque no ícone que fica à esquerda do endereço do site.', 'Abra as permissões e mude <b>Notificações</b> para <b>Permitir</b>.', 'Recarregue a página e toque em Testar aviso.'])}`
+    : r === 'default' ? '<p>A permissão não foi confirmada. Toque em Testar de novo e escolha <b>Permitir</b>.</p>'
+    : r === 'sem' ? `<p><b>Este navegador não mostra avisos.</b></p><p>${ios ? 'No iPhone, instale o portal: no Safari, toque em Compartilhar › Adicionar à Tela de Início e abra por lá.' : 'Use o Google Chrome atualizado.'}</p>` : '<p>O aparelho não deixou mostrar o aviso. Recarregue a página e teste de novo.</p>';
+  dialogo(`<h3 style="margin-top:0">Avisos de mensagem</h3>${tx}<p class="hint">O aviso chega em até 1 minuto, com o portal aberto em outra aba, minimizado ou atrás de outra janela. Com o portal fechado, ele não chega.</p><div class="dlgbar"><button id="avF">Fechar</button><button class="pri" id="avT">Testar de novo</button></div>`, fim => { $('#avF').onclick = () => { fim(); if (naConv()) { const t = $('#msP'); if (t) t.textContent = rotAviso(); } }; $('#avT').onclick = () => { fim(); testaAviso(); }; });
+}
+const rotAviso = () => 'Notification' in window && Notification.permission === 'granted' ? 'Testar aviso' : 'Avisar neste aparelho';
 /* marca como lidas as mensagens da conversa aberta */
 function leuConv(id) { const c = convD(), l = Object.values(c.msgs).filter(m => m.de === id && m.para === S.user.id && !m.lida); if (!l.length) return false; c.lidas[id] = l.reduce((a, m) => m.quando > a ? m.quando : a, c.lidas[id] || ''); l.forEach(m => { m.lida = new Date().toISOString(); }); return true; }
 const horaMsg = t => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }), diaMsg = t => { const d = diaLocal(t), n = difDias(d, hoje()); return n === 0 ? 'Hoje' : n === 1 ? 'Ontem' : fmtD(d); };
@@ -5062,11 +5083,10 @@ async function mensagens(id) {
 function telaMsg() {
   VIEW = telaMsg; SUJO = false; menu('msg'); $('#empTopo').textContent = 'Mensagens'; const p = CONV && S.usuarios.find(x => x.id === CONV); if (!p) CONV = '';
   if ($('#msT') && $('#msT').dataset.c === CONV && $('#msR')) { listaMsg(); return fioMsg(); }   // atualização de fundo: não mexe no que está sendo escrito
-  const pede = 'Notification' in window && Notification.permission === 'default';
-  $('#view').innerHTML = `<div class="cab ${CONV ? 'so-desk' : ''}"><div><small>Conversa direta com a equipe</small><h1>Mensagens</h1></div>${pede ? '<div class="cbtns"><button id="msP">Avisar neste aparelho</button></div>' : ''}</div>
+  $('#view').innerHTML = `<div class="cab ${CONV ? 'so-desk' : ''}"><div><small>Conversa direta com a equipe</small><h1>Mensagens</h1></div><div class="cbtns"><button id="msP">${rotAviso()}</button></div></div>
    <div class="msg ${CONV ? 'aberta' : ''}"><div class="msl" id="msL"></div><div class="msc">${p ? `<div class="mst"><button class="sm so-cel" id="msV" aria-label="Voltar às conversas"><em class="i i-volta"></em></button><b>${esc(p.nome)}</b><span class="hint">${esc(p.perfil)}</span></div><div class="msf" id="msF" role="log" aria-live="polite"></div>
     ${p.ativo === 'Sim' ? `<div id="msX" class="msx"></div><form class="mse" id="msR">${S.versaoServ >= 34 ? '<label class="btn" title="Anexar arquivo"><em class="i i-clipe"></em><input type="file" id="msA" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx" aria-label="Anexar arquivo" hidden></label>' : ''}<textarea id="msT" data-c="${esc(CONV)}" rows="1" maxlength="2000" placeholder="Escreva para ${esc(p.nome.split(' ')[0])}" aria-label="Mensagem para ${esc(p.nome)}">${esc(RASM[CONV] || '')}</textarea><button class="pri">Enviar</button></form>` : '<p class="hint" style="padding:12px 16px;margin:0">Esta pessoa não usa mais o portal.</p>'}` : '<div class="empty" style="border:0">Escolha uma pessoa para conversar.<br>Só você e ela veem as mensagens no portal.</div>'}</div></div>`;
-  listaMsg(); if ($('#msP')) $('#msP').onclick = async () => { try { const v = await Notification.requestPermission(); toast(v === 'granted' ? 'Avisos ligados neste aparelho' : 'Os avisos não foram liberados no navegador.', 4000); } catch (e) { } telaMsg(); };
+  listaMsg(); $('#msP').onclick = testaAviso;
   if (!p) return window.scrollTo(0, 0);
   if (leuConv(CONV)) { guardaConv(); pintaNMsg(); trocaMsg(); } listaMsg(); fioMsg(true); if ($('#msV')) $('#msV').onclick = () => { CONV = ''; telaMsg(); };
   const t = $('#msT'); if (!t) return; const alt = () => { t.style.height = 'auto'; t.style.height = Math.min(140, t.scrollHeight + 2) + 'px'; }; alt();
