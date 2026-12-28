@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 38;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 39;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 30;              // sem usar por 30 dias, precisa entrar de novo; cada uso renova
 const TENTATIVAS = 5, MIN_BLOQUEIO = 15;   // senha errada: 5 tentativas e o usuário fica 15 minutos bloqueado
@@ -45,7 +45,7 @@ const PERFIS = ['Administrador', 'Técnico', 'Secretária', 'Cliente'];
 /* O que cada perfil pode fazer. Vamos ajustando aos poucos.
    editar: true = qualquer registro | 'proprios' = só os que ele criou
    interno: controle de validades da própria Romseg (ASO, equipamentos, contratos, treinamentos); os técnicos nem recebem esses dados
-   trei: treinamentos (turmas, participantes, validades); os técnicos só consultam
+   trei: treinamentos (turmas, participantes, validades); os técnicos ('ver') só consultam as turmas, mas dentro da empresa alteram matriz, funcionários e validades
    tar: 'psico' = a secretária acompanha os processos, conclui as etapas em que é a responsável, comenta, anexa e recebe só as pendências ligadas a tarefas
    tar: processos por etapas (PGR e os tipos criados pelo administrador), com o formulário de campo e o que o cliente responde pelo link
    sol: pede visita, treinamento, PGR ou medição; quem aloca no cronograma (ou recusa) é o administrador
@@ -785,10 +785,14 @@ const midiaDoCliente_ = (u, registro) => empresasDe_(u).some(e => ['cmp-', 'exi-
    dados.k: turma | hist (feito antes do portal) | cfg (como a empresa é acompanhada) | curso e instrutor (empresa '*').
    Administrador e secretária lançam; técnicos consultam; clientes não recebem. */
 function salvarTreinamento_(u, o, ex, todos) {
-  if (PERM[u.perfil].trei !== true) throw Error('Sem permissão.');
+  const pTr = PERM[u.perfil].trei; if (pTr !== true && pTr !== 'ver') throw Error('Sem permissão.');
   if (ex && (o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
   const d = o.dados || {}, dia = x => /^\d{4}-\d{2}-\d{2}$/.test(x || ''), geral = d.k === 'curso' || d.k === 'instrutor'; let ant = {};
   if (ex) { try { ant = JSON.parse(ex.json || '{}'); } catch (e) { } }
+  if (pTr === 'ver' && ['matriz', 'pessoas', 'cfg', 'hist'].indexOf(d.k) < 0) {   // técnico: no cadastro geral, só inclui curso novo ou define a validade dele
+    const sem = x => { const c = JSON.parse(JSON.stringify(x)); delete c.meses; return JSON.stringify(Object.keys(c).sort().map(k => [k, c[k]])); };
+    if (d.k !== 'curso' || (ex && (ex.excluido === 'Sim' || sem(ant) !== sem(d)))) throw Error('Sem permissão.');
+  }
   if (['turma', 'hist', 'cfg', 'curso', 'instrutor', 'matriz', 'pessoas'].indexOf(d.k) < 0 || (ex && ant.k !== d.k)) throw Error('Tipo de registro inválido.');
   if (geral !== (o.empresa === '*')) throw Error('Empresa inválida.');
   if (geral && !String(d.nome || '').trim()) throw Error('Informe o nome.');
@@ -1548,7 +1552,8 @@ function excluirRegistro_(u, id, todos) {
   if (ehCliente_(u)) throw Error('Sem permissão para excluir.');
   const ex = todos.find(x => x.id === id);
   if (!ex) return { obj: null };
-  if (!(PERM[u.perfil].excluir || (ex.modulo === 'agenda' && PERM[u.perfil].agenda === true) || (ex.modulo === 'interno' && PERM[u.perfil].interno) || (ex.modulo === 'campanha' && PERM[u.perfil].trei === true) || (ex.modulo === 'riorasc' && ex.criadoPorId === u.id) || ((ex.modulo === 'pgrcampo' || ex.modulo === 'pgrentrev') && PERM[u.perfil].tar === true && ex.criadoPorId === u.id))) throw Error('Sem permissão para excluir.');
+  const lancTr = ex.modulo === 'treinamento' && PERM[u.perfil].trei && /"k":"hist"/.test(ex.json);   // treinamento já realizado, lançado dentro da empresa
+  if (!(PERM[u.perfil].excluir || lancTr || (ex.modulo === 'agenda' && PERM[u.perfil].agenda === true) || (ex.modulo === 'interno' && PERM[u.perfil].interno) || (ex.modulo === 'campanha' && PERM[u.perfil].trei === true) || (ex.modulo === 'riorasc' && ex.criadoPorId === u.id) || ((ex.modulo === 'pgrcampo' || ex.modulo === 'pgrentrev') && PERM[u.perfil].tar === true && ex.criadoPorId === u.id))) throw Error('Sem permissão para excluir.');
   ex.excluido = 'Sim'; ex.atualizado = agora_(); ex.atualizadoPor = u.login;
   write_('Registros', ex._row, ex);
   log_(u, 'excluiu registro', ex.modulo + ' ' + id);
