@@ -4622,7 +4622,7 @@ const opQual = (l, id) => l.map((x, i) => `<option value="${esc(x.id)}" ${x.id =
 function blocoQual(d, on, k) {
   const um = (tit, l, id, c) => l.length > 1 && on ? `<div class="f"><label for="${c}${k}">${tit}</label><select id="${c}${k}" data-qt="${c}">${opQual(l, id)}</select></div>` : '';
   const a = um('Qualificação do responsável técnico', qualsDe((regRT() || { dados: {} }).dados), rtQTurma(d), 'rtQ'), i = instrutores().find(x => x.id === d.instrutor), b = i && i !== regRT() ? um('Qualificação do instrutor', qualsDe(i.dados), d.insQ, 'insQ') : '';
-  return a || b ? `<div class="duo" style="max-width:820px">${a}${b}</div><p class="hint" style="margin-top:-4px">A troca vale só para esta turma, na lista e no certificado.</p>` : '';
+  return a || b ? `<div class="duo" style="max-width:820px">${a}${b}</div><p class="hint" style="margin-top:6px">A troca vale só para esta turma, na lista e no certificado.</p>` : '';
 }
 /* qualificação e registro em linhas, sem repetir o que já está nas linhas livres do certificado */
 const credInstr = (i, ja = '') => { const tem = norm(ja), n = t => norm(String(t)).replace(/\s+/g, ' ').trim(); return [i.qualif && !tem.includes(n(i.qualif)) && i.qualif.split('\n').join(' '), i.reg && !(tem + n(i.qualif || '')).includes(n(i.reg)) && 'Registro: ' + i.reg].filter(Boolean); };
