@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.23.9';
+const VERSAO_APP = '0.23.10';
 const VERSAO_SERVIDOR = 40;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -4614,7 +4614,11 @@ const regRT = () => instrutores().find(x => mesmoNome(x.dados.nome, RESP_TEC));
 const qualsDe = d => (d.quals || []).length ? d.quals : d.qualif || d.reg ? [{ id: 'q1', q: d.qualif || '', reg: d.reg || '' }] : [];
 const comQual = (d, id) => { const l = qualsDe(d), x = l.find(y => y.id === id) || l[0] || {}; return Object.assign({}, d, { qualif: x.q || '', reg: x.reg || '' }); };
 const nomeQual = x => [x.q, x.reg && 'Registro: ' + x.reg].filter(Boolean).join(' – ');
-const respTec = id => { const d = (regRT() || { dados: {} }).dados, x = comQual(d, id === 'cipa' ? d.cipaQ : id); return { nome: RESP_TEC, qualif: x.qualif, reg: x.reg }; };
+/* RG e CPF só saem no certificado se a pessoa quiser (verRg, verCpf). Sem escolha feita: instrutor mostra, como sempre foi; responsável técnico não */
+const verDoc = (d, k) => typeof d[k] === 'boolean' ? d[k] : !mesmoNome(d.nome, RESP_TEC);
+const docsCert = d => ({ rg: d.rg && verDoc(d, 'verRg') ? d.rg : '', cpf: d.cpf && verDoc(d, 'verCpf') ? d.cpf : '' });
+const linDoc = x => [x.rg && 'RG ' + x.rg, x.cpf && 'CPF ' + x.cpf].filter(Boolean).join(' · ');
+const respTec = id => { const d = (regRT() || { dados: {} }).dados, x = comQual(d, id === 'cipa' ? d.cipaQ : id); return Object.assign({ nome: RESP_TEC, qualif: x.qualif, reg: x.reg }, docsCert(Object.assign({}, d, { nome: RESP_TEC }))); };
 const rtQTurma = d => d.rtQ || (curso(d.cursoId) || { dados: {} }).dados.rtQ || '';
 const insTurma = d => comQual((instrutores().find(x => x.id === d.instrutor) || { dados: { nome: d.instrutorNome } }).dados, d.insQ);
 const opQual = (l, id) => l.map((x, i) => `<option value="${esc(x.id)}" ${x.id === id || (!i && !l.some(y => y.id === id)) ? 'selected' : ''}>${esc(nomeQual(x))}</option>`).join('');
@@ -4627,7 +4631,7 @@ function blocoQual(d, on, k) {
 /* qualificação e registro em linhas, sem repetir o que já está nas linhas livres do certificado */
 const credInstr = (i, ja = '') => { const tem = norm(ja), n = t => norm(String(t)).replace(/\s+/g, ' ').trim(); return [i.qualif && !tem.includes(n(i.qualif)) && i.qualif.split('\n').join(' '), i.reg && !(tem + n(i.qualif || '')).includes(n(i.reg)) && 'Registro: ' + i.reg].filter(Boolean); };
 const txtInstr = (nome, i) => [nome].concat(credInstr(i)).filter(Boolean).join(' – ');
-const fotoCert = r => { const c = (curso(r.dados.cursoId) || { dados: {} }).dados, i = mesmoNome(insTurma(r.dados).nome, RESP_TEC) ? insTurma(Object.assign({}, r.dados, { insQ: rtQTurma(r.dados) })) : insTurma(r.dados); return { c: { nome: c.nome || r.dados.curso, texto: c.texto || 'concluiu o treinamento de', nomeCert: c.nomeCert || '', blocos: c.blocos || [] }, ins: { nome: i.nome, papel: i.papel || '', rg: i.rg || '', cpf: i.cpf || '', qualif: i.qualif || '', reg: i.reg || '' }, rt: respTec(rtQTurma(r.dados)), venc: vencTr(r.dados) }; };
+const fotoCert = r => { const c = (curso(r.dados.cursoId) || { dados: {} }).dados, i = mesmoNome(insTurma(r.dados).nome, RESP_TEC) ? insTurma(Object.assign({}, r.dados, { insQ: rtQTurma(r.dados) })) : insTurma(r.dados); return { c: { nome: c.nome || r.dados.curso, texto: c.texto || 'concluiu o treinamento de', nomeCert: c.nomeCert || '', blocos: c.blocos || [] }, ins: { nome: i.nome, papel: i.papel || '', rg: docsCert(i).rg, cpf: docsCert(i).cpf, qualif: i.qualif || '', reg: i.reg || '' }, rt: respTec(rtQTurma(r.dados)), venc: vencTr(r.dados) }; };
 async function reimprime(r, quem) { const as = await assCert(r); if (as !== null) await pdfCert(r, quem, as, true); }
 function trData(r, grava) {
   const d = r.dados, sol = S.registros.find(x => x.id === d.sol && !x.excluido), muda = sol && stSol(sol) === 'Pendente' && (isAdm() || sol.criadoPorId === S.user.id);
@@ -4813,7 +4817,7 @@ function trInstr() {
 function instrForm(r, nome) {
   const d = r ? r.dados : { nome: nome || '', papel: nome ? '' : 'Coordenador do Curso', qualif: '', reg: '', rg: '', cpf: '', usuario: '' }, trava = !isAdm() && !!d.usuario; let nova = null;
   const qs = JSON.parse(JSON.stringify(qualsDe(d))); if (!qs.length) qs.push({ id: uid(), q: '', reg: '' }); let cq = d.cipaQ || qs[0].id;
-  dialogo(`<h3 style="margin-top:0">${mesmoNome(d.nome, RESP_TEC) ? 'Responsável técnico' : 'Instrutor'}</h3><div class="in2"><div class="f"><label for="iA">Nome completo *</label><input id="iA" value="${esc(d.nome)}" ${mesmoNome(d.nome, RESP_TEC) ? 'readonly' : ''}></div><div class="f"><label>Linhas abaixo da assinatura, no certificado</label><textarea id="iB" rows="3" placeholder="Ex.: Coordenador do Curso&#10;Instrutor APH e PCI">${esc(d.papel)}</textarea></div><div class="duo"><div class="f"><label>RG</label><input id="iR" value="${esc(d.rg)}"></div><div class="f"><label>CPF</label><input id="iC" value="${esc(d.cpf)}"></div></div>
+  dialogo(`<h3 style="margin-top:0">${mesmoNome(d.nome, RESP_TEC) ? 'Responsável técnico' : 'Instrutor'}</h3><div class="in2"><div class="f"><label for="iA">Nome completo *</label><input id="iA" value="${esc(d.nome)}" ${mesmoNome(d.nome, RESP_TEC) ? 'readonly' : ''}></div><div class="f"><label>Linhas abaixo da assinatura, no certificado</label><textarea id="iB" rows="3" placeholder="Ex.: Coordenador do Curso&#10;Instrutor APH e PCI">${esc(d.papel)}</textarea></div><div class="duo"><div class="f"><label>RG</label><input id="iR" value="${esc(d.rg)}"><label class="hint" style="display:flex;gap:7px;align-items:center;margin-top:6px"><input type="checkbox" id="iVR" style="width:auto" ${verDoc(d, 'verRg') ? 'checked' : ''}> Mostrar no certificado</label></div><div class="f"><label>CPF</label><input id="iC" value="${esc(d.cpf)}"><label class="hint" style="display:flex;gap:7px;align-items:center;margin-top:6px"><input type="checkbox" id="iVC" style="width:auto" ${verDoc(d, 'verCpf') ? 'checked' : ''}> Mostrar no certificado</label></div></div>
     <div class="f" id="iQs"><label>Qualificações</label><div id="iL"></div><button type="button" class="sm" id="iMais" style="margin-top:12px">+ Qualificação</button><span class="hint" style="display:block;margin-top:8px">${mesmoNome(d.nome, RESP_TEC) ? 'Em cada curso você escolhe qual delas sai na lista de presença e no certificado. Curso sem escolha usa a primeira. A assinatura que sai nos certificados é a que você cadastrou em Minha assinatura.' : 'Saem na lista de presença e no certificado. A primeira é a principal; na turma dá para trocar.'}</span></div>${isAdm() ? '' : '<div hidden>'}<div class="f"><label>Usuário do portal</label><select id="iU"><option value="">Não usa o portal</option>${S.usuarios.filter(u => u.ativo === 'Sim' && u.perfil !== 'Cliente').map(u => `<option value="${esc(u.id)}" ${u.id === d.usuario ? 'selected' : ''}>${esc(u.nome)}</option>`).join('')}</select></div>${isAdm() ? '' : '</div>'}<div class="f" id="iZ"><label>Assinatura para os certificados</label><div class="sigprev" id="iP"><span class="hint">${d.ass ? 'Assinatura cadastrada' : 'Nenhuma assinatura cadastrada'}</span></div><div class="cbtns" style="margin-top:8px"><label class="btn sm"><em class="i i-imagem"></em> Escolher imagem<input type="file" id="iF" accept="image/*" hidden></label>${d.ass ? '<button type="button" class="sm dan" id="iK">Remover</button>' : ''}</div><span class="hint">Foto ou imagem em fundo branco. Cadastre só com a autorização do instrutor.</span></div><p class="hint" id="iY">Sai nos certificados a assinatura que a própria pessoa cadastrou em Minha assinatura.</p></div>
    <div class="dlgbar">${r && isAdm() ? '<button class="dan" id="iE">Excluir</button><div style="flex:1"></div>' : ''}<button id="iX">${trava ? 'Fechar' : 'Cancelar'}</button>${trava ? '' : '<button class="pri" id="iS">Salvar</button>'}</div>`, fim => {
     const des = () => { if (!qs.some(x => x.id === cq)) cq = qs[0].id;
@@ -4826,7 +4830,7 @@ function instrForm(r, nome) {
     $('#iF').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; if (!navigator.onLine) return toast('Para cadastrar a assinatura é preciso estar conectado.'); try { nova = await preparaAssinatura(f); $('#iP').innerHTML = `<img src="${nova}" alt="Nova assinatura">`; } catch (x) { toast(x.message, 5000); } };
     if ($('#iK')) $('#iK').onclick = () => { nova = ''; $('#iP').innerHTML = '<span class="hint">Será removida ao salvar</span>'; };
     $('#iX').onclick = () => fim(); if ($('#iE')) $('#iE').onclick = async () => { fim(); if (await confirma('Excluir este instrutor?', 'Excluir')) { await excluirRegistro(r); trTela(); } };
-    $('#iS').onclick = async () => { const n = { k: 'instrutor', nome: $('#iA').value.trim(), papel: $('#iB').value.trim(), rg: $('#iR').value.trim(), cpf: fmtCpf($('#iC').value), usuario: $('#iU').value }; if (!n.nome) return toast('Informe o nome.');
+    $('#iS').onclick = async () => { const n = { k: 'instrutor', nome: $('#iA').value.trim(), papel: $('#iB').value.trim(), rg: $('#iR').value.trim(), cpf: fmtCpf($('#iC').value), verRg: $('#iVR').checked, verCpf: $('#iVC').checked, usuario: $('#iU').value }; if (!n.nome) return toast('Informe o nome.');
       const l = qs.map(x => ({ id: x.id, q: x.q.replace(/\s+/g, ' ').trim(), reg: x.reg.trim() })).filter(x => x.q || x.reg); if (l.some(x => !x.q)) return toast('Informe a qualificação de cada número de registro.', 4000);
       n.quals = l; n.qualif = (l[0] || {}).q || ''; n.reg = (l[0] || {}).reg || ''; n.cipaQ = l.some(x => x.id === cq) ? cq : ''; n.ass = d.ass || ''; const rec = await salvarRegistro('treinamento', r ? r.id : null, hoje(), n, '*'); fim(); if (nova !== null && !n.usuario) { await esperarSync(); await sincronizar(); await esperarSync(); try { await call('Salvando assinatura…', 'salvarAssinaturaInstrutor', S.token, rec.id, nova.split(',')[1] || ''); await sincronizar(); await esperarSync(); } catch (e) { return trTela(); } } toast('Instrutor salvo'); trTela(); };
   });
@@ -4915,11 +4919,11 @@ async function geraCert(x) {
     f('Sans', 10.5, CERT.suave); if (x.cidadeData) pdf.text(lp(x.cidadeData), px, y + 14);
     // assinaturas: participante e instrutor
     const rt = x.rt && !mesmoNome(x.rt.nome, x.instrutor.nome) ? x.rt : null, la = rt ? 180 : 246, ay = 484, a1 = px, a2 = rt ? px + (lg - la) / 2 : W - 50 - la, bloco = (ax, nome, linhas) => { linha(ax, ay, ax + la, ay, CERT.texto, .7); let z = 10.5; for (; z > 5.5; z -= .25) { f('SansB', z, CERT.texto); if (larg(lp(nome)) <= la) break; } pdf.text(lp(nome), ax + la / 2, ay + 14, { align: 'center' }); f('Sans', 8.5, CERT.suave);
-      linhas.filter(Boolean).flatMap(t => pdf.splitTextToSize(lp(t), la)).slice(0, 6).forEach((t, i) => pdf.text(t, ax + la / 2, ay + 26 + i * 11, { align: 'center' })); };
+      linhas.filter(Boolean).flatMap(t => pdf.splitTextToSize(lp(t), la)).slice(0, 7).forEach((t, i) => pdf.text(t, ax + la / 2, ay + 26 + i * 11, { align: 'center' })); };
     const firma = (src, ax, id) => { if (!src) return; const im = pdf.getImageProperties(src), k = Math.min(Math.min(170, la) / im.width, 58 / im.height); pdf.addImage(src, 'PNG', ax + la / 2 - im.width * k / 2, ay + 3 - im.height * k, im.width * k, im.height * k, id, 'FAST'); };
     firma(x.assinatura || (x.rt && !rt ? x.assRt : ''), a2, 'assinatura'); if (rt) firma(x.assRt, W - 50 - la, 'assinaturaRT');
     bloco(a1, nm, ['Participante', [p.rg && 'RG ' + p.rg, p.cpf && 'CPF ' + p.cpf].filter(Boolean).join(' · ')]); bloco(a2, x.instrutor.nome || '', (x.rt && !rt ? ['Instrutor e responsável técnico'] : []).concat(x.instrutor.linhas));
-    if (rt) bloco(W - 50 - la, rt.nome, ['Responsável técnico'].concat(credInstr(rt)));
+    if (rt) bloco(W - 50 - la, rt.nome, ['Responsável técnico'].concat(credInstr(rt), linDoc(rt)));
     /* verso */
     pdf.addPage('a4', 'landscape'); rodape(); f('Kanit', 26, CERT.verde); pdf.text(bl.length ? 'Conteúdo programático' : 'Dados do treinamento', M - 1, 64); pdf.addImage(logo, 'PNG', W - M - 101, 42, 101, 24, 'logo', 'FAST');
     let tt = lp(x.titulo); f('Sans', 10.5, CERT.suave); pdf.text(pdf.splitTextToSize(tt, 640)[0], M, 87); linha(M, 101, W - M, 101);
@@ -4970,7 +4974,7 @@ async function certCipa(d) {
       trechos: [['participou do', 0], ['Treinamento para membros da CIPA', 1], ['– Comissão Interna de Prevenção de Acidentes e de Assédio, conforme a NR-5, realizado ' + (varios ? `de ${fmtD(tr.ini)} a ${fmtD(tr.fim)}` : 'em ' + fmtD(tr.ini)) + ', com carga horária de', 0], [`${tr.carga} horas,`, 1], ['na empresa', 0], [`${e.razao || nomeEmp(e)}${d.primeira ? '' : ' – Gestão ' + d.gestao}.`, 1]],
       periodo: varios ? `${fmtD(tr.ini)} a ${fmtD(tr.fim)}` : fmtD(tr.ini), carga: tr.carga ? tr.carga + ' horas' : '', local: tr.local, cidadeData: dataCert((d.edital || {}).cidade, varios ? tr.fim : tr.ini),
       blocos: [{ t: '', i: String(tr.conteudo || '').split('\n').map(t => { t = t.trim().replace(/^[a-z]\)\s*/i, '').replace(/[;.]$/, ''); return t.charAt(0).toUpperCase() + t.slice(1); }).join('\n') }],
-      rt: respTec('cipa'), assRt: srt, instrutor: { nome: tr.instrutor || '', linhas: ['Instrutor(a)'].concat(String(ins.papel || '').split('\n').filter(t => !/^\s*instrutor(a|\(a\))?\s*$/i.test(t)), credInstr(ins, ins.papel)) } });
+      rt: respTec('cipa'), assRt: srt, instrutor: { nome: tr.instrutor || '', linhas: ['Instrutor(a)'].concat(String(ins.papel || '').split('\n').filter(t => !/^\s*instrutor(a|\(a\))?\s*$/i.test(t)), credInstr(ins, ins.papel), linDoc({ rg: ins.verRg === true && ins.rg, cpf: ins.verCpf === true && ins.cpf })) } });
     toast(`${ps.length} certificado(s) gerado(s)`, 5000); return true;
   } catch (x) { toast(x.message || 'Erro ao gerar os certificados', 6000); return false; } finally { busy(false); }
 }
