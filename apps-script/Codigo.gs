@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 41;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 42;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 30;              // sem usar por 30 dias, precisa entrar de novo; cada uso renova
 const TENTATIVAS = 5, MIN_BLOQUEIO = 15;   // senha errada: 5 tentativas e o usuário fica 15 minutos bloqueado
@@ -614,7 +614,8 @@ function salvarRegistro_(u, o, todos) {
     if (!Array.isArray(d.anexos) || d.anexos.length > 10) throw Error('São até 10 arquivos por registro.');
   }
   if (ex) {
-    if (!(perm.editar === true || (perm.editar === 'proprios' && (ex.criadoPorId ? ex.criadoPorId === u.id : ex.criadoPor === u.login))) && !soMinhasAcoes_(u, ex, o) && !soMaisArquivos_(u, ex, o)) throw Error('Sem permissão para alterar este registro.');
+    const valSec = ex.modulo === 'validade' && perm.trei === true && ex.excluido !== 'Sim';   // a secretária corrige qualquer lançamento do controle de validades
+    if (!(perm.editar === true || valSec || (perm.editar === 'proprios' && (ex.criadoPorId ? ex.criadoPorId === u.id : ex.criadoPor === u.login))) && !soMinhasAcoes_(u, ex, o) && !soMaisArquivos_(u, ex, o)) throw Error('Sem permissão para alterar este registro.');
     // conflito: alguém salvou depois da versão que este aparelho editou
     if ((o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
   } else if (!perm.lancar) throw Error('Sem permissão para lançar.');

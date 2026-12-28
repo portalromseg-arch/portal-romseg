@@ -3,8 +3,8 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.23.16';
-const VERSAO_SERVIDOR = 41;   // versão do Codigo.gs que este app espera
+const VERSAO_APP = '0.23.17';
+const VERSAO_SERVIDOR = 42;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -4258,7 +4258,7 @@ function validadeForm(nome, editId) {
   // arquivos: qualquer pessoa da equipe acrescenta; só quem pode corrigir o registro retira. Os novos sobem ao salvar.
   let anx = (d.anexos || []).slice(), novos = [];
   const podeAnx = !ehCliente() && perm().lancar;
-  const pode = ed ? podeEditar(ed) : perm().lancar, vp = ed ? null : (validadesDe(S.empresaId).find(x => x.doc.nome === nome) || {}).posse;
+  const pode = ed ? podeEditar(ed) || (perm().trei === true && S.versaoServ >= 42) : perm().lancar, vp = ed ? null : (validadesDe(S.empresaId).find(x => x.doc.nome === nome) || {}).posse;
   $('#view').innerHTML = topo(doc.nome) + `${vp ? `<div class="aviso">Data atualizada pelo processo da CIPA: posse da gestão <b>${esc(vp.gestao)}</b> em <b>${fmtD(vp.data)}</b>, com mandato até <b>${fmtD(vp.fim)}</b>. Não é preciso registrar aqui.</div>` : ''}<form id="fV"><div class="sec"><h2>${ed ? 'Corrigir registro' : 'Registrar emissão'}</h2><div class="in">
    <div class="c12 hint">${esc(nomeEmp(empresa(S.empresaId)))} · ${doc.meses ? `Validade de ${doc.meses} meses: o vencimento é calculado pela data de emissão.` : 'Validade indeterminada.'}</div>
    <div class="f c4"><label>Data de emissão *</label><input type="date" name="emissao" value="${esc(d.emissao)}"></div>
@@ -4268,7 +4268,7 @@ function validadeForm(nome, editId) {
    <div class="f c12"><div class="opts"><label><input type="checkbox" name="naoAplica" ${d.naoAplica ? 'checked' : ''}>Este documento não se aplica a esta empresa</label>${podeAnx ? '<label id="vL"><em class="i i-clipe"></em> Anexar documento ou imagem<input type="file" id="vF" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" multiple hidden></label>' : ''}</div><div id="vA" style="margin-top:8px"></div></div>
   </div></div>
   <div class="formbar">${ed && perm().excluir ? '<button type="button" class="dan" id="bDel">Excluir registro</button>' : ''}<div style="flex:1"></div><button type="button" id="bV">Voltar</button>${pode || podeAnx ? '<button class="pri">Salvar</button>' : ''}</div></form>
-  ${hist.length ? `<div class="grp">Histórico</div><table class="list"><tbody>${hist.map(r => `<tr class="cl" data-id="${esc(r.id)}"><td>${r.dados.naoAplica ? 'Não se aplica' : 'Emissão ' + fmtD(r.dados.emissao)}${r.dados.vencimento ? ' · vence ' + fmtD(r.dados.vencimento) : ''}<br><span class="hint">${esc(r.criadoPor)}${r.dados.obs ? ' · ' + esc(r.dados.obs) : ''}</span>${(r.dados.anexos || []).map(a => `<br><button type="button" class="lnk" data-va="${esc(a.chave)}" data-nm="${esc(a.nome)}"><em class="i i-clipe"></em> ${esc(a.nome)}</button>`).join('')}</td><td style="text-align:right">${r.id === editId ? '<b>editando</b>' : '<em class="i i-lapis"></em>'}</td></tr>`).join('')}</tbody></table>` : ''}`;
+  ${hist.length ? `<div class="grp">Histórico</div><table class="list"><tbody>${hist.map(r => `<tr class="cl" data-id="${esc(r.id)}"><td>${r.dados.naoAplica ? 'Não se aplica' : 'Emissão ' + fmtD(r.dados.emissao)}${r.dados.vencimento ? ' · vence ' + fmtD(r.dados.vencimento) : ''}<br><span class="hint">${esc(r.criadoPor)}${r.atualizadoPor && r.atualizadoPor !== r.criadoPor ? ' · alterado por ' + esc(r.atualizadoPor) : ''}${r.dados.obs ? ' · ' + esc(r.dados.obs) : ''}</span>${(r.dados.anexos || []).map(a => `<br><button type="button" class="lnk" data-va="${esc(a.chave)}" data-nm="${esc(a.nome)}"><em class="i i-clipe"></em> ${esc(a.nome)}</button>`).join('')}</td><td style="text-align:right">${r.id === editId ? '<b>editando</b>' : '<em class="i i-lapis"></em>'}</td></tr>`).join('')}</tbody></table>` : ''}`;
   const f = $('#fV');
   const calc = () => { $('#venc').value = f.naoAplica.checked ? '' : doc.meses && f.emissao.value ? fmtD(addMeses(f.emissao.value, doc.meses)) : doc.meses ? '' : 'Indeterminada'; };
   calc(); f.oninput = () => { SUJO = true; calc(); };
