@@ -3,8 +3,8 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.23.7';
-const VERSAO_SERVIDOR = 39;   // versão do Codigo.gs que este app espera
+const VERSAO_APP = '0.23.8';
+const VERSAO_SERVIDOR = 40;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -4585,7 +4585,7 @@ function trVer(id) {
     cert: async () => { if (!d.confirmadaEm) return toast('Confirme primeiro a data e o instrutor.'); const quem = d.presOkEm ? pr : ps; if (!quem.length) return toast(d.presOkEm ? 'Nenhum presente confirmado.' : 'Lance primeiro os participantes.'); const sc = quem.filter(p => soDig(p.cpf).length !== 11).length;
       const av = [d.presOkEm ? '' : 'As presenças ainda não foram confirmadas: saem certificados de todos os inscritos.', sc ? `${sc} participante(s) sem CPF completo.` : ''].filter(Boolean); if (av.length && !(await confirma(av.join(' ') + ' Emitir assim mesmo?', 'Emitir'))) return;
       const as = await assCert(r); if (as === null) return;
-      if (await pdfCert(r, quem, as)) grava(n => { if (!n.certEm || n.presOkEm) { n.certAntes = !n.presOkEm; } n.certEm = hoje(); n.certPor = S.user.nome; n.snap = fotoCert(r); }); } };
+      if (await pdfCert(r, quem, as)) grava(n => { if (!n.certEm || n.presOkEm) { n.certAntes = !n.presOkEm; } n.certEm = hoje(); n.certPor = S.user.nome; n.snap = fotoCert(r); n.snap.rt.ass = pdfCert.rt; }); } };
   $$('[data-ac]').forEach(b => b.onclick = () => AC[b.dataset.ac]());
   $$('[data-rei]').forEach(b => b.onclick = () => reimprime(r, [ps[+b.dataset.rei]])); if ($('#xT')) $('#xT').onclick = e => { e.preventDefault(); reimprime(r, d.presOkEm ? pr : ps); }; ligaAnx();
   $$('[data-xr]').forEach(b => b.onclick = async () => { if (await confirma('Retirar este arquivo da turma? Ele continua no Drive.', 'Retirar')) grava(n => { n.anexos.splice(+b.dataset.xr, 1); }, 'Arquivo retirado'); });
@@ -4797,7 +4797,7 @@ function trInstr() {
 function instrForm(r, nome) {
   const d = r ? r.dados : { nome: nome || '', papel: nome ? '' : 'Coordenador do Curso', qualif: '', reg: '', rg: '', cpf: '', usuario: '' }, trava = !isAdm() && !!d.usuario; let nova = null;
   dialogo(`<h3 style="margin-top:0">${mesmoNome(d.nome, RESP_TEC) ? 'Responsável técnico' : 'Instrutor'}</h3><div class="in2"><div class="f"><label for="iA">Nome completo *</label><input id="iA" value="${esc(d.nome)}" ${mesmoNome(d.nome, RESP_TEC) ? 'readonly' : ''}></div><div class="f"><label>Linhas abaixo da assinatura, no certificado</label><textarea id="iB" rows="3" placeholder="Ex.: Coordenador do Curso&#10;Instrutor APH e PCI">${esc(d.papel)}</textarea></div><div class="duo"><div class="f"><label>RG</label><input id="iR" value="${esc(d.rg)}"></div><div class="f"><label>CPF</label><input id="iC" value="${esc(d.cpf)}"></div></div>
-    <div class="f"><label for="iQ">Qualificação</label><textarea id="iQ" rows="2" placeholder="Ex.: Técnico de Segurança do Trabalho">${esc(d.qualif)}</textarea></div><div class="f"><label for="iG">Número de registro</label><input id="iG" maxlength="60" value="${esc(d.reg)}" placeholder="Ex.: MTE/BA 000000"><span class="hint">Qualificação e registro saem na lista de presença e no certificado.</span></div>${isAdm() ? '' : '<div hidden>'}<div class="f"><label>Usuário do portal</label><select id="iU"><option value="">Não usa o portal</option>${S.usuarios.filter(u => u.ativo === 'Sim' && u.perfil !== 'Cliente').map(u => `<option value="${esc(u.id)}" ${u.id === d.usuario ? 'selected' : ''}>${esc(u.nome)}</option>`).join('')}</select></div>${isAdm() ? '' : '</div>'}<div class="f" id="iZ"><label>Assinatura para os certificados</label><div class="sigprev" id="iP"><span class="hint">${d.ass ? 'Assinatura cadastrada' : 'Nenhuma assinatura cadastrada'}</span></div><div class="cbtns" style="margin-top:8px"><label class="btn sm"><em class="i i-imagem"></em> Escolher imagem<input type="file" id="iF" accept="image/*" hidden></label>${d.ass ? '<button type="button" class="sm dan" id="iK">Remover</button>' : ''}</div><span class="hint">Foto ou imagem em fundo branco. Cadastre só com a autorização do instrutor.</span></div><p class="hint" id="iY">Sai nos certificados a assinatura que a própria pessoa cadastrou em Minha assinatura.</p></div>
+    <div class="f"><label for="iQ">Qualificação</label><textarea id="iQ" rows="2" placeholder="Ex.: Técnico de Segurança do Trabalho">${esc(d.qualif)}</textarea></div><div class="f"><label for="iG">Número de registro</label><input id="iG" maxlength="60" value="${esc(d.reg)}" placeholder="Ex.: MTE/BA 000000"><span class="hint">Qualificação e registro saem na lista de presença e no certificado.${mesmoNome(d.nome, RESP_TEC) ? ' Como responsável técnico, a assinatura que sai nos certificados é a que você cadastrou em Minha assinatura.' : ''}</span></div>${isAdm() ? '' : '<div hidden>'}<div class="f"><label>Usuário do portal</label><select id="iU"><option value="">Não usa o portal</option>${S.usuarios.filter(u => u.ativo === 'Sim' && u.perfil !== 'Cliente').map(u => `<option value="${esc(u.id)}" ${u.id === d.usuario ? 'selected' : ''}>${esc(u.nome)}</option>`).join('')}</select></div>${isAdm() ? '' : '</div>'}<div class="f" id="iZ"><label>Assinatura para os certificados</label><div class="sigprev" id="iP"><span class="hint">${d.ass ? 'Assinatura cadastrada' : 'Nenhuma assinatura cadastrada'}</span></div><div class="cbtns" style="margin-top:8px"><label class="btn sm"><em class="i i-imagem"></em> Escolher imagem<input type="file" id="iF" accept="image/*" hidden></label>${d.ass ? '<button type="button" class="sm dan" id="iK">Remover</button>' : ''}</div><span class="hint">Foto ou imagem em fundo branco. Cadastre só com a autorização do instrutor.</span></div><p class="hint" id="iY">Sai nos certificados a assinatura que a própria pessoa cadastrou em Minha assinatura.</p></div>
    <div class="dlgbar">${r && isAdm() ? '<button class="dan" id="iE">Excluir</button><div style="flex:1"></div>' : ''}<button id="iX">${trava ? 'Fechar' : 'Cancelar'}</button>${trava ? '' : '<button class="pri" id="iS">Salvar</button>'}</div>`, fim => {
     const modo = () => { const u = !!$('#iU').value; $('#iZ').hidden = u; $('#iY').hidden = !u; }; $('#iU').onchange = modo; modo(); if (trava) { $$('#dlgB input,#dlgB textarea').forEach(x => x.disabled = true); $('#iX').onclick = () => fim(); return; }
     if (d.ass && !d.usuario && navigator.onLine) api('assinaturaInstrutor', S.token, { instrutor: r.id }).then(b => { if (b && nova === null && $('#iP')) $('#iP').innerHTML = `<img src="data:image/png;base64,${b}" alt="Assinatura atual">`; }).catch(() => { });
@@ -4892,7 +4892,8 @@ async function geraCert(x) {
     // assinaturas: participante e instrutor
     const rt = x.rt && !mesmoNome(x.rt.nome, x.instrutor.nome) ? x.rt : null, la = rt ? 180 : 246, ay = 484, a1 = px, a2 = rt ? px + (lg - la) / 2 : W - 50 - la, bloco = (ax, nome, linhas) => { linha(ax, ay, ax + la, ay, CERT.texto, .7); let z = 10.5; for (; z > 5.5; z -= .25) { f('SansB', z, CERT.texto); if (larg(lp(nome)) <= la) break; } pdf.text(lp(nome), ax + la / 2, ay + 14, { align: 'center' }); f('Sans', 8.5, CERT.suave);
       linhas.filter(Boolean).flatMap(t => pdf.splitTextToSize(lp(t), la)).slice(0, 6).forEach((t, i) => pdf.text(t, ax + la / 2, ay + 26 + i * 11, { align: 'center' })); };
-    if (x.assinatura) { const im = pdf.getImageProperties(x.assinatura), k = Math.min(Math.min(170, la) / im.width, 58 / im.height); pdf.addImage(x.assinatura, 'PNG', a2 + la / 2 - im.width * k / 2, ay + 3 - im.height * k, im.width * k, im.height * k, 'assinatura', 'FAST'); }
+    const firma = (src, ax, id) => { if (!src) return; const im = pdf.getImageProperties(src), k = Math.min(Math.min(170, la) / im.width, 58 / im.height); pdf.addImage(src, 'PNG', ax + la / 2 - im.width * k / 2, ay + 3 - im.height * k, im.width * k, im.height * k, id, 'FAST'); };
+    firma(x.assinatura || (x.rt && !rt ? x.assRt : ''), a2, 'assinatura'); if (rt) firma(x.assRt, W - 50 - la, 'assinaturaRT');
     bloco(a1, nm, ['Participante', [p.rg && 'RG ' + p.rg, p.cpf && 'CPF ' + p.cpf].filter(Boolean).join(' · ')]); bloco(a2, x.instrutor.nome || '', (x.rt && !rt ? ['Instrutor e responsável técnico'] : []).concat(x.instrutor.linhas));
     if (rt) bloco(W - 50 - la, rt.nome, ['Responsável técnico'].concat(credInstr(rt)));
     /* verso */
@@ -4915,15 +4916,23 @@ async function geraCert(x) {
   pdf.deletePage(1); pdf.save(x.arquivo);
 }
 const dataCert = (cidade, iso) => { if (!dataOk(iso)) return ''; const [an, me, di] = iso.split('-').map(Number), mes = MESES_EXT[me - 1].toLowerCase(); return `${cidade ? cidade + ', ' : ''}${di === 1 ? '1º' : di} de ${mes} de ${an}.`; };
+/* assinatura do responsável técnico: a que ele cadastrou em Minha assinatura, entregue pelo servidor só para certificado. Sem ela, a linha sai em branco */
+async function assRT(a) {
+  if (!navigator.onLine || !(S.versaoServ >= 40)) return '';
+  if (S.registros.some(x => x._pendente)) { await sincronizar(); await esperarSync(); }
+  try { const b = await call('Buscando assinatura…', 'assinaturaResponsavel', S.token, a); return b ? 'data:image/png;base64,' + b : ''; } catch (e) { return ''; }
+}
 async function pdfCert(r, quem, minha, igual) {
   busy(true, 'Gerando certificados…');
   try {
     const d = r.dados, sn = (igual && d.snap) || fotoCert(r), c = sn.c, ins = sn.ins, e = empresa(r.empresa) || {}, ch = +d.carga, cht = Number.isInteger(ch) ? `${String(ch).padStart(2, '0')} (${extenso(ch)})` : String(d.carga).replace('.', ',');
+    // na reimpressão, só assina o que já tinha saído com essa assinatura
+    const srt = sn.rt && (!igual || sn.rt.ass) ? await assRT({ turma: r.id }) : ''; pdfCert.rt = !!srt;
     const tit = (igual && c.nomeCert) || c.nome || d.curso;   // reimpressão sai igual ao que foi emitido
     await geraCert({ arquivo: arqTr(quem.length === 1 ? 'Certificado_' + quem[0].nome : 'Certificados', r), abertura: 'A Romseg certifica que', titulo: tit, pessoas: quem, assinatura: minha,
       trechos: [['colaborador(a) da empresa', 0], [(e.razao || nomeEmp(e)) + ',', 1]].concat(e.cnpj ? [['inscrita no CNPJ', 0], [e.cnpj + ',', 1]] : []).concat([[c.texto || 'concluiu o treinamento de', 0], [tit + ',', 1], [`com carga horária de ${cht} horas/aula${d.dataFim ? `, realizado de ${fmtD(d.data)} a ${fmtD(d.dataFim)}` : ''}.`, 0]]),
       periodo: d.dataFim && d.dataFim !== d.data ? `${fmtD(d.data)} a ${fmtD(d.dataFim)}` : fmtD(d.data), carga: `${String(d.carga).replace('.', ',')} horas`, local: d.local, validade: sn.venc ? fmtD(sn.venc) : '', blocos: c.blocos, cidadeData: dataCert(d.cidade, fimTr(d)),
-      rt: sn.rt, instrutor: { nome: ins.nome, linhas: String(ins.papel || '').split('\n').concat(credInstr(ins, ins.papel), [[ins.rg && 'RG ' + ins.rg, ins.cpf && 'CPF ' + ins.cpf].filter(Boolean).join(' · ')]) } });
+      rt: sn.rt, assRt: srt, instrutor: { nome: ins.nome, linhas: String(ins.papel || '').split('\n').concat(credInstr(ins, ins.papel), [[ins.rg && 'RG ' + ins.rg, ins.cpf && 'CPF ' + ins.cpf].filter(Boolean).join(' · ')]) } });
     toast(`${quem.length} certificado(s) gerado(s)${minha ? '' : '. A assinatura do instrutor fica em branco para assinar'}`, 6000); return true;
   } catch (x) { toast(x.message || 'Erro ao gerar os certificados', 6000); return false; } finally { busy(false); }
 }
@@ -4931,13 +4940,13 @@ async function pdfCert(r, quem, minha, igual) {
 async function certCipa(d) {
   busy(true, 'Gerando certificados…');
   try {
-    const tr = d.treino, e = empresa(S.empresaId) || {}, ps = membrosCipa(d).filter(m => tr.presentes[m.nome]), quemAss = String(tr.instrutor || '').trim(), sig = quemAss ? (await assDocCipa('certificados', [quemAss], JSON.stringify([d.gestao, e.razao || nomeEmp(e), ps.map(m => m.nome), tr.ini, tr.fim, tr.carga, tr.local, tr.conteudo, tr.instrutor, (d.edital || {}).cidade])))[quemAss] || '' : '', ins = instrPorNome(tr.instrutor), varios = tr.fim && tr.fim !== tr.ini;
+    const tr = d.treino, e = empresa(S.empresaId) || {}, ps = membrosCipa(d).filter(m => tr.presentes[m.nome]), quemAss = String(tr.instrutor || '').trim(), sig = quemAss ? (await assDocCipa('certificados', [quemAss], JSON.stringify([d.gestao, e.razao || nomeEmp(e), ps.map(m => m.nome), tr.ini, tr.fim, tr.carga, tr.local, tr.conteudo, tr.instrutor, (d.edital || {}).cidade])))[quemAss] || '' : '', ins = instrPorNome(tr.instrutor), varios = tr.fim && tr.fim !== tr.ini, srt = d.id ? await assRT({ processo: d.id }) : '';
     await geraCert({ arquivo: nomeArq('Certificados_CIPA', d), titulo: 'Treinamento para membros da CIPA – Comissão Interna de Prevenção de Acidentes e de Assédio (NR-5)', pessoas: ps.map(m => ({ nome: m.nome })),
       assinatura: sig,
       trechos: [['participou do', 0], ['Treinamento para membros da CIPA', 1], ['– Comissão Interna de Prevenção de Acidentes e de Assédio, conforme a NR-5, realizado ' + (varios ? `de ${fmtD(tr.ini)} a ${fmtD(tr.fim)}` : 'em ' + fmtD(tr.ini)) + ', com carga horária de', 0], [`${tr.carga} horas,`, 1], ['na empresa', 0], [`${e.razao || nomeEmp(e)}${d.primeira ? '' : ' – Gestão ' + d.gestao}.`, 1]],
       periodo: varios ? `${fmtD(tr.ini)} a ${fmtD(tr.fim)}` : fmtD(tr.ini), carga: tr.carga ? tr.carga + ' horas' : '', local: tr.local, cidadeData: dataCert((d.edital || {}).cidade, varios ? tr.fim : tr.ini),
       blocos: [{ t: '', i: String(tr.conteudo || '').split('\n').map(t => { t = t.trim().replace(/^[a-z]\)\s*/i, '').replace(/[;.]$/, ''); return t.charAt(0).toUpperCase() + t.slice(1); }).join('\n') }],
-      rt: respTec(), instrutor: { nome: tr.instrutor || '', linhas: ['Instrutor(a)'].concat(String(ins.papel || '').split('\n').filter(t => !/^\s*instrutor(a|\(a\))?\s*$/i.test(t)), credInstr(ins, ins.papel)) } });
+      rt: respTec(), assRt: srt, instrutor: { nome: tr.instrutor || '', linhas: ['Instrutor(a)'].concat(String(ins.papel || '').split('\n').filter(t => !/^\s*instrutor(a|\(a\))?\s*$/i.test(t)), credInstr(ins, ins.papel)) } });
     toast(`${ps.length} certificado(s) gerado(s)`, 5000); return true;
   } catch (x) { toast(x.message || 'Erro ao gerar os certificados', 6000); return false; } finally { busy(false); }
 }
