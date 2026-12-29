@@ -549,3 +549,7 @@ table.mes.mvt{min-width:0}table.mes.mvt th{padding:6px}table.mes.mvt td{height:v
 @media (max-width:900px){.mmes{grid-template-columns:minmax(0,1fr)}.mmes.esc aside{display:none}#vL{max-height:40vh}.mbar{position:sticky;top:0;z-index:5;background:var(--bg)}.mbar select{flex:1 1 100%}
  table.mvt,table.mvt tbody,table.mvt tr{display:block}.mmes:not(.esc) table.mvt thead{display:none}table.mvt thead{display:block}table.mvt thead tr{display:flex}table.mvt thead th{flex:1;border:0;padding:8px 2px}table.mes.mvt td{display:block;height:auto;border-right:0;border-bottom:1px solid var(--bd)!important}table.mes.mvt td.fora{display:none}.mc{height:auto;padding:8px 10px}.mz{min-height:34px}.mv{padding:5px 8px}.mz input{height:38px;font-size:16px}.mvt .so-m{display:inline}}
 @media print{table.mes.mvt td,.mc{height:auto}.mc{min-height:64px;overflow:visible}.mv{break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact;box-shadow:none!important}.mv b{white-space:normal}}
+
+/* ---------- conferência da importação ---------- */
+.impl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 18px;align-items:center;padding:9px 0;border-top:1px solid #edf1ef}.impl small{display:block;color:var(--mut)}.impl select{width:100%;min-width:0}
+@media (max-width:700px){.impl{grid-template-columns:minmax(0,1fr)}}
