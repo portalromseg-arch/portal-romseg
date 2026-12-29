@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.23.22';
+const VERSAO_APP = '0.23.23';
 const VERSAO_SERVIDOR = 44;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -5789,6 +5789,82 @@ function solForm(r, emp, tipoIni, proc) {   // proc: processo que pediu a visita
   });
 }
 
+/* ===================== MONTAR O MÊS =====================
+   Tela do administrador para distribuir as visitas do mês: à esquerda os clientes, por frequência, com quantas visitas já têm;
+   à direita o mês inteiro. Quem distribui é a pessoa: escolhe o cliente e toca nos dias. Nada é alocado sozinho.
+   Grava as mesmas visitas do cronograma semanal (módulo agenda). */
+let MV = { ym: '', emp: '', tec: '', turno: 'Manhã', ft: '', q: '', falta: false, fech: {}, rol: 0 };
+const mesMais = (ym, n) => new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5) - 1 + n, 1)).toISOString().slice(0, 7);
+const uteisMes = (ym, uf) => { const l = []; for (let d = ym + '-01'; d <= fimMes(ym); d = addDias(d, 1)) if (![0, 6].includes(new Date(d + 'T12:00').getDay()) && !ehFeriado(d, uf)) l.push(d); return l; };
+/* quantas visitas o cliente precisa no mês. De bimestral em diante, só quando o prazo cai até o fim do mês */
+function precisaMes(e, ym, v) {
+  const per = e.periodicidade || '';
+  if (per === 'Diária') return { meta: uteisMes(ym, e.uf).length, txt: 'dias úteis, sem os feriados' };
+  const m = metaMes(per, +ym.slice(0, 4), +ym.slice(5)); if (m) return { meta: m, txt: '' };
+  if (!INTERVALO[per]) return { meta: 0, txt: per === 'Sob demanda' ? 'quando o cliente pedir' : '' };
+  const ult = [...((v || {}).real || []), ...((v || {}).prev || [])].map(x => x.data).filter(x => x < ym + '-01').sort().pop();
+  if (!ult) return { meta: 0, txt: 'sem visita anterior no portal' };
+  const px = addDias(ult, INTERVALO[per]); return { meta: px <= fimMes(ym) ? 1 : 0, txt: `última em ${fmtD(ult)}${px <= fimMes(ym) ? '' : ` · próxima perto de ${fmtD(px)}`}` };
+}
+function montaMes() {
+  if (perm().agenda !== true) return mural();
+  const nova = VIEW !== montaMes, foco = document.activeElement && document.activeElement.id === 'vQ' ? $('#vQ').selectionStart : null, y = window.scrollY; if ($('#vL')) MV.rol = $('#vL').scrollTop;
+  VIEW = montaMes; SUJO = false; menu('cal'); $('#empTopo').textContent = 'Montar o mês';
+  const h = hoje(); MV.ym = MV.ym || (+h.slice(8) >= 20 ? mesMais(h.slice(0, 7), 1) : h.slice(0, 7));
+  const ym = MV.ym, ini = ym + '-01', ult = fimMes(ym), sel = empresa(MV.emp), uf = sel ? sel.uf : '', vis = visitasPorEmpresa();
+  const doMes = agenda().filter(r => r.dados.data >= ini && r.dados.data <= ult), ordT = { 'Manhã': 0, 'Dia todo': 1, 'Tarde': 2 };
+  const noDia = d => doMes.filter(r => r.dados.data === d && (!MV.ft || !r.dados.tecnico || r.dados.tecnico === MV.ft)).sort((a, b) => (a.dados.tecnico ? 1 : 0) - (b.dados.tecnico ? 1 : 0) || (ordT[a.dados.turno] ?? 9) - (ordT[b.dados.turno] ?? 9) || nomeUsr(a.dados.tecnico).localeCompare(nomeUsr(b.dados.tecnico)));
+  const tem = id => doMes.filter(r => r.dados.tecnico && r.dados.status !== 'Não realizada' && (r.dados.status === 'Realizada em outra empresa' ? r.dados.empresaRealizada === id : (r.dados.empresas || []).includes(id))).length;
+  const chip = r => { const d = r.dados, meu = sel && (d.empresas || []).includes(sel.id);
+    if (!d.tecnico) return `<div class="mv av" data-mv="${esc(r.id)}">${esc(d.obs || d.local || 'Aviso')}</div>`;
+    return `<div class="mv ${meu ? 'meu' : sel ? 'ou' : ''} ${ehFolga(d) ? 'fo' : ''} ${classeSt(d.status)}" style="${corVar(d.tecnico)}" data-mv="${esc(r.id)}" title="${esc(nomeUsr(d.tecnico) + ' · ' + d.turno)}"><b>${esc(ehFolga(d) ? rotSV(d) : ondeVisita(d))}</b><small>${esc(String(nomeUsr(d.tecnico)).split(' ')[0])} · ${esc(d.turno.toLowerCase())}${ST_ICONE[d.status] ? ' ' + ST_ICONE[d.status].trim() : ''}</small></div>`; };
+  const lista = () => { const q = norm(MV.q).trim(), g = {};
+    S.empresas.filter(e => e.contrato !== 'Suspenso' && (!MV.ft || e.tecnicoResp === MV.ft || q) && (q ? norm([e.fantasia, e.razao, e.codigo].join(' ')).includes(q) : tipoCli(e) !== 'Serviço pontual')).forEach(e => { const p = precisaMes(e, ym, vis[e.id]), n = tem(e.id); if (MV.falta && !(n < p.meta) && e.id !== MV.emp) return; const k = tipoCli(e) === 'Serviço pontual' ? 'Serviço pontual' : e.periodicidade || 'Sem frequência definida'; (g[k] = g[k] || []).push({ e, p, n }); });
+    const ks = PERIODOS.concat('Serviço pontual', 'Sem frequência definida').filter(k => g[k]);
+    return ks.map(k => { const l = g[k], c = l.filter(x => x.p.meta), ok = c.filter(x => x.n >= x.p.meta).length;
+      return `<details data-gk="${esc(k)}" ${MV.fech[k] && !q ? '' : 'open'}><summary><b>${esc(k)}</b><span class="hint">${c.length ? `${ok} de ${c.length} ${c.length === 1 ? 'completo' : 'completos'}` : `${l.length} ${l.length === 1 ? 'cliente' : 'clientes'}`}</span></summary>${l.map(({ e, p, n }) => `<button type="button" class="mcli ${e.id === MV.emp ? 'on' : ''}" data-mc="${esc(e.id)}"><i class="pto" style="background:${e.tecnicoResp ? corTec(e.tecnicoResp) : '#c9d4cf'}"></i><span><b>${esc(nomeEmp(e))}</b>${p.txt && k !== 'Diária' ? `<small>${esc(p.txt)}</small>` : ''}</span><span class="tag ${p.meta ? n >= p.meta ? 's-ok' : n ? 's-ab' : 's-nc' : 's-na'}">${p.meta ? `${n} de ${p.meta}` : n}</span></button>`).join('')}</details>`; }).join('') || `<p class="hint" style="padding:12px 0">${MV.falta ? 'Ninguém falta neste mês com este filtro.' : 'Nenhum cliente encontrado.'}</p>`; };
+  const tcs = tecnicos(), op = (v, t, s) => `<option value="${esc(v)}" ${s === v ? 'selected' : ''}>${esc(t)}</option>`, per = sel ? sel.periodicidade || '' : '', pS = sel && precisaMes(sel, ym, vis[sel.id]);
+  const sems = []; for (let d = segunda(ini); d <= ult; d = addDias(d, 7)) { const s = Array.from({ length: 5 }, (_, i) => addDias(d, i)); if (s.some(x => x >= ini && x <= ult)) sems.push(s); }
+  $('#view').innerHTML = topo('Montar o mês') + abasCrono('mes') + `
+   <div class="toolbar"><button id="vA" aria-label="Mês anterior"><em class="i i-volta"></em></button><b style="min-width:160px;text-align:center">${mesExt(ym)}</b><button id="vP" aria-label="Próximo mês"><em class="i i-vai"></em></button><select id="vF" aria-label="Filtrar por técnica" style="flex:0 1 220px">${op('', 'Todas as técnicas', MV.ft)}${tcs.map(u => op(u.id, u.nome, MV.ft)).join('')}</select><div class="sp"></div><button id="vI"><em class="i i-print"></em> Imprimir mês</button></div>
+   <div class="mmes ${sel ? 'esc' : ''}"><aside><div class="mbus"><input id="vQ" placeholder="Buscar cliente…" aria-label="Buscar cliente" autocomplete="off" value="${esc(MV.q)}"><label class="hint"><input type="checkbox" id="vN" ${MV.falta ? 'checked' : ''}> Só quem ainda falta</label></div><div id="vL">${lista()}</div></aside>
+    <div class="mcal"><div class="mbar">${sel ? `<div class="mbn"><small>Alocando</small><b>${esc(nomeEmp(sel))}</b><span class="hint">${esc(per || 'Sem frequência')} · ${pS.meta ? `${tem(sel.id)} de ${pS.meta} no mês` : `${tem(sel.id)} no mês`}</span></div><label>Técnica<select id="vT">${op('', 'Escolha', MV.tec)}${tcs.map(u => op(u.id, u.nome, MV.tec)).join('')}</select></label><label>Turno<select id="vU">${TURNOS.map(t => op(t, t, MV.turno)).join('')}</select></label>${per === 'Diária' ? '<button type="button" id="vD">Marcar todos os dias úteis</button>' : ''}<button type="button" id="vX">Terminar</button>` : '<div class="mbn"><b>Escolha um cliente na lista e toque nos dias do mês.</b><span class="hint">Sem cliente escolhido, tocar num dia abre o lançamento completo.</span></div>'}</div>
+     <table class="mes mvt"><thead><tr>${SEMANA.map((n, i) => `<th>${sel && (per === 'Semanal' || per === 'Quinzenal') ? `<button type="button" class="lnk" data-ms="${i}" title="Marcar ${per === 'Quinzenal' ? 'uma sim, outra não' : 'todas do mês'}">${n}</button>` : n}</th>`).join('')}</tr></thead><tbody>${sems.map(s => `<tr>${s.map((d, i) => d.slice(0, 7) !== ym ? '<td class="fora"></td>' : `<td data-md="${d}" class="${d === h ? 'hj' : ''} ${ehFeriado(d, uf) ? 'fer' : ''}"><i class="nd"><span class="so-m">${SEMANA[i].slice(0, 3)} </span>${+d.slice(8)}${ehFeriado(d, uf) ? ' <small>feriado</small>' : ''}</i>${noDia(d).map(chip).join('')}</td>`).join('')}</tr>`).join('')}</tbody></table>
+     <p class="hint">${sel ? `Toque num dia para marcar; toque de novo para tirar.${per === 'Semanal' ? ' Tocando no nome do dia da semana, marca todas daquele dia no mês.' : per === 'Quinzenal' ? ' Tocando no nome do dia da semana, marca uma semana sim, outra não.' : ''}` : 'Toque numa visita para alterar ou excluir.'} As técnicas veem as visitas assim que você marca.</p></div></div>`;
+  ligaVolta(mural); ligaAbas(); $('#vL').scrollTop = MV.rol;
+  const vai = n => { MV.ym = mesMais(ym, n); montaMes(); }; $('#vA').onclick = () => vai(-1); $('#vP').onclick = () => vai(1);
+  $('#vF').onchange = e => { MV.ft = e.target.value; MV.rol = 0; $('#vL').scrollTop = 0; montaMes(); };
+  $('#vI').onclick = () => { const t = $('table.mvt').cloneNode(true); t.querySelectorAll('.so-m').forEach(x => x.remove()); t.querySelectorAll('.ou').forEach(x => x.classList.remove('ou')); imprimir(cabRel('Cronograma de visita técnica', mesExt(ym) + (MV.ft ? ' · ' + nomeUsr(MV.ft) : '')) + t.outerHTML + '</div>'); };
+  const ligaL = () => { $$('#vL [data-mc]').forEach(b => b.onclick = () => { const id = b.dataset.mc; if (MV.emp === id) MV.emp = ''; else { const e = empresa(id); MV.emp = id; MV.tec = tcs.some(u => u.id === e.tecnicoResp) ? e.tecnicoResp : MV.ft; } montaMes(); if (MV.emp && window.innerWidth <= 900) window.scrollTo(0, 0); }); $$('#vL [data-gk]').forEach(x => x.ontoggle = () => { if (!norm(MV.q).trim()) MV.fech[x.dataset.gk] = !x.open; }); };
+  ligaL(); $('#vQ').oninput = e => { MV.q = e.target.value; $('#vL').innerHTML = lista(); ligaL(); }; $('#vN').onchange = e => { MV.falta = e.target.checked; montaMes(); };
+  if ($('#vT')) { $('#vT').onchange = e => { MV.tec = e.target.value; }; $('#vU').onchange = e => { MV.turno = e.target.value; }; $('#vX').onclick = () => { MV.emp = ''; montaMes(); }; }
+  const pronta = () => { if (tcs.some(u => u.id === MV.tec)) return true; toast('Escolha a técnica desta visita.', 4000); $('#vT').focus(); return false; };
+  const ocup = d => compromissos([{ u: MV.tec, n: nomeUsr(MV.tec) }], faixaVis({ data: d, turno: MV.turno }), []);
+  const nova1 = d => salvarRegistro('agenda', null, d, { data: d, turno: MV.turno, tecnico: MV.tec, empresas: [sel.id], atividades: [], obs: '', hora: '', local: '', detalhe: '', atividade: '', tipo: '', status: 'Prevista' }, '*', true);
+  const dele = d => doMes.filter(r => r.dados.data === d && r.dados.tecnico && (r.dados.empresas || []).includes(sel.id));
+  let gravando = false; const grava = async f => { if (gravando) return; gravando = true; try { await f(); } finally { gravando = false; } sincronizar(); montaMes(); };
+  // vários dias de uma vez, sempre a pedido e com confirmação; pula feriado, dia passado, dia já marcado e técnica ocupada
+  const varios = async (dias, rot) => { if (!pronta()) return; const vl = dias.filter(d => d >= h && !ehFeriado(d, uf) && !dele(d).length), oc = vl.filter(d => ocup(d).length), ok = vl.filter(d => !oc.includes(d)), dd = l => l.map(d => fmtD(d).slice(0, 5)).join(', ');
+    if (!ok.length) return toast(oc.length ? `${nomeUsr(MV.tec).split(' ')[0]} já tem compromisso em ${dd(oc)}.` : 'Não há dia livre para marcar.', 5000);
+    if (!(await confirma(`Marcar ${nomeEmp(sel)} ${rot}, ${MV.turno.toLowerCase()}, com ${nomeUsr(MV.tec)}? Dias: ${dd(ok)}.${oc.length ? ` Ficam de fora, porque ela já tem compromisso: ${dd(oc)}.` : ''}`, 'Marcar'))) return;
+    await grava(async () => { busy(true, 'Marcando…'); try { for (const d of ok) await nova1(d); } finally { busy(false); } toast(ok.length === 1 ? '1 visita marcada' : `${ok.length} visitas marcadas`); }); };
+  $$('[data-ms]').forEach(b => b.onclick = () => { const i = +b.dataset.ms, l = sems.map(s => s[i]).filter(d => d.slice(0, 7) === ym); if (per === 'Semanal') return varios(l, `em todas as ${['segundas', 'terças', 'quartas', 'quintas', 'sextas'][i]}`);
+    const p = l.findIndex(d => d >= h && !ehFeriado(d, uf)); varios(l.filter((d, k) => p >= 0 && k >= p && (k - p) % 2 === 0).slice(0, 2), 'uma semana sim, outra não'); });
+  if ($('#vD')) $('#vD').onclick = () => varios(uteisMes(ym, uf), 'em todos os dias úteis');
+  $$('.mvt td[data-md]').forEach(td => td.onclick = async ev => {
+    const d = td.dataset.md, c = ev.target.closest('[data-mv]'), r = c && S.registros.find(x => x.id === c.dataset.mv);
+    if (r && !(sel && (r.dados.empresas || []).includes(sel.id))) return abrirVisita(r);
+    if (!sel) return agendaForm(null, { data: d, turno: 'Manhã', tecnico: MV.ft });
+    const ja = r ? [r] : dele(d);
+    if (ja.length) { const x = ja[0].dados; if (ja.length > 1) return toast('Este cliente tem mais de uma visita no dia. Toque na que quer tirar.', 5000); if ((x.status && x.status !== 'Prevista') || x.empresas.length > 1) return abrirVisita(ja[0]);
+      if ((x.obs || x.hora || ativPrev(x).length) && !(await confirma(`Tirar a visita de ${fmtD(d)}? Ela tem atividades, horário ou observação preenchidos.`, 'Tirar'))) return; return grava(async () => { await excluirRegistro(ja[0]); toast('Visita tirada'); }); }
+    if (!pronta()) return; const oc = ocup(d);
+    if (oc.length && !(await confirma(`${nomeUsr(MV.tec)} já tem em ${fmtD(d)}: ${oc.map(x => x[1]).join('; ')}. Marcar mesmo assim?`, 'Marcar assim'))) return;
+    if (ehFeriado(d, uf) && !(await confirma(`${fmtD(d)} é feriado. Marcar mesmo assim?`, 'Marcar assim'))) return;
+    grava(() => nova1(d)); });
+  if (foco !== null) { $('#vQ').focus(); $('#vQ').setSelectionRange(foco, foco); } window.scrollTo(0, nova ? 0 : y);
+}
+
 /* ===================== CRONOGRAMA DE SERVIÇOS =====================
    Calendário mensal: empresa, serviço e quem vai (uma ou mais pessoas: equipe, instrutores ou gente de fora).
    O administrador monta; quem está escalado confirma pelo mural; os demais só consultam. */
@@ -6100,9 +6176,9 @@ function visitaBox(r, compacto) {
   return `<div class="vis ${classeSt(d.status)}" data-v="${esc(r.id)}"><b>${!aviso && d.hora ? esc(d.hora) + ' · ' : ''}${esc(aviso ? (d.obs || d.local || '') : ondeVisita(d))}</b>${!aviso && (ativ.length || d.detalhe) ? `<span>${esc(ativ.concat(d.detalhe ? [d.detalhe] : []).join(' · '))}</span>` : ''}${!aviso && d.obs ? `<small>${esc(d.obs)}</small>` : ''}${sit}${(d.anexos || []).length ? `<small><em class="i i-clipe" style="width:14px;height:14px"></em> ${d.anexos.length} ${d.anexos.length === 1 ? 'arquivo' : 'arquivos'}</small>` : ''}${compacto ? '' : r._pendente ? '<i><em class="i i-relogio"></em></i>' : ''}</div>`;
 }
 /* Cronograma tem duas partes: a semana e o controle de visitas por empresa */
-const abasCrono = qual => { const l = [['sem', 'Visita técnica', 1], ['serv', 'Serviços', 1], ['sol', 'Solicitações' + (solAbertas().length ? ` <span class="nab">${solAbertas().length}</span>` : ''), perm().sol], ['ctl', 'Controle de visitas', perm().agenda === true]].filter(x => x[2]);
+const abasCrono = qual => { const l = [['sem', 'Visita técnica', 1], ['mes', 'Montar o mês', perm().agenda === true], ['serv', 'Serviços', 1], ['sol', 'Solicitações' + (solAbertas().length ? ` <span class="nab">${solAbertas().length}</span>` : ''), perm().sol], ['ctl', 'Controle de visitas', perm().agenda === true]].filter(x => x[2]);
   return l.length > 1 ? `<div class="abas">${l.map(([k, t]) => `<button class="${qual === k ? 'on' : ''}" data-aba="${k}">${t}</button>`).join('')}</div>` : ''; };
-const ligaAbas = () => $$('[data-aba]').forEach(b => b.onclick = () => ({ sem: cronograma, serv: servicosMes, sol: solLista, ctl: controleVisitas })[b.dataset.aba]());
+const ligaAbas = () => $$('[data-aba]').forEach(b => b.onclick = () => ({ sem: cronograma, mes: montaMes, serv: servicosMes, sol: solLista, ctl: controleVisitas })[b.dataset.aba]());
 function cronograma() {
   if (ehTec()) return mural();
   VIEW = cronograma; SUJO = false; menu('cal'); $('#empTopo').textContent = 'Visita técnica';
