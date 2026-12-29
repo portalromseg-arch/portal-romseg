@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 43;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 44;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 30;              // sem usar por 30 dias, precisa entrar de novo; cada uso renova
 const TENTATIVAS = 5, MIN_BLOQUEIO = 15;   // senha errada: 5 tentativas e o usuário fica 15 minutos bloqueado
@@ -1564,13 +1564,14 @@ function salvarServico_(u, o, ex, todos) {
   return { obj: regPub_(r) };
 }
 function excluirRegistro_(u, id, todos) {
-  if (ehCliente_(u)) throw Error('Sem permissão para excluir.');
   const ex = todos.find(x => x.id === id);
+  const minhaAud = !!ex && (ex.modulo === 'auditoria' || ex.modulo === 'comportamental') && !!u.id && ex.criadoPorId === u.id;   // auditoria de segurança: quem criou exclui, em qualquer perfil
+  if (ehCliente_(u) && !(minhaAud && empresasDe_(u).indexOf(ex.empresa) >= 0)) throw Error('Sem permissão para excluir.');
   if (!ex) return { obj: null };
   const lancTr = ex.modulo === 'treinamento' && PERM[u.perfil].trei && /"k":"hist"/.test(ex.json);   // treinamento já realizado, lançado dentro da empresa
   const cursoTr = ex.modulo === 'treinamento' && PERM[u.perfil].trei === true && /"k":"curso"/.test(ex.json);   // a secretária também exclui curso do cadastro
   const turmaTr = ex.modulo === 'treinamento' && PERM[u.perfil].trei === true && /"k":"turma"/.test(ex.json);   // e turma de treinamento
-  if (!(PERM[u.perfil].excluir || lancTr || cursoTr || turmaTr || (ex.modulo === 'agenda' && PERM[u.perfil].agenda === true) || (ex.modulo === 'interno' && PERM[u.perfil].interno) || (ex.modulo === 'campanha' && PERM[u.perfil].trei === true) || (ex.modulo === 'riorasc' && ex.criadoPorId === u.id) || ((ex.modulo === 'pgrcampo' || ex.modulo === 'pgrentrev') && PERM[u.perfil].tar === true && ex.criadoPorId === u.id))) throw Error('Sem permissão para excluir.');
+  if (!(PERM[u.perfil].excluir || minhaAud || lancTr || cursoTr || turmaTr || (ex.modulo === 'agenda' && PERM[u.perfil].agenda === true) || (ex.modulo === 'interno' && PERM[u.perfil].interno) || (ex.modulo === 'campanha' && PERM[u.perfil].trei === true) || (ex.modulo === 'riorasc' && ex.criadoPorId === u.id) || ((ex.modulo === 'pgrcampo' || ex.modulo === 'pgrentrev') && PERM[u.perfil].tar === true && ex.criadoPorId === u.id))) throw Error('Sem permissão para excluir.');
   ex.excluido = 'Sim'; ex.atualizado = agora_(); ex.atualizadoPor = u.login;
   write_('Registros', ex._row, ex);
   log_(u, 'excluiu registro', ex.modulo + ' ' + id);

@@ -3,8 +3,8 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.23.19';
-const VERSAO_SERVIDOR = 43;   // versão do Codigo.gs que este app espera
+const VERSAO_APP = '0.23.20';
+const VERSAO_SERVIDOR = 44;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -82,6 +82,8 @@ const perm = () => (S.user && S.user.perm) || {};
 const ehTec = () => perm().agenda === 'atribuidas';   // técnica: vê e confirma a semana no mural; pedidos e treinamentos ficam dentro da empresa
 const veGestao = () => perm().agenda === true || perm().agenda === 'ver';   // administrador monta o cronograma; secretária só consulta
 const regsEmp = mod => S.registros.filter(r => r.empresa === S.empresaId && r.modulo === mod && !r.excluido);
+/* auditoria de segurança: o administrador exclui todas; os demais, só as que criaram */
+const podeExcAud = r => perm().excluir || (S.versaoServ >= 44 && !!r && !!S.user && !!r.criadoPorId && r.criadoPorId === S.user.id);
 const podeEditar = r => perm().editar === true || (perm().editar === 'proprios' && (!r.criadoPor || (r.criadoPorId ? r.criadoPorId === S.user.id : r.criadoPor === S.user.login)));
 
 async function carregarMemoria() {
@@ -2242,7 +2244,7 @@ function renderAud() {
    ${pode ? '<button type="button" id="aAdd">+ Adicionar ocorrência</button>' : ''}
    <div class="sec" style="margin-top:24px"><h2>Comentários finais</h2><div class="in"><div class="f c12"><textarea data-k="comentarios" rows="3" aria-label="Comentários finais">${esc(d.comentarios)}</textarea></div></div></div>
    <div class="sec"><h2>Assinatura do responsável</h2><div class="in"><div class="c12" id="aAs"></div></div></div>
-   <div class="formbar">${d.id && perm().excluir ? '<button class="dan" id="aDel">Excluir</button>' : ''}<div style="flex:1"></div><button id="aBack">Voltar</button>${pode ? '<button id="aSave">Salvar rascunho</button><button class="pri" id="aFim">Finalizar e gerar PDF</button>' : `<button ${sit ? '' : 'class="pri"'} id="aPdf">Gerar PDF</button>${sit ? '<button class="pri" id="aSit">Salvar situação</button>' : ''}`}</div></div>`;
+   <div class="formbar">${d.id && podeExcAud(S.registros.find(x => x.id === d.id)) ? '<button class="dan" id="aDel">Excluir</button>' : ''}<div style="flex:1"></div><button id="aBack">Voltar</button>${pode ? '<button id="aSave">Salvar rascunho</button><button class="pri" id="aFim">Finalizar e gerar PDF</button>' : `<button ${sit ? '' : 'class="pri"'} id="aPdf">Gerar PDF</button>${sit ? '<button class="pri" id="aSit">Salvar situação</button>' : ''}`}</div></div>`;
   const re = () => { const y = window.scrollY; renderAud(); window.scrollTo(0, y); };
   $$('#auF [data-k]').forEach(el => el.oninput = () => { d[el.dataset.k] = el.value; SUJO = true; });
   assinaAud(pode); { const rs = $('#auF [data-k=responsavel]'); rs.addEventListener('input', () => { if ($('#aAn')) $('#aAn').textContent = d.responsavel; });
@@ -2267,7 +2269,7 @@ function renderAud() {
     if (!(await salvaAud(true))) return; toast('Olhar Seguro finalizado'); await pdfAud(AUD); re();
   };
   if ($('#aPdf')) $('#aPdf').onclick = () => pdfAud(d);
-  if ($('#aDel')) $('#aDel').onclick = async () => { if (!(await confirma('Excluir este Olhar Seguro? As ações dele também saem do plano de ação.', 'Excluir'))) return; await excluirRegistro(S.registros.find(x => x.id === d.id)); SUJO = false; toast('Olhar Seguro excluído'); audLista(); };
+  if ($('#aDel')) $('#aDel').onclick = async () => { if (!(await confirma(`Excluir o Olhar Seguro de ${fmtD(d.data)}, da empresa ${nomeEmp(empresa(S.empresaId))}? As ações dele também saem do plano de ação.`, 'Excluir'))) return; await excluirRegistro(S.registros.find(x => x.id === d.id)); SUJO = false; toast('Olhar Seguro excluído'); audLista(); };
   window.scrollTo(0, 0);
 }
 async function salvaAud(finalizar) {
@@ -2391,7 +2393,7 @@ function renderComp() {
    ${pode ? '<button type="button" id="aAdd">+ Adicionar desvio</button>' : ''}
    <div class="sec" style="margin-top:24px"><h2>Comentários</h2><div class="in">${[['reconhecimento', 'Reconhecimento de trabalho seguro'], ['condicao', 'Condição insegura'], ['obs', 'Observações']].map(([k, l]) => `<div class="f c12"><label>${l}</label><textarea data-k="${k}" rows="2">${esc(d[k])}</textarea></div>`).join('')}</div></div>
    <div class="sec"><h2>Assinatura do auditor</h2><div class="in"><div class="c12" id="aAs"></div></div></div>
-   <div class="formbar">${d.id && perm().excluir ? '<button class="dan" id="aDel">Excluir</button>' : ''}<div style="flex:1"></div><button id="aBack">Voltar</button>${pode ? '<button id="aPdf">Salvar e gerar PDF</button>' : '<button id="aPdf">Gerar PDF</button>'}${pode ? '<button class="pri" id="aSave">Salvar</button>' : sit ? '<button class="pri" id="aSave">Salvar situação</button>' : ''}</div></div>`;
+   <div class="formbar">${d.id && podeExcAud(S.registros.find(x => x.id === d.id)) ? '<button class="dan" id="aDel">Excluir</button>' : ''}<div style="flex:1"></div><button id="aBack">Voltar</button>${pode ? '<button id="aPdf">Salvar e gerar PDF</button>' : '<button id="aPdf">Gerar PDF</button>'}${pode ? '<button class="pri" id="aSave">Salvar</button>' : sit ? '<button class="pri" id="aSave">Salvar situação</button>' : ''}</div></div>`;
   const re = () => { const y = window.scrollY; renderComp(); window.scrollTo(0, y); };
   $$('#cpF [data-k]').forEach(el => el.oninput = () => { d[el.dataset.k] = el.value; SUJO = true; });
   quadroAss(d, 'auditor', pode); { const au = $('#cpF [data-k=auditor]'); au.addEventListener('input', () => { if ($('#aAn')) $('#aAn').textContent = d.auditor; });
@@ -2407,7 +2409,7 @@ function renderComp() {
   $('#aBack').onclick = $('#aBack0').onclick = () => sairTela(compLista);
   if ($('#aSave')) $('#aSave').onclick = async () => { if (await salvaComp()) compLista(); };
   $('#aPdf').onclick = async () => { if ((pode || SUJO) && !(await salvaComp())) return; await pdfComp(d); compForm(d.id); };
-  if ($('#aDel')) $('#aDel').onclick = async () => { if (!(await confirma('Excluir esta auditoria? Os desvios dela saem dos indicadores e as ações saem do plano de ação.', 'Excluir'))) return; await excluirRegistro(S.registros.find(x => x.id === d.id)); SUJO = false; toast('Auditoria excluída'); compLista(); };
+  if ($('#aDel')) $('#aDel').onclick = async () => { if (!(await confirma(`Excluir a auditoria de ${fmtD(d.data)}, da empresa ${nomeEmp(empresa(S.empresaId))}? Os desvios dela saem dos indicadores e as ações saem do plano de ação.`, 'Excluir'))) return; await excluirRegistro(S.registros.find(x => x.id === d.id)); SUJO = false; toast('Auditoria excluída'); compLista(); };
   window.scrollTo(0, 0);
 }
 /* relatório da auditoria comportamental, no padrão do Olhar Seguro */
