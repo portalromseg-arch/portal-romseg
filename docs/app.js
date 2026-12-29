@@ -5884,41 +5884,6 @@ function solForm(r, emp, tipoIni, proc) {   // proc: processo que pediu a visita
    A regra só aparece ao lado do cliente em Montar o mês, sem travar nada; quem vai junto o portal oferece para marcar de uma vez. */
 const parceiros = e => e && e.juntoVisita ? S.empresas.filter(x => x.id !== e.id && x.juntoVisita === e.juntoVisita && x.contrato !== 'Suspenso') : [];
 const txtRegra = e => [e.regraVisita, parceiros(e).length ? 'vai junto com ' + parceiros(e).map(nomeEmp).join(' e ') : ''].filter(Boolean).join(' · ');
-/* acha a empresa pelo apelido; matriz e filial têm o mesmo nome, então olha também o CNPJ e o cadastro */
-function empApelido(nome) {
-  const c = S.empresas.find(e => /^\d+$/.test(nome.trim()) && String(e.codigo) === nome.trim()), a = c || acharEmpresa(nome)[0]; if (!a) return ''; const q = (norm(nome).match(/\b(matriz|filial)\b/) || [])[1]; if (!q) return a.id;
-  const n = x => nomeN(x.fantasia || x.razao), ig = S.empresas.filter(x => n(x) === n(a) || (nomeN(x.razao) && nomeN(x.razao) === nomeN(a.razao))), ehM = x => { const t = norm([x.fantasia, x.razao].join(' ')); return /\bmatriz\b/.test(t) ? true : /\bfilial\b/.test(t) ? false : x.cnpj ? /\/0001/.test(x.cnpj) : null; }, l = ig.filter(x => ehM(x) === (q === 'matriz')); return l.length === 1 ? l[0].id : '';
-}
-/* "junto com…", "mesmo dia que…": liga as linhas citadas umas nas outras. Textos iguais formam um grupo */
-function gruposTexto(l) {
-  const pal = t => norm(String(t)).replace(/\bs\.?\s?j\.?(?=\s|$)/g, 'sao jorge').split(/[^a-z0-9]+/).filter(Boolean), dist = l.map(x => pal(x.nome).filter(p => !['posto', 'postos', 'sao', 'jorge', 'de', 'da', 'do', 'matriz', 'filial'].includes(p))), jt = l.map(x => /\bjunt[oa]s?\b|mesmo dia/.test(norm(x.regra))), g = l.map((_, i) => i), raiz = i => g[i] === i ? i : raiz(g[i]);
-  l.forEach((x, i) => { if (!jt[i]) return; const t = new Set(pal(x.regra)); l.forEach((y, k) => { if (k === i || !jt[k]) return; if (chNome(x.regra) === chNome(y.regra) || (dist[k].length && dist[k].every(p => t.has(p)))) g[raiz(k)] = raiz(i); }); });
-  const n = {}; return l.map((_, i) => { const r = raiz(i); if (l.filter((_, k) => raiz(k) === r).length < 2) return ''; if (!n[r]) n[r] = 't' + Object.keys(n).length; return n[r]; });
-}
-/* na regra mostrada, tira o pedaço do "junto com", que já aparece com o nome dos parceiros */
-const semJunto = t => String(t).replace(/[\s,;.-]*\b(vai |vão |sempre )?(junt[oa]s?\b|no mesmo dia|mesmo dia).*$/i, '').trim();
-let RG = null;
-function telaRegras(volta) {
-  if (!isAdm()) return mural(); if (S.versaoServ && S.versaoServ < 46) return toast('Atualize antes o servidor (Código.gs, versão 46).', 6000);
-  RG = { volta: volta || administracao, colar: '', l: S.empresas.filter(e => e.regraVisita || e.juntoVisita).sort((a, b) => nomeEmp(a).localeCompare(nomeEmp(b), 'pt-BR')).map(e => ({ nome: '', id: e.id, regra: e.regraVisita || '', g: e.juntoVisita || '' })) }; RG.antes = new Set(RG.l.map(x => x.id)); if (!RG.l.length) RG.abre = true; desRegras();
-}
-function desRegras() {
-  const gs = [...new Set(RG.l.map(x => x.g).filter(Boolean))], let1 = k => 'Grupo ' + String.fromCharCode(65 + gs.indexOf(k) % 26) + (gs.indexOf(k) > 25 ? 2 : ''), op = (v, t, s) => `<option value="${esc(v)}" ${v === s ? 'selected' : ''}>${esc(t)}</option>`, es = S.empresas.slice().sort((a, b) => nomeEmp(a).localeCompare(nomeEmp(b), 'pt-BR')), falta = RG.l.filter(x => !x.id).length, y = window.scrollY; VIEW = null;
-  $('#view').innerHTML = topo('Regras de visita') + `<p class="hint" style="margin-top:-8px">A regra aparece ao lado do cliente em Montar o mês, só para lembrar. Quem está no mesmo grupo vai no mesmo dia: ao marcar um, o portal pergunta se marca os outros.</p>
-   <details class="sec rgd" ${RG.abre ? 'open' : ''}><summary>Colar uma lista</summary><div style="padding:0 20px 18px"><p class="hint" style="margin-top:0">Uma linha por cliente: o nome e a regra. Pode copiar as duas colunas do Excel.</p><textarea id="rgT" rows="7" aria-label="Lista de regras" placeholder="CLIENTE A&#9;sempre à tarde, não segunda&#10;CLIENTE B&#9;junto com cliente C">${esc(RG.colar)}</textarea><div class="cbtns" style="margin-top:10px"><button class="pri" id="rgC">Ler a lista</button></div></div></details>
-   ${falta ? `<div class="aviso">${falta === 1 ? '1 cliente não foi reconhecido' : falta + ' clientes não foram reconhecidos'}. Escolha a empresa na lista, senão a linha não é salva.</div>` : ''}
-   ${RG.l.length ? `<div class="sec"><div style="padding:4px 20px 14px">${RG.l.map((x, i) => `<div class="rgl ${x.id ? '' : 'rgf'}"><div class="f">${x.nome ? `<small>${esc(x.nome)}</small>` : ''}<select data-rg="${i}.id" aria-label="Empresa">${op('', 'Escolha a empresa', x.id)}${es.map(e => op(e.id, [nomeEmp(e), e.codigo && 'cód. ' + e.codigo].filter(Boolean).join(' · '), x.id)).join('')}</select></div><div class="f"><small>Regra</small><input data-rg="${i}.regra" maxlength="200" value="${esc(x.regra)}" aria-label="Regra"></div><div class="f"><small>Vai junto</small><select data-rg="${i}.g" aria-label="Grupo que vai junto">${op('', '—', x.g)}${gs.map(k => op(k, let1(k), x.g)).join('')}${op('+', 'Novo grupo', '')}</select></div><button type="button" class="lnk dan" data-rx="${i}" aria-label="Retirar">✕</button></div>`).join('')}</div></div>` : ''}
-   <div class="cbtns"><button id="rgN">+ Cliente</button></div><div class="formbar"><div style="flex:1"></div><button id="rgV">Voltar</button><button class="pri" id="rgS">Salvar regras</button></div>`;
-  const sai = () => sairTela(RG.volta); ligaVolta(sai); $('#rgV').onclick = sai; $('#rgT').oninput = e => { RG.colar = e.target.value; };
-  $$('[data-rg]').forEach(el => el.onchange = () => { const [i, k] = el.dataset.rg.split('.'); SUJO = true; RG.l[+i][k] = k === 'g' && el.value === '+' ? 'n' + uid() : el.value; if (k !== 'regra') desRegras(); }); $$('[data-rx]').forEach(b => b.onclick = () => { RG.l.splice(+b.dataset.rx, 1); SUJO = true; desRegras(); });
-  $('#rgN').onclick = () => { RG.l.push({ nome: '', id: '', regra: '', g: '' }); SUJO = true; desRegras(); };
-  $('#rgC').onclick = () => { const n = RG.colar.split('\n').map(t => t.trim()).filter(Boolean).map(t => { const p = t.split(/\t+|\s{2,}|\s*;\s*/); return { nome: p[0].trim(), regra: p.slice(1).join(' ').trim() }; }).filter(x => x.nome); if (!n.length) return toast('Cole a lista primeiro.'); if (n.every(x => !x.regra)) return toast('Não encontrei a regra. Separe o nome e a regra com tab ou ponto e vírgula.', 6000);
-    const g = gruposTexto(n), pr = uid(); IDX_EMP = null; n.forEach((x, i) => { const id = empApelido(x.nome), novo = { nome: x.nome, id, regra: g[i] ? semJunto(x.regra) : x.regra, g: g[i] ? 'n' + pr + g[i] : '' }, k = id ? RG.l.findIndex(z => z.id === id && RG.antes.has(id) && !z.nome) : -1; if (k >= 0) RG.l[k] = novo; else RG.l.push(novo); }); RG.l.sort((a, b) => (a.id ? 1 : 0) - (b.id ? 1 : 0)); RG.colar = ''; RG.abre = false; SUJO = true; desRegras(); toast(`${n.length} ${n.length === 1 ? 'linha lida' : 'linhas lidas'}. Confira e salve.`, 4000); };
-  $('#rgS').onclick = async () => { const l = RG.l.filter(x => x.id), rep = l.find((x, i) => l.findIndex(z => z.id === x.id) !== i); if (rep) return toast(`${nomeEmp(empresa(rep.id))} aparece em duas linhas. Deixe só uma.`, 6000); if (falta && !(await confirma(`${falta === 1 ? '1 linha está' : falta + ' linhas estão'} sem empresa e não ${falta === 1 ? 'será salva' : 'serão salvas'}. Salvar as outras?`, 'Salvar'))) return;
-    const ch = {}; l.forEach(x => { if (x.g && l.filter(z => z.g === x.g).length > 1) ch[x.g] = ch[x.g] || (/^n/.test(x.g) ? 'g-' + uid() : x.g); }); const nv = new Map(l.map(x => [x.id, { regraVisita: x.regra.trim(), juntoVisita: ch[x.g] || '' }])); RG.antes.forEach(id => { if (!nv.has(id)) nv.set(id, { regraVisita: '', juntoVisita: '' }); });
-    let n = 0; busy(true, 'Salvando…'); try { for (const [id, v] of nv) { const e = empresa(id); if (!e || ((e.regraVisita || '') === v.regraVisita && (e.juntoVisita || '') === v.juntoVisita)) continue; await salvarEmpresa(Object.assign({}, e, v), true); n++; } } finally { busy(false); } SUJO = false; sincronizar(); toast(n ? `Regras salvas em ${n} ${n === 1 ? 'cliente' : 'clientes'}` : 'Nada mudou'); RG.volta(); };
-  window.scrollTo(0, y);
-}
 
 /* ===================== MONTAR O MÊS =====================
    Tela cheia do administrador para distribuir as visitas: o mês inteiro aberto, uma técnica por vez (ou todas), e ao lado os clientes
@@ -6821,14 +6786,17 @@ function contratoForm(e) {
     <div class="f"><label>Técnica responsável</label><select id="kT" ${adm ? '' : 'disabled'}><option value="">—</option>${tecnicos().map(u => `<option value="${esc(u.id)}" ${e.tecnicoResp === u.id ? 'selected' : ''}>${esc(u.nome)}</option>`).join('')}</select></div>
     <div class="f"><label>Contrato</label><select id="kC" ${adm ? '' : 'disabled'}>${['Ativo', 'Suspenso'].map(c => `<option ${(e.contrato || 'Ativo') === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
     <div class="f"><label>Local / região</label><input id="kL" value="${esc(e.localVisita || '')}" placeholder="Ex.: Distrito Industrial, Centro" ${adm ? '' : 'disabled'}></div>
-    ${S.versaoServ >= 46 ? `<div class="f"><label for="kRv">Regra de visita</label><input id="kRv" maxlength="200" value="${esc(e.regraVisita || '')}" placeholder="Ex.: sempre à tarde, não segunda" ${adm ? '' : 'disabled'}>${parceiros(e).length ? `<span class="hint">Vai junto com ${esc(parceiros(e).map(nomeEmp).join(' e '))}. Para mudar, use Regras de visita, em Administração.</span>` : ''}</div>` : ''}
+    ${S.versaoServ >= 46 ? `<div class="f"><label for="kRv">Regra de visita</label><input id="kRv" maxlength="200" value="${esc(e.regraVisita || '')}" placeholder="Ex.: sempre à tarde, não segunda" ${adm ? '' : 'disabled'}></div><div class="f"><label for="kJt">Vai no mesmo dia que</label><select id="kJt" ${adm ? '' : 'disabled'}><option value="">— nenhum —</option>${S.empresas.filter(x => x.id !== e.id).sort((a, b) => nomeEmp(a).localeCompare(nomeEmp(b), 'pt-BR')).map(x => `<option value="${esc(x.id)}" ${(parceiros(e)[0] || {}).id === x.id ? 'selected' : ''}>${esc(nomeEmp(x))}${x.codigo ? ' · cód. ' + esc(x.codigo) : ''}</option>`).join('')}</select>${parceiros(e).length ? `<span class="hint">Grupo de hoje: ${esc(parceiros(e).map(nomeEmp).join(' e '))}.</span>` : ''}</div>` : ''}
    </div>
    ${hist.length ? `<div class="grp">Visitas no cronograma</div><div style="max-height:200px;overflow:auto">${hist.map(([i, x]) => `<div class="hint" style="padding:2px 0">${i} ${fmtD(x.data)} · ${x.r ? `${esc(x.r.dados.turno)} · ${esc(nomeUsr(x.r.dados.tecnico))}${(x.r.dados.realizadas || []).length ? ' · ' + esc(x.r.dados.realizadas.join(', ')) : ''}` : 'planilha (histórico)'}</div>`).join('')}</div>` : ''}
    <div class="dlgbar"><button id="kF">Fechar</button><button id="kE">Abrir empresa</button>${adm ? '<button class="pri" id="kS">Salvar</button>' : ''}</div>`, fim => {
     ligaTipo(e); $('#kF').onclick = () => fim(); $('#kE').onclick = () => { fim(); escolher(e.id); };
     if ($('#kS')) $('#kS').onclick = async () => {
       const tp = lerTipo(); if (!tp) return;
-      await salvarEmpresa(Object.assign({}, e, tp, { tecnicoResp: $('#kT').value, contrato: $('#kC').value, localVisita: $('#kL').value.trim() }, $('#kRv') ? { regraVisita: $('#kRv').value.trim() } : {}));
+      // mudou quem vai junto: entra no grupo da empresa escolhida (ou cria um com ela); "nenhum" sai do grupo
+      const j0 = (parceiros(e)[0] || {}).id || '', j1 = $('#kJt') ? $('#kJt').value : j0, x = empresa(j1), junto = j1 === j0 ? {} : { juntoVisita: x ? x.juntoVisita || 'g-' + uid() : '' };
+      if (x && j1 !== j0 && !x.juntoVisita) await salvarEmpresa(Object.assign({}, x, { juntoVisita: junto.juntoVisita }), true);
+      await salvarEmpresa(Object.assign({}, e, tp, { tecnicoResp: $('#kT').value, contrato: $('#kC').value, localVisita: $('#kL').value.trim() }, $('#kRv') ? { regraVisita: $('#kRv').value.trim() } : {}, junto));
       fim(); toast('Empresa atualizada'); if (VIEW) VIEW();
     };
   });
@@ -7246,12 +7214,11 @@ function administracao() {
    <button class="tile adm" data-a="docs"><div class="ic"><em class="i i-cal"></em></div><div><b>Documentos e prazos</b><span>Lista do controle de validades</span></div></button>
    <button class="tile adm" data-a="imp"><div class="ic"><em class="i i-empresa"></em></div><div><b>Importar empresas</b><span>Planilha de cadastro (.xlsx)</span></div></button>
    <button class="tile adm" data-a="cro"><div class="ic"><em class="i i-cal"></em></div><div><b>Limpar cronograma e últimas visitas</b><span>Para recomeçar o controle de visitas do zero</span></div></button>
-   <button class="tile adm" data-a="reg"><div class="ic"><em class="i i-cal"></em></div><div><b>Regras de visita</b><span>Lembretes por cliente e quem vai no mesmo dia</span></div></button>
    <button class="tile adm" data-a="rel"><div class="ic"><em class="i i-graf"></em></div><div><b>Relatórios de indicadores</b><span>Visitas por empresa, técnica e período</span></div></button>
    <button class="tile adm" data-a="usr"><div class="ic"><em class="i i-user"></em></div><div><b>Usuários e perfis</b><span>Acessos, aprovações e senhas</span></div>${pendUsr() ? `<i class="badge">${pendUsr()}</i>` : ''}</button></div>
    <p class="hint" style="margin-top:18px">${sitBk()[0] ? `<span class="tag ${sitBk()[0]}">${sitBk()[1]}</span> ` : ''}${sitBk()[2]}</p>`;
   ligaVolta(mural);
-  const A = { usr: abrirUsuarios, docs: docsConfig, cfg: cfgRio, cro: limpaCrono, imp: telaImportar, vis: telaImportarVisitas, rel: relIndicadores, reg: () => telaRegras(administracao) };
+  const A = { usr: abrirUsuarios, docs: docsConfig, cfg: cfgRio, cro: limpaCrono, imp: telaImportar, vis: telaImportarVisitas, rel: relIndicadores };
   $$('[data-a]').forEach(b => b.onclick = () => A[b.dataset.a]());
 }
 

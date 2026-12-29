@@ -556,6 +556,4 @@ table.mes.mvt{min-width:0}table.mes.mvt th{padding:6px}table.mes.mvt td{height:v
 
 /* ---------- regras de visita ---------- */
 .mcli small.rgv,.msug small.rgv,.mbn .rgv{color:#7d4a00;font-size:11.5px;display:block;overflow-wrap:anywhere}.mbn .rgv{font-size:13px}
-.rgl{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1.5fr) 130px 30px;gap:6px 14px;align-items:end;padding:10px 0;border-top:1px solid #edf1ef}.rgl:first-child{border-top:0}.rgl .f{margin:0}.rgl small{display:block;color:var(--mut);margin-bottom:3px}.rgl select,.rgl input{width:100%;min-width:0}.rgf select:first-of-type{border-color:var(--red)}
-@media (max-width:700px){.rgl{grid-template-columns:minmax(0,1fr) 34px}.rgl .f{grid-column:1}.rgl button{grid-column:2;grid-row:1}}
-.mcli,.msug button{white-space:normal}.rgd>summary{padding:14px 20px;cursor:pointer;font-weight:500}
+.mcli,.msug button{white-space:normal}
