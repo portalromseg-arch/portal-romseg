@@ -4,7 +4,7 @@
 (function () {
 'use strict';
 const VERSAO_APP = '0.23.23';
-const VERSAO_SERVIDOR = 44;   // versão do Codigo.gs que este app espera
+const VERSAO_SERVIDOR = 45;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -5713,8 +5713,8 @@ function compromissos(pessoas, faixa, fora) {
   const uDe = p => p.u || (p.i && ((instrutores().find(i => i.id === p.i) || {}).dados || {}).usuario) || '', out = [];
   pessoas.forEach(p => {
     const usr = uDe(p), k = chPes(p), nome = curto(nomePes(p));
-    if (usr) agenda().filter(v => v.dados.tecnico === usr && !fora.includes(v.id) && v.dados.status !== 'Não realizada' && bateFaixa(faixa, faixaVis(v.dados)))
-      .forEach(v => out.push([nome, ehFolga(v.dados) ? rotSV(v.dados) + (v.dados.obs ? ' – ' + v.dados.obs : '') : 'Visita em ' + ondeVisita(v.dados), [fmtD(v.dados.data), v.dados.turno.toLowerCase(), v.dados.hora].filter(Boolean).join(', ')]));
+    if (usr) agendaT().filter(v => v.dados.tecnico === usr && !fora.includes(v.id) && v.dados.status !== 'Não realizada' && bateFaixa(faixa, faixaVis(v.dados)))
+      .forEach(v => out.push([nome, ehFolga(v.dados) ? rotSV(v.dados) + (v.dados.obs ? ' – ' + v.dados.obs : '') : 'Visita em ' + ondeVisita(v.dados) + (v.dados.rasc ? ' (rascunho)' : ''), [fmtD(v.dados.data), v.dados.turno.toLowerCase(), v.dados.hora].filter(Boolean).join(', ')]));
     servicos().filter(s => !fora.includes(s.id) && !['Cancelado', 'Não realizado'].includes(stServ(s.dados)) && (s.dados.equipe || []).some(q => chPes(q) === k || (usr && uDe(q) === usr)) && bateFaixa(faixa, faixaServ(s.dados)))
       .forEach(s => out.push([nome, `${nomeServ(s.dados)} em ${nomeEmp(empresa(s.dados.empresa))}`, quandoServ(s.dados) + (s.dados.horaFim ? ' até ' + s.dados.horaFim : '')]));
   });
@@ -5790,79 +5790,121 @@ function solForm(r, emp, tipoIni, proc) {   // proc: processo que pediu a visita
 }
 
 /* ===================== MONTAR O MÊS =====================
-   Tela do administrador para distribuir as visitas do mês: à esquerda os clientes, por frequência, com quantas visitas já têm;
-   à direita o mês inteiro. Quem distribui é a pessoa: escolhe o cliente e toca nos dias. Nada é alocado sozinho.
-   Grava as mesmas visitas do cronograma semanal (módulo agenda). */
-let MV = { ym: '', emp: '', tec: '', turno: 'Manhã', ft: '', q: '', falta: false, fech: {}, rol: 0 };
+   Tela cheia do administrador para distribuir as visitas: o mês inteiro aberto, uma técnica por vez (ou todas), e ao lado os clientes
+   por frequência, com quantas visitas já têm. Quem distribui é a pessoa: puxa o cliente para o dia, digita o nome no dia
+   ou escolhe o cliente e toca nos dias. Cada dia tem os espaços da manhã e da tarde.
+   O que é marcado fica em rascunho (dados.rasc: o servidor só entrega aos administradores) até "Liberar", que tira a marca
+   e faz a visita valer no cronograma semanal, no mural das técnicas e no controle de visitas. */
+let MV = { ym: '', emp: '', tec: '', turno: '', ft: null, q: '', falta: false, fech: {}, rol: 0, dig: null };
 const mesMais = (ym, n) => new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5) - 1 + n, 1)).toISOString().slice(0, 7);
 const uteisMes = (ym, uf) => { const l = []; for (let d = ym + '-01'; d <= fimMes(ym); d = addDias(d, 1)) if (![0, 6].includes(new Date(d + 'T12:00').getDay()) && !ehFeriado(d, uf)) l.push(d); return l; };
 /* quantas visitas o cliente precisa no mês. De bimestral em diante, só quando o prazo cai até o fim do mês */
 function precisaMes(e, ym, v) {
   const per = e.periodicidade || '';
-  if (per === 'Diária') return { meta: uteisMes(ym, e.uf).length, txt: 'dias úteis, sem os feriados' };
+  if (per === 'Diária') return { meta: uteisMes(ym, e.uf).length, txt: '' };
   const m = metaMes(per, +ym.slice(0, 4), +ym.slice(5)); if (m) return { meta: m, txt: '' };
   if (!INTERVALO[per]) return { meta: 0, txt: per === 'Sob demanda' ? 'quando o cliente pedir' : '' };
   const ult = [...((v || {}).real || []), ...((v || {}).prev || [])].map(x => x.data).filter(x => x < ym + '-01').sort().pop();
   if (!ult) return { meta: 0, txt: 'sem visita anterior no portal' };
   const px = addDias(ult, INTERVALO[per]); return { meta: px <= fimMes(ym) ? 1 : 0, txt: `última em ${fmtD(ult)}${px <= fimMes(ym) ? '' : ` · próxima perto de ${fmtD(px)}`}` };
 }
+/* no computador, as semanas dividem a altura que sobra: o mês cabe inteiro na tela */
+function ajustaMes() {
+  const t = $('table.mvt'); if (!t) return; t.style.removeProperty('--lin'); if (window.innerWidth <= 900) return;
+  const b = t.tBodies[0]; t.style.setProperty('--lin', Math.max(84, Math.floor((window.innerHeight - b.getBoundingClientRect().top - 14) / b.rows.length)) + 'px');
+}
+window.addEventListener('resize', () => { if (VIEW === montaMes) ajustaMes(); });
 function montaMes() {
   if (perm().agenda !== true) return mural();
+  if (S.versaoServ && S.versaoServ < 45) { VIEW = montaMes; menu('cal'); $('#view').innerHTML = topo('Montar o mês') + abasCrono('mes') + '<div class="aviso">Para montar o mês em rascunho, atualize antes o servidor (Código.gs, versão 45).</div>'; ligaVolta(mural); return ligaAbas(); }
   const nova = VIEW !== montaMes, foco = document.activeElement && document.activeElement.id === 'vQ' ? $('#vQ').selectionStart : null, y = window.scrollY; if ($('#vL')) MV.rol = $('#vL').scrollTop;
+  const dqv = !nova && $('#vG') ? $('#vG').value : ''; if (nova) MV.dig = null;
   VIEW = montaMes; SUJO = false; menu('cal'); $('#empTopo').textContent = 'Montar o mês';
-  const h = hoje(); MV.ym = MV.ym || (+h.slice(8) >= 20 ? mesMais(h.slice(0, 7), 1) : h.slice(0, 7));
-  const ym = MV.ym, ini = ym + '-01', ult = fimMes(ym), sel = empresa(MV.emp), uf = sel ? sel.uf : '', vis = visitasPorEmpresa();
-  const doMes = agenda().filter(r => r.dados.data >= ini && r.dados.data <= ult), ordT = { 'Manhã': 0, 'Dia todo': 1, 'Tarde': 2 };
-  const noDia = d => doMes.filter(r => r.dados.data === d && (!MV.ft || !r.dados.tecnico || r.dados.tecnico === MV.ft)).sort((a, b) => (a.dados.tecnico ? 1 : 0) - (b.dados.tecnico ? 1 : 0) || (ordT[a.dados.turno] ?? 9) - (ordT[b.dados.turno] ?? 9) || nomeUsr(a.dados.tecnico).localeCompare(nomeUsr(b.dados.tecnico)));
+  const h = hoje(), tcs = tecnicos(); MV.ym = MV.ym || (+h.slice(8) >= 20 ? mesMais(h.slice(0, 7), 1) : h.slice(0, 7));
+  if (MV.ft === null || (MV.ft && !tcs.some(u => u.id === MV.ft))) MV.ft = tcs.length ? tcs[0].id : '';
+  const ym = MV.ym, ini = ym + '-01', ult = fimMes(ym), sel = empresa(MV.emp), uf = sel ? sel.uf : '', vis = visitasPorEmpresa(agendaT()), prim = id => String(nomeUsr(id)).split(' ')[0];
+  const doMes = agendaT().filter(r => r.dados.data >= ini && r.dados.data <= ult), rs = doMes.filter(r => r.dados.rasc && (!MV.ft || r.dados.tecnico === MV.ft));
+  const noDia = (d, t) => doMes.filter(r => r.dados.data === d && r.dados.tecnico && (!MV.ft || r.dados.tecnico === MV.ft) && (r.dados.turno === 'Tarde' ? 'Tarde' : 'Manhã') === t).sort((a, b) => (a.dados.turno === 'Dia todo' ? 0 : 1) - (b.dados.turno === 'Dia todo' ? 0 : 1) || nomeUsr(a.dados.tecnico).localeCompare(nomeUsr(b.dados.tecnico)));
   const tem = id => doMes.filter(r => r.dados.tecnico && r.dados.status !== 'Não realizada' && (r.dados.status === 'Realizada em outra empresa' ? r.dados.empresaRealizada === id : (r.dados.empresas || []).includes(id))).length;
-  const chip = r => { const d = r.dados, meu = sel && (d.empresas || []).includes(sel.id);
-    if (!d.tecnico) return `<div class="mv av" data-mv="${esc(r.id)}">${esc(d.obs || d.local || 'Aviso')}</div>`;
-    return `<div class="mv ${meu ? 'meu' : sel ? 'ou' : ''} ${ehFolga(d) ? 'fo' : ''} ${classeSt(d.status)}" style="${corVar(d.tecnico)}" data-mv="${esc(r.id)}" title="${esc(nomeUsr(d.tecnico) + ' · ' + d.turno)}"><b>${esc(ehFolga(d) ? rotSV(d) : ondeVisita(d))}</b><small>${esc(String(nomeUsr(d.tecnico)).split(' ')[0])} · ${esc(d.turno.toLowerCase())}${ST_ICONE[d.status] ? ' ' + ST_ICONE[d.status].trim() : ''}</small></div>`; };
+  const movel = d => !d.status || d.status === 'Prevista';
+  const chip = r => { const d = r.dados, meu = sel && (d.empresas || []).includes(sel.id), sub = [MV.ft ? '' : prim(d.tecnico), d.turno === 'Dia todo' ? 'dia todo' : '', ST_ICONE[d.status] ? ST_ICONE[d.status].trim() : ''].filter(Boolean).join(' · ');
+    return `<div class="mv ${meu ? 'meu' : sel ? 'ou' : ''} ${ehFolga(d) ? 'fo' : ''} ${d.rasc ? 'ras' : ''} ${classeSt(d.status)}" style="${corVar(d.tecnico)}" data-mv="${esc(r.id)}" ${movel(d) ? 'draggable="true"' : ''} title="${esc([ehFolga(d) ? rotSV(d) : ondeVisita(d), nomeUsr(d.tecnico), d.turno, d.rasc ? 'em rascunho' : 'liberada'].join(' · '))}"><b>${esc(ehFolga(d) ? rotSV(d) : ondeVisita(d))}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</div>`; };
   const lista = () => { const q = norm(MV.q).trim(), g = {};
-    S.empresas.filter(e => e.contrato !== 'Suspenso' && (!MV.ft || e.tecnicoResp === MV.ft || q) && (q ? norm([e.fantasia, e.razao, e.codigo].join(' ')).includes(q) : tipoCli(e) !== 'Serviço pontual')).forEach(e => { const p = precisaMes(e, ym, vis[e.id]), n = tem(e.id); if (MV.falta && !(n < p.meta) && e.id !== MV.emp) return; const k = tipoCli(e) === 'Serviço pontual' ? 'Serviço pontual' : e.periodicidade || 'Sem frequência definida'; (g[k] = g[k] || []).push({ e, p, n }); });
+    S.empresas.filter(e => e.contrato !== 'Suspenso' && (!MV.ft || !e.tecnicoResp || e.tecnicoResp === MV.ft || q) && (q ? norm([e.fantasia, e.razao, e.codigo].join(' ')).includes(q) : tipoCli(e) !== 'Serviço pontual')).forEach(e => { const p = precisaMes(e, ym, vis[e.id]), n = tem(e.id); if (MV.falta && !(n < p.meta) && e.id !== MV.emp) return; const k = tipoCli(e) === 'Serviço pontual' ? 'Serviço pontual' : e.periodicidade || 'Sem frequência definida'; (g[k] = g[k] || []).push({ e, p, n }); });
     const ks = PERIODOS.concat('Serviço pontual', 'Sem frequência definida').filter(k => g[k]);
     return ks.map(k => { const l = g[k], c = l.filter(x => x.p.meta), ok = c.filter(x => x.n >= x.p.meta).length;
-      return `<details data-gk="${esc(k)}" ${MV.fech[k] && !q ? '' : 'open'}><summary><b>${esc(k)}</b><span class="hint">${c.length ? `${ok} de ${c.length} ${c.length === 1 ? 'completo' : 'completos'}` : `${l.length} ${l.length === 1 ? 'cliente' : 'clientes'}`}</span></summary>${l.map(({ e, p, n }) => `<button type="button" class="mcli ${e.id === MV.emp ? 'on' : ''}" data-mc="${esc(e.id)}"><i class="pto" style="background:${e.tecnicoResp ? corTec(e.tecnicoResp) : '#c9d4cf'}"></i><span><b>${esc(nomeEmp(e))}</b>${p.txt && k !== 'Diária' ? `<small>${esc(p.txt)}</small>` : ''}</span><span class="tag ${p.meta ? n >= p.meta ? 's-ok' : n ? 's-ab' : 's-nc' : 's-na'}">${p.meta ? `${n} de ${p.meta}` : n}</span></button>`).join('')}</details>`; }).join('') || `<p class="hint" style="padding:12px 0">${MV.falta ? 'Ninguém falta neste mês com este filtro.' : 'Nenhum cliente encontrado.'}</p>`; };
-  const tcs = tecnicos(), op = (v, t, s) => `<option value="${esc(v)}" ${s === v ? 'selected' : ''}>${esc(t)}</option>`, per = sel ? sel.periodicidade || '' : '', pS = sel && precisaMes(sel, ym, vis[sel.id]);
+      return `<details data-gk="${esc(k)}" ${MV.fech[k] && !q ? '' : 'open'}><summary><b>${esc(k)}</b><span class="hint">${c.length ? `${ok} de ${c.length} ${c.length === 1 ? 'completo' : 'completos'}` : `${l.length} ${l.length === 1 ? 'cliente' : 'clientes'}`}</span></summary>${l.map(({ e, p, n }) => `<button type="button" class="mcli ${e.id === MV.emp ? 'on' : ''}" draggable="true" data-mc="${esc(e.id)}"><i class="pto" style="background:${e.tecnicoResp ? corTec(e.tecnicoResp) : '#c9d4cf'}"></i><span><b>${esc(nomeEmp(e))}</b>${p.txt ? `<small>${esc(p.txt)}</small>` : ''}</span><span class="tag ${p.meta ? n >= p.meta ? 's-ok' : n ? 's-ab' : 's-nc' : 's-na'}">${p.meta ? `${n} de ${p.meta}` : n}</span></button>`).join('')}</details>`; }).join('') || `<p class="hint" style="padding:12px 0">${MV.falta ? 'Ninguém falta neste mês com este filtro.' : 'Nenhum cliente encontrado.'}</p>`; };
+  const op = (v, t, s) => `<option value="${esc(v)}" ${s === v ? 'selected' : ''}>${esc(t)}</option>`, per = sel ? sel.periodicidade || '' : '', pS = sel && precisaMes(sel, ym, vis[sel.id]);
   const sems = []; for (let d = segunda(ini); d <= ult; d = addDias(d, 7)) { const s = Array.from({ length: 5 }, (_, i) => addDias(d, i)); if (s.some(x => x >= ini && x <= ult)) sems.push(s); }
-  $('#view').innerHTML = topo('Montar o mês') + abasCrono('mes') + `
-   <div class="toolbar"><button id="vA" aria-label="Mês anterior"><em class="i i-volta"></em></button><b style="min-width:160px;text-align:center">${mesExt(ym)}</b><button id="vP" aria-label="Próximo mês"><em class="i i-vai"></em></button><select id="vF" aria-label="Filtrar por técnica" style="flex:0 1 220px">${op('', 'Todas as técnicas', MV.ft)}${tcs.map(u => op(u.id, u.nome, MV.ft)).join('')}</select><div class="sp"></div><button id="vI"><em class="i i-print"></em> Imprimir mês</button></div>
+  const zona = (d, t) => `<div class="mz" data-mz="${t}"><i>${t === 'Manhã' ? 'M' : 'T'}</i>${noDia(d, t).map(chip).join('')}${MV.dig && MV.dig.d === d && MV.dig.t === t ? '<input id="vG" autocomplete="off" placeholder="Nome da empresa" aria-label="Nome da empresa">' : ''}</div>`;
+  $('#view').innerHTML = `<div class="mfull"><div class="mtop"><button id="vSai"><em class="i i-volta"></em> Voltar</button><span class="mnv"><button id="vA" aria-label="Mês anterior"><em class="i i-volta"></em></button><b>${mesExt(ym)}</b><button id="vP" aria-label="Próximo mês"><em class="i i-vai"></em></button></span>
+     <div class="mtec" role="group" aria-label="Técnica">${tcs.map(u => { const n = doMes.filter(r => r.dados.tecnico === u.id && !ehFolga(r.dados)).length; return `<button type="button" class="${MV.ft === u.id ? 'on' : ''}" style="${corVar(u.id)}" data-tq="${esc(u.id)}"><i class="pto" style="background:${corTec(u.id)}"></i>${esc(prim(u.id))} <small>${n}</small></button>`; }).join('')}<button type="button" class="${MV.ft ? '' : 'on'}" data-tq="">Todas</button></div>
+     <div class="sp"></div><button id="vI"><em class="i i-print"></em> Imprimir</button>${rs.length ? `<button class="pri" id="vS">Liberar ${rs.length} ${rs.length === 1 ? 'visita' : 'visitas'}</button>` : ''}</div>
    <div class="mmes ${sel ? 'esc' : ''}"><aside><div class="mbus"><input id="vQ" placeholder="Buscar cliente…" aria-label="Buscar cliente" autocomplete="off" value="${esc(MV.q)}"><label class="hint"><input type="checkbox" id="vN" ${MV.falta ? 'checked' : ''}> Só quem ainda falta</label></div><div id="vL">${lista()}</div></aside>
-    <div class="mcal"><div class="mbar">${sel ? `<div class="mbn"><small>Alocando</small><b>${esc(nomeEmp(sel))}</b><span class="hint">${esc(per || 'Sem frequência')} · ${pS.meta ? `${tem(sel.id)} de ${pS.meta} no mês` : `${tem(sel.id)} no mês`}</span></div><label>Técnica<select id="vT">${op('', 'Escolha', MV.tec)}${tcs.map(u => op(u.id, u.nome, MV.tec)).join('')}</select></label><label>Turno<select id="vU">${TURNOS.map(t => op(t, t, MV.turno)).join('')}</select></label>${per === 'Diária' ? '<button type="button" id="vD">Marcar todos os dias úteis</button>' : ''}<button type="button" id="vX">Terminar</button>` : '<div class="mbn"><b>Escolha um cliente na lista e toque nos dias do mês.</b><span class="hint">Sem cliente escolhido, tocar num dia abre o lançamento completo.</span></div>'}</div>
-     <table class="mes mvt"><thead><tr>${SEMANA.map((n, i) => `<th>${sel && (per === 'Semanal' || per === 'Quinzenal') ? `<button type="button" class="lnk" data-ms="${i}" title="Marcar ${per === 'Quinzenal' ? 'uma sim, outra não' : 'todas do mês'}">${n}</button>` : n}</th>`).join('')}</tr></thead><tbody>${sems.map(s => `<tr>${s.map((d, i) => d.slice(0, 7) !== ym ? '<td class="fora"></td>' : `<td data-md="${d}" class="${d === h ? 'hj' : ''} ${ehFeriado(d, uf) ? 'fer' : ''}"><i class="nd"><span class="so-m">${SEMANA[i].slice(0, 3)} </span>${+d.slice(8)}${ehFeriado(d, uf) ? ' <small>feriado</small>' : ''}</i>${noDia(d).map(chip).join('')}</td>`).join('')}</tr>`).join('')}</tbody></table>
-     <p class="hint">${sel ? `Toque num dia para marcar; toque de novo para tirar.${per === 'Semanal' ? ' Tocando no nome do dia da semana, marca todas daquele dia no mês.' : per === 'Quinzenal' ? ' Tocando no nome do dia da semana, marca uma semana sim, outra não.' : ''}` : 'Toque numa visita para alterar ou excluir.'} As técnicas veem as visitas assim que você marca.</p></div></div>`;
-  ligaVolta(mural); ligaAbas(); $('#vL').scrollTop = MV.rol;
-  const vai = n => { MV.ym = mesMais(ym, n); montaMes(); }; $('#vA').onclick = () => vai(-1); $('#vP').onclick = () => vai(1);
-  $('#vF').onchange = e => { MV.ft = e.target.value; MV.rol = 0; $('#vL').scrollTop = 0; montaMes(); };
-  $('#vI').onclick = () => { const t = $('table.mvt').cloneNode(true); t.querySelectorAll('.so-m').forEach(x => x.remove()); t.querySelectorAll('.ou').forEach(x => x.classList.remove('ou')); imprimir(cabRel('Cronograma de visita técnica', mesExt(ym) + (MV.ft ? ' · ' + nomeUsr(MV.ft) : '')) + t.outerHTML + '</div>'); };
-  const ligaL = () => { $$('#vL [data-mc]').forEach(b => b.onclick = () => { const id = b.dataset.mc; if (MV.emp === id) MV.emp = ''; else { const e = empresa(id); MV.emp = id; MV.tec = tcs.some(u => u.id === e.tecnicoResp) ? e.tecnicoResp : MV.ft; } montaMes(); if (MV.emp && window.innerWidth <= 900) window.scrollTo(0, 0); }); $$('#vL [data-gk]').forEach(x => x.ontoggle = () => { if (!norm(MV.q).trim()) MV.fech[x.dataset.gk] = !x.open; }); };
+    <div class="mcal"><div class="mbar">${sel ? `<div class="mbn"><b>${esc(nomeEmp(sel))}</b><span class="hint">${esc(per || 'Sem frequência')} · ${pS.meta ? `${tem(sel.id)} de ${pS.meta} no mês` : `${tem(sel.id)} no mês`}. Toque nos dias para marcar ou tirar.</span></div>${MV.ft ? '' : `<select id="vT" aria-label="Técnica">${op('', 'Escolha a técnica', MV.tec)}${tcs.map(u => op(u.id, u.nome, MV.tec)).join('')}</select>`}${per === 'Diária' ? '<button type="button" class="sm" id="vD">Marcar todos os dias úteis</button>' : ''}<button type="button" class="sm" id="vX">Terminar</button>` : `<div class="mbn"><span class="hint"><b>Puxe um cliente para o dia</b> ou <b>toque no dia e digite o nome</b>. M é manhã, T é tarde. ${rs.length ? 'O tracejado está em rascunho: as técnicas ainda não veem.' : 'O que você marcar fica em rascunho até liberar.'}</span></div>`}<select id="vU" aria-label="Turno">${op('', 'Turno do espaço tocado', MV.turno)}${op('Dia todo', 'Ocupar o dia todo', MV.turno)}</select></div>
+     <table class="mes mvt"><thead><tr>${SEMANA.map((n, i) => `<th>${sel && (per === 'Semanal' || per === 'Quinzenal') ? `<button type="button" class="lnk" data-ms="${i}" title="Marcar ${per === 'Quinzenal' ? 'uma semana sim, outra não' : 'todas do mês'}">${n} ＋</button>` : n}</th>`).join('')}</tr></thead><tbody>${sems.map(s => `<tr>${s.map((d, i) => d.slice(0, 7) !== ym ? '<td class="fora"></td>' : `<td data-md="${d}" class="${d === h ? 'hj' : ''} ${ehFeriado(d, uf) ? 'fer' : ''}"><div class="mc"><span class="nd"><span class="so-m">${SEMANA[i].slice(0, 3)} </span>${+d.slice(8)}${ehFeriado(d, uf) ? ' <small>feriado</small>' : ''}${doMes.filter(r => r.dados.data === d && !r.dados.tecnico).map(r => `<small class="mav" data-mv="${esc(r.id)}">${esc(r.dados.obs || r.dados.local || 'Aviso')}</small>`).join('')}</span>${zona(d, 'Manhã')}${zona(d, 'Tarde')}</div></td>`).join('')}</tr>`).join('')}</tbody></table></div></div><div id="vSg" class="msug" hidden></div></div>`;
+  ajustaMes(); $('#vL').scrollTop = MV.rol;
+  $('#vSai').onclick = () => { MV.emp = ''; MV.dig = null; cronograma(); };
+  const vai = n => { MV.ym = mesMais(ym, n); MV.dig = null; montaMes(); }; $('#vA').onclick = () => vai(-1); $('#vP').onclick = () => vai(1);
+  $$('[data-tq]').forEach(b => b.onclick = () => { MV.ft = b.dataset.tq; MV.emp = ''; MV.dig = null; MV.rol = 0; $('#vL').scrollTop = 0; montaMes(); });
+  $('#vI').onclick = () => { const t = $('table.mvt').cloneNode(true); t.style.removeProperty('--lin'); t.querySelectorAll('.so-m,input').forEach(x => x.remove()); t.querySelectorAll('.ou').forEach(x => x.classList.remove('ou')); t.querySelectorAll('th button').forEach(x => x.replaceWith(x.textContent.replace('＋', ''))); imprimir(cabRel('Cronograma de visita técnica', mesExt(ym) + (MV.ft ? ' · ' + nomeUsr(MV.ft) : '') + (rs.length ? ' · em rascunho' : '')) + t.outerHTML + '</div>'); };
+  const puxa = (el, dados) => { el.ondragstart = e => { e.dataTransfer.setData('text/plain', dados); e.dataTransfer.effectAllowed = 'move'; MV.pux = dados; document.body.classList.add('puxando'); }; el.ondragend = () => { MV.pux = ''; document.body.classList.remove('puxando'); $$('.mz.alvo').forEach(x => x.classList.remove('alvo')); }; };
+  const ligaL = () => { $$('#vL [data-mc]').forEach(b => { puxa(b, 'c:' + b.dataset.mc); b.onclick = () => { const id = b.dataset.mc; MV.dig = null; if (MV.emp === id) MV.emp = ''; else { MV.emp = id; MV.tec = resp(empresa(id)); } montaMes(); if (MV.emp && window.innerWidth <= 900) window.scrollTo(0, 0); }; }); $$('#vL [data-gk]').forEach(x => x.ontoggle = () => { if (!norm(MV.q).trim()) MV.fech[x.dataset.gk] = !x.open; }); };
+  const resp = e => MV.ft || (tcs.some(u => u.id === e.tecnicoResp) ? e.tecnicoResp : '');
   ligaL(); $('#vQ').oninput = e => { MV.q = e.target.value; $('#vL').innerHTML = lista(); ligaL(); }; $('#vN').onchange = e => { MV.falta = e.target.checked; montaMes(); };
-  if ($('#vT')) { $('#vT').onchange = e => { MV.tec = e.target.value; }; $('#vU').onchange = e => { MV.turno = e.target.value; }; $('#vX').onclick = () => { MV.emp = ''; montaMes(); }; }
-  const pronta = () => { if (tcs.some(u => u.id === MV.tec)) return true; toast('Escolha a técnica desta visita.', 4000); $('#vT').focus(); return false; };
-  const ocup = d => compromissos([{ u: MV.tec, n: nomeUsr(MV.tec) }], faixaVis({ data: d, turno: MV.turno }), []);
-  const nova1 = d => salvarRegistro('agenda', null, d, { data: d, turno: MV.turno, tecnico: MV.tec, empresas: [sel.id], atividades: [], obs: '', hora: '', local: '', detalhe: '', atividade: '', tipo: '', status: 'Prevista' }, '*', true);
-  const dele = d => doMes.filter(r => r.dados.data === d && r.dados.tecnico && (r.dados.empresas || []).includes(sel.id));
+  $('#vU').onchange = e => { MV.turno = e.target.value; }; if ($('#vT')) $('#vT').onchange = e => { MV.tec = e.target.value; }; if ($('#vX')) $('#vX').onclick = () => { MV.emp = ''; montaMes(); };
+  const ocup = (tec, d, turno, fora) => compromissos([{ u: tec, n: nomeUsr(tec) }], faixaVis({ data: d, turno }), fora || []);
+  const nova1 = (id, tec, d, turno) => salvarRegistro('agenda', null, d, { data: d, turno, tecnico: tec, empresas: [id], atividades: [], obs: '', hora: '', local: '', detalhe: '', atividade: '', tipo: '', rasc: true, status: 'Prevista' }, '*', true);
+  const dele = (id, d) => doMes.filter(r => r.dados.data === d && r.dados.tecnico && (r.dados.empresas || []).includes(id));
   let gravando = false; const grava = async f => { if (gravando) return; gravando = true; try { await f(); } finally { gravando = false; } sincronizar(); montaMes(); };
+  const passa = async (tec, d, turno, ufE, fora) => { const oc = ocup(tec, d, turno, fora);
+    if (oc.length && !(await confirma(`${nomeUsr(tec)} já tem em ${fmtD(d)}: ${oc.map(x => x[1] + (x[2].includes('dia todo') ? ', dia todo' : x[2].includes('tarde') ? ', à tarde' : ', de manhã')).join('; ')}. Marcar mesmo assim?`, 'Marcar assim'))) return false;
+    return !ehFeriado(d, ufE) || confirma(`${fmtD(d)} é feriado. Marcar mesmo assim?`, 'Marcar assim'); };
+  /* põe o cliente no dia: vale para puxar, digitar e tocar */
+  const poe = async (id, d, t) => { const e = empresa(id), tec = sel && sel.id === id && !MV.ft ? MV.tec : resp(e), turno = MV.turno || t;
+    if (!tec) return toast(sel ? 'Escolha a técnica desta visita.' : `${nomeEmp(e)} não tem técnica responsável. Abra a aba da técnica, no alto, e marque lá.`, 6000);
+    if (dele(id, d).length) return toast(`${nomeEmp(e)} já está em ${fmtD(d)}.`, 4000);
+    if (await passa(tec, d, turno, e.uf)) await grava(() => nova1(id, tec, d, turno)); };
+  /* puxar uma visita já marcada para outro dia ou turno */
+  const move = async (id, d, t) => { const r = S.registros.find(x => x.id === id), x = r && r.dados; if (!x || !movel(x)) return; const turno = x.turno === 'Dia todo' ? 'Dia todo' : t; if (x.data === d && x.turno === turno) return;
+    if (!ehFolga(x) && x.data !== d && x.empresas.some(k => dele(k, d).length)) return toast('Este cliente já está nesse dia.', 4000);
+    if (!x.rasc && !(await confirma(`Mudar de ${fmtD(x.data)} para ${fmtD(d)}, ${turno.toLowerCase()}? Ela já foi liberada: a técnica vê a mudança na hora.`, 'Mudar'))) return;
+    if (await passa(x.tecnico, d, turno, (empresa((x.empresas || [])[0]) || {}).uf, [id])) await grava(() => salvarRegistro('agenda', id, d, Object.assign({}, x, { data: d, turno }), '*', true)); };
+  const tira = async r => { const x = r.dados; if (!movel(x) || x.empresas.length > 1) return abrirVisita(r);
+    if (!x.rasc && !(await confirma(`Tirar a visita de ${fmtD(x.data)}? Ela já foi liberada e sai na hora do cronograma da técnica.`, 'Tirar'))) return;
+    if (x.rasc && (x.obs || x.hora || ativPrev(x).length) && !(await confirma(`Tirar a visita de ${fmtD(x.data)}? Ela tem atividades, horário ou observação preenchidos.`, 'Tirar'))) return; await grava(async () => { await excluirRegistro(r); toast('Visita tirada'); }); };
   // vários dias de uma vez, sempre a pedido e com confirmação; pula feriado, dia passado, dia já marcado e técnica ocupada
-  const varios = async (dias, rot) => { if (!pronta()) return; const vl = dias.filter(d => d >= h && !ehFeriado(d, uf) && !dele(d).length), oc = vl.filter(d => ocup(d).length), ok = vl.filter(d => !oc.includes(d)), dd = l => l.map(d => fmtD(d).slice(0, 5)).join(', ');
-    if (!ok.length) return toast(oc.length ? `${nomeUsr(MV.tec).split(' ')[0]} já tem compromisso em ${dd(oc)}.` : 'Não há dia livre para marcar.', 5000);
-    if (!(await confirma(`Marcar ${nomeEmp(sel)} ${rot}, ${MV.turno.toLowerCase()}, com ${nomeUsr(MV.tec)}? Dias: ${dd(ok)}.${oc.length ? ` Ficam de fora, porque ela já tem compromisso: ${dd(oc)}.` : ''}`, 'Marcar'))) return;
-    await grava(async () => { busy(true, 'Marcando…'); try { for (const d of ok) await nova1(d); } finally { busy(false); } toast(ok.length === 1 ? '1 visita marcada' : `${ok.length} visitas marcadas`); }); };
+  const varios = async (dias, rot) => { const tec = MV.ft || MV.tec, tu = MV.turno || 'Manhã'; if (!tec) return toast('Escolha a técnica desta visita.', 4000); const vl = dias.filter(d => d >= h && !ehFeriado(d, uf) && !dele(sel.id, d).length), oc = vl.filter(d => ocup(tec, d, tu).length), ok = vl.filter(d => !oc.includes(d)), dd = l => l.map(d => fmtD(d).slice(0, 5)).join(', ');
+    if (!ok.length) return toast(oc.length ? `${prim(tec)} já tem compromisso em ${dd(oc)}.` : 'Não há dia livre para marcar.', 5000);
+    if (!(await confirma(`Marcar ${nomeEmp(sel)} ${rot}, ${tu.toLowerCase()}, com ${nomeUsr(tec)}? Dias: ${dd(ok)}.${oc.length ? ` Ficam de fora, porque ela já tem compromisso: ${dd(oc)}.` : ''}`, 'Marcar'))) return;
+    await grava(async () => { busy(true, 'Marcando…'); try { for (const d of ok) await nova1(sel.id, tec, d, tu); } finally { busy(false); } toast(ok.length === 1 ? '1 visita marcada' : `${ok.length} visitas marcadas`); }); };
   $$('[data-ms]').forEach(b => b.onclick = () => { const i = +b.dataset.ms, l = sems.map(s => s[i]).filter(d => d.slice(0, 7) === ym); if (per === 'Semanal') return varios(l, `em todas as ${['segundas', 'terças', 'quartas', 'quintas', 'sextas'][i]}`);
     const p = l.findIndex(d => d >= h && !ehFeriado(d, uf)); varios(l.filter((d, k) => p >= 0 && k >= p && (k - p) % 2 === 0).slice(0, 2), 'uma semana sim, outra não'); });
   if ($('#vD')) $('#vD').onclick = () => varios(uteisMes(ym, uf), 'em todos os dias úteis');
-  $$('.mvt td[data-md]').forEach(td => td.onclick = async ev => {
-    const d = td.dataset.md, c = ev.target.closest('[data-mv]'), r = c && S.registros.find(x => x.id === c.dataset.mv);
+  if ($('#vS')) $('#vS').onclick = async () => { const pt = {}; rs.forEach(r => { const k = r.dados.tecnico ? prim(r.dados.tecnico) : 'avisos'; pt[k] = (pt[k] || 0) + 1; }); const ft = S.empresas.filter(e => e.contrato !== 'Suspenso' && (!MV.ft || e.tecnicoResp === MV.ft) && tem(e.id) < precisaMes(e, ym, vis[e.id]).meta).length;
+    if (!(await confirma(`Liberar ${mesExt(ym)}${MV.ft ? ', só de ' + nomeUsr(MV.ft) : ', de todas as técnicas'}? ${MV.ft ? 'Ela passa' : 'Elas passam'} a ver. ${Object.keys(pt).sort((a, b) => a.localeCompare(b, 'pt-BR')).map(k => `${k}: ${pt[k]}`).join(' · ')}.${ft ? ` Atenção: ${ft === 1 ? '1 cliente ainda está' : ft + ' clientes ainda estão'} sem todas as visitas do mês.` : ''}`, 'Liberar'))) return;
+    await grava(async () => { busy(true, 'Liberando…'); try { for (const r of rs) { const n = JSON.parse(JSON.stringify(S.registros.find(x => x.id === r.id).dados)); delete n.rasc; await salvarRegistro('agenda', r.id, n.data, n, '*', true); } } finally { busy(false); } toast(navigator.onLine ? 'Cronograma liberado' : 'Liberado neste aparelho. As técnicas veem quando houver internet.', 5000); }); };
+  $$('.mv[draggable]').forEach(x => puxa(x, 'v:' + x.dataset.mv));
+  $$('.mvt .mz').forEach(z => { const d = z.closest('td').dataset.md, t = z.dataset.mz;
+    z.ondragover = e => { if (!MV.pux) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; z.classList.add('alvo'); }; z.ondragleave = e => { if (!z.contains(e.relatedTarget)) z.classList.remove('alvo'); };
+    z.ondrop = e => { e.preventDefault(); const p = MV.pux || ''; MV.pux = ''; document.body.classList.remove('puxando'); z.classList.remove('alvo'); if (p.slice(0, 2) === 'c:') poe(p.slice(2), d, t); else if (p.slice(0, 2) === 'v:') move(p.slice(2), d, t); }; });
+  $$('.mvt td[data-md]').forEach(td => td.onclick = ev => {
+    if (ev.target.id === 'vG') return; const d = td.dataset.md, c = ev.target.closest('[data-mv]'), r = c && S.registros.find(x => x.id === c.dataset.mv), z = ev.target.closest('.mz'), t = z ? z.dataset.mz : 'Manhã';
     if (r && !(sel && (r.dados.empresas || []).includes(sel.id))) return abrirVisita(r);
-    if (!sel) return agendaForm(null, { data: d, turno: 'Manhã', tecnico: MV.ft });
-    const ja = r ? [r] : dele(d);
-    if (ja.length) { const x = ja[0].dados; if (ja.length > 1) return toast('Este cliente tem mais de uma visita no dia. Toque na que quer tirar.', 5000); if ((x.status && x.status !== 'Prevista') || x.empresas.length > 1) return abrirVisita(ja[0]);
-      if ((x.obs || x.hora || ativPrev(x).length) && !(await confirma(`Tirar a visita de ${fmtD(d)}? Ela tem atividades, horário ou observação preenchidos.`, 'Tirar'))) return; return grava(async () => { await excluirRegistro(ja[0]); toast('Visita tirada'); }); }
-    if (!pronta()) return; const oc = ocup(d);
-    if (oc.length && !(await confirma(`${nomeUsr(MV.tec)} já tem em ${fmtD(d)}: ${oc.map(x => x[1]).join('; ')}. Marcar mesmo assim?`, 'Marcar assim'))) return;
-    if (ehFeriado(d, uf) && !(await confirma(`${fmtD(d)} é feriado. Marcar mesmo assim?`, 'Marcar assim'))) return;
-    grava(() => nova1(d)); });
-  if (foco !== null) { $('#vQ').focus(); $('#vQ').setSelectionRange(foco, foco); } window.scrollTo(0, nova ? 0 : y);
+    if (sel) { const ja = r ? [r] : dele(sel.id, d); return ja.length > 1 ? toast('Este cliente tem mais de uma visita no dia. Toque na que quer tirar.', 5000) : ja.length ? tira(ja[0]) : poe(sel.id, d, t); }
+    MV.dig = { d, t }; montaMes(); });
+  // digitar no dia: Enter escolhe o primeiro da lista; depois de marcar, o campo continua aberto para o próximo
+  const g = $('#vG'), sg = $('#vSg'); if (g) {
+    let pos = 0, res = []; const mostra = () => { const q = norm(g.value).trim(); res = !q ? [] : S.empresas.filter(e => e.contrato !== 'Suspenso' && norm([e.fantasia, e.razao, e.codigo].join(' ')).includes(q)).sort((a, b) => (MV.ft && b.tecnicoResp === MV.ft ? 2 : 0) - (MV.ft && a.tecnicoResp === MV.ft ? 2 : 0) || (norm(nomeEmp(b)).startsWith(q) ? 1 : 0) - (norm(nomeEmp(a)).startsWith(q) ? 1 : 0)).slice(0, 7); pos = Math.min(pos, Math.max(0, res.length - 1));
+      sg.innerHTML = res.map((e, i) => { const p = precisaMes(e, ym, vis[e.id]), n = tem(e.id); return `<button type="button" class="${i === pos ? 'on' : ''}" data-sg="${i}"><span>${esc(nomeEmp(e))}<small>${esc(e.periodicidade || 'Sem frequência')}</small></span><span class="tag ${p.meta ? n >= p.meta ? 's-ok' : 's-ab' : 's-na'}">${p.meta ? `${n} de ${p.meta}` : n}</span></button>`; }).join('') + (q && !res.length ? '<p class="hint">Nenhuma empresa com esse nome.</p>' : '') + '<button type="button" class="lnk" data-sg="f">Folga, aviso ou outro lançamento…</button>';
+      sg.hidden = false; const b = g.getBoundingClientRect(), al = sg.offsetHeight, lg = Math.max(260, b.width); sg.style.width = lg + 'px'; sg.style.left = Math.max(8, Math.min(b.left, window.innerWidth - lg - 8)) + 'px'; sg.style.top = (b.bottom + al + 8 > window.innerHeight ? Math.max(8, b.top - al - 4) : b.bottom + 4) + 'px';
+      sg.querySelectorAll('[data-sg]').forEach(x => x.onmousedown = e => { e.preventDefault(); if (x.dataset.sg === 'f') { const dg = MV.dig; MV.dig = null; montaMes(); return agendaForm(null, { data: dg.d, turno: dg.t, tecnico: MV.ft, rasc: true }); } esc1(res[+x.dataset.sg]); }); };
+    const esc1 = e => { g.value = ''; poe(e.id, MV.dig.d, MV.dig.t); };
+    g.value = dqv; g.focus({ preventScroll: true }); mostra(); g.oninput = () => { pos = 0; mostra(); };
+    g.onkeydown = e => { if (e.key === 'Escape') { MV.dig = null; montaMes(); } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (res.length) { pos = (pos + (e.key === 'ArrowDown' ? 1 : res.length - 1)) % res.length; mostra(); } } else if (e.key === 'Enter') { e.preventDefault(); if (res[pos]) esc1(res[pos]); } };
+    g.onblur = () => { sg.hidden = true; }; g.onfocus = mostra;
+  }
+  if (foco !== null && !g) { $('#vQ').focus(); $('#vQ').setSelectionRange(foco, foco); } window.scrollTo(0, nova ? 0 : y);
 }
 
 /* ===================== CRONOGRAMA DE SERVIÇOS =====================
@@ -6147,7 +6189,8 @@ const corTec = id => {
 const claro = (hex, p = .88) => '#' + [1, 3, 5].map(i => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - p) + 255 * p).toString(16).padStart(2, '0')).join('');
 const corVar = id => { const c = corTec(id); return `--c:${c};--t:${claro(c)}`; };
 const nomeUsr = id => (S.usuarios.find(u => u.id === id) || {}).nome || (id === (S.user || {}).id ? S.user.nome : '—');
-const agenda = () => S.registros.filter(r => r.modulo === 'agenda' && !r.excluido);
+/* agendaT inclui as visitas em rascunho (rasc), que só o administrador recebe; agenda é o cronograma já liberado */
+const agendaT = () => S.registros.filter(r => r.modulo === 'agenda' && !r.excluido), agenda = () => agendaT().filter(r => !r.dados.rasc);
 const podeAgenda = r => perm().agenda === true || (perm().agenda === 'atribuidas' && (!r || r.dados.tecnico === S.user.id));
 const ondeVisita = d => [(d.empresas || []).map(id => nomeEmp(empresa(id))).join(' / '), d.local].filter(Boolean).join(' – ') || '—';
 const ativPrev = d => (d.atividades || (d.atividade ? [d.atividade] : []));
@@ -6196,6 +6239,7 @@ function cronograma() {
   $('#view').innerHTML = topo('Cronograma de visita técnica') + abasCrono('sem') + `
    <div class="toolbar"><button id="wA" aria-label="Semana anterior"><em class="i i-volta"></em></button><b style="min-width:180px;text-align:center">${fmtD(CW)} a ${fmtD(fim)}</b><button id="wP" aria-label="Próxima semana"><em class="i i-vai"></em></button><button id="wH">Hoje</button>
     <div class="sp"></div>${gere ? '<button id="wC">Copiar semana anterior</button><button class="pri" id="wN">+ Visita / aviso</button>' : ''}<button id="wI"><em class="i i-print"></em> Imprimir semana</button></div>
+   ${gere && agendaT().some(r => r.dados.rasc && r.dados.data >= CW && r.dados.data <= fim) ? '<div class="aviso">Esta semana tem visitas em rascunho, que não aparecem aqui. Veja e libere em <a href="#" id="wR">Montar o mês</a>.</div>' : ''}
    <div style="overflow:auto"><table class="crono"><colgroup><col style="width:96px"><col style="width:58px">${dias.map(() => '<col>').join('')}</colgroup><thead><tr><th colspan="2"></th>${dias.map(d => `<th class="${d.iso === hoje() ? 'hj' : ''}"><b>${d.n}</b>${fmtD(d.iso).slice(0, 5)}</th>`).join('')}</tr></thead><tbody>
     <tr class="av"><td colspan="2">Avisos</td>${dias.map(d => `<td data-d="${d.iso}" data-t="" data-tu="Aviso">${sem.filter(r => r.dados.data === d.iso && !r.dados.tecnico).map(r => visitaBox(r)).join('')}</td>`).join('')}</tr>
     ${ids.map(id => ['Manhã', 'Tarde'].map((tu, k) => `<tr style="${corVar(id)}">${k ? '' : `<td rowspan="2" class="tec">${esc(nomeUsr(id))}</td>`}<td class="tu">${tu}</td>
@@ -6207,6 +6251,7 @@ function cronograma() {
   $('#wA').onclick = () => { CW = addDias(CW, -7); cronograma(); }; $('#wP').onclick = () => { CW = addDias(CW, 7); cronograma(); };
   $('#wH').onclick = () => { CW = semanaV(); cronograma(); };
   if ($('#wN')) $('#wN').onclick = () => agendaForm(null, { data: hoje() >= CW && hoje() <= fim ? hoje() : CW, turno: 'Manhã', tecnico: '' });
+  if ($('#wR')) $('#wR').onclick = e => { e.preventDefault(); MV.ym = CW.slice(0, 7); montaMes(); };
   if ($('#wC')) $('#wC').onclick = copiarSemana;
   $('#wI').onclick = () => imprimir(cabRel('Cronograma de visita técnica', `${fmtD(CW)} a ${fmtD(fim)}`) + $('table.crono').outerHTML + '</div>');
   $$('.crono td[data-d]').forEach(td => td.onclick = e => {
@@ -6263,9 +6308,10 @@ function agendaForm(r, pre, sol, depois) {
     <div class="f" id="wEmp"><label>Empresa(s)</label><div id="chips"></div><input id="aQ" placeholder="Buscar empresa para incluir…" autocomplete="off"><div id="aRes"></div></div>
     <div class="f" id="wAt"><label>Atividades previstas</label>${chkAtiv('aAt', ativPrev(d))}</div>
     <div class="f"><label id="lObs">Observação</label><textarea id="aO" style="min-height:60px">${esc(d.obs || d.local || '')}</textarea></div>
+    ${d.rasc ? '<p class="hint" style="margin:0">Em rascunho: só os administradores veem, até você liberar o mês.</p>' : ''}
     ${r && resumoConf(d) ? `<div class="aviso" style="margin:0"><b>Confirmação da técnica:</b> ${esc(resumoConf(d))}${anexosVis(d)}</div>` : ''}
    </div>
-   <div class="dlgbar">${r ? '<button class="dan" id="aE">Excluir</button>' : ''}<div style="flex:1"></div><button id="aF">Fechar</button>${r && tipo0 === 'visita' ? '<button id="aC">Confirmar realização</button>' : ''}<button class="pri" id="aSv">Salvar</button></div>`, fim => {
+   <div class="dlgbar">${r ? '<button class="dan" id="aE">Excluir</button>' : ''}<div style="flex:1"></div><button id="aF">Fechar</button>${r && tipo0 === 'visita' && !d.rasc ? '<button id="aC">Confirmar realização</button>' : ''}<button class="pri" id="aSv">Salvar</button></div>`, fim => {
     const chips = () => { $('#chips').innerHTML = emps.map((id, i) => `<span class="chip">${esc(nomeEmp(empresa(id)))} <a href="#" data-x="${i}">✕</a></span>`).join(''); $$('#chips [data-x]').forEach(a => a.onclick = e => { e.preventDefault(); emps.splice(+a.dataset.x, 1); chips(); }); };
     chips();
     buscaEmpresa('#aQ', '#aRes', id => { if (!emps.includes(id)) emps.push(id); chips(); });
@@ -6278,7 +6324,7 @@ function agendaForm(r, pre, sol, depois) {
     };
     $$('input[name=aTp]').forEach(x => x.onchange = modo); modo();
     if (sol) {   // mostra o que já existe no dia, para escolher a técnica e o turno
-      const dia = () => { const l = agenda().filter(x => x.dados.data === $('#aD').value && x.dados.tecnico);
+      const dia = () => { const l = agendaT().filter(x => x.dados.data === $('#aD').value && x.dados.tecnico);
         $('#aDia').innerHTML = `Já programado em ${fmtD($('#aD').value)}: ` + (l.length ? l.map(x => `${esc(nomeUsr(x.dados.tecnico).split(' ')[0])} (${esc(x.dados.turno.toLowerCase())}${ehFolga(x.dados) ? ', ' + rotSV(x.dados).toLowerCase() : ''})`).join(' · ') : 'ninguém ainda'); };
       $('#aD').onchange = dia; dia(); $$('input[name=aTp]')[0].closest('.f').hidden = true;
     }
@@ -6289,7 +6335,7 @@ function agendaForm(r, pre, sol, depois) {
       const t = tipo(), obs = $('#aO').value.trim();
       const n = Object.assign({}, r ? r.dados : {}, { data: $('#aD').value, turno: t === 'aviso' ? 'Aviso' : $('#aT').value, tecnico: t === 'aviso' ? '' : $('#aU').value,
         empresas: t === 'visita' ? emps : [], atividades: t === 'visita' ? $$('input[name=aAt]:checked').map(x => x.value) : [], obs, hora: t === 'visita' || t === 'escritorio' ? $('#aH').value : '', local: '', detalhe: '', atividade: '',
-        tipo: SEM_VISITA[t] ? t : '', status: t === 'visita' ? ((r && r.dados.status) || 'Prevista') : 'Prevista' });
+        tipo: SEM_VISITA[t] ? t : '', ...(!r && pre && pre.rasc ? { rasc: true } : {}), status: t === 'visita' ? ((r && r.dados.status) || 'Prevista') : 'Prevista' });
       if (t !== 'visita') Object.assign(n, { realizadas: [], justificativa: '', empresaRealizada: '' });
       if (!/^\d{4}-\d{2}-\d{2}$/.test(n.data)) return toast('Informe a data.');
       if (t === 'aviso' && !obs) return toast('Escreva o aviso.');
@@ -6398,10 +6444,10 @@ function metaMes(per, ano, mes) {
   return per === 'Diária' ? diasUteis(ano, mes) : per === 'Semanal' ? segundasMes(ano, mes) : per === 'Quinzenal' ? 2 : per === 'Mensal' ? 1 : null;
 }
 /* Visitas de cada empresa a partir do cronograma: realizadas, previstas e não realizadas */
-function visitasPorEmpresa() {
+function visitasPorEmpresa(l = agenda()) {
   const m = {};
   const add = (id, tipo, data, r) => { if (!id) return; (m[id] = m[id] || { real: [], prev: [], nao: [] })[tipo].push({ data, r }); };
-  agenda().forEach(r => {
+  l.forEach(r => {
     const d = r.dados; if (!d.tecnico) return;
     if (d.status === 'Realizada') (d.empresas || []).forEach(id => add(id, 'real', d.data, r));
     else if (d.status === 'Realizada em outra empresa') { add(d.empresaRealizada, 'real', d.data, r); (d.empresas || []).forEach(id => add(id, 'nao', d.data, r)); }
@@ -7006,7 +7052,7 @@ const servidorVelho = () => S.versaoServ && S.versaoServ < VERSAO_SERVIDOR;
 function limpaCrono() {
   if (!navigator.onLine) return toast('Para limpar o cronograma é preciso estar conectado.');
   if (servidorVelho()) return toast('Atualize antes o servidor (Código.gs, versão ' + VERSAO_SERVIDOR + ').', 6000);
-  const l = agenda(), conf = l.filter(r => r.dados.status && r.dados.status !== 'Prevista').length, sol = solTodas().filter(r => r.dados.status === 'Alocada' && visitaSol(r)).length;
+  const l = agendaT(), conf = l.filter(r => r.dados.status && r.dados.status !== 'Prevista').length, sol = solTodas().filter(r => r.dados.status === 'Alocada' && visitaSol(r)).length;
   const comH = S.empresas.filter(e => e.histVisitas).length, a = hoje(), ini0 = a.slice(5, 7) === '12' ? (+a.slice(0, 4) + 1) + '-01-01' : a;
   if (!l.length && !comH) return toast('O cronograma e o histórico de visitas já estão vazios.');
   dialogo(`<h3 style="margin-top:0">Limpar cronograma de visita técnica</h3>${l.length ? '' : '<p class="hint">O cronograma já está vazio.</p>'}<div ${l.length ? '' : 'hidden'} class="opts" style="flex-direction:column;align-items:stretch"><label><input type="radio" name="lC" value="tudo" checked>Todo o cronograma: ${l.length} lançamento(s)</label>${conf && conf < l.length ? `<label><input type="radio" name="lC" value="previstas">Só o que não foi confirmado: ${l.length - conf} lançamento(s)</label>` : ''}</div>

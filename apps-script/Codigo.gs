@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 44;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 45;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 30;              // sem usar por 30 dias, precisa entrar de novo; cada uso renova
 const TENTATIVAS = 5, MIN_BLOQUEIO = 15;   // senha errada: 5 tentativas e o usuário fica 15 minutos bloqueado
@@ -63,8 +63,11 @@ const MODULOS = ['rio', 'riorasc', 'cipa', 'auditoria', 'validade', 'plano', 'tr
 const RESTRITOS = { treinamento: 'trei', interno: 'interno', pendencia: 'pend', solicitacao: 'sol', tarefa: 'tar', pgrcampo: 'tar', pgrcliente: 'tar', pgrentrev: 'tar' };
 /* RIO começado e ainda não salvo (riorasc): só quem começou e o administrador recebem */
 const veRasc_ = (u, r) => r.modulo !== 'riorasc' || r.criadoPorId === u.id || PERM[u.perfil].admin === true;
+/* cronograma do mês ainda não liberado (dados.rasc) */
+const rascAgenda_ = d => { if (typeof d === 'string') { if (d.indexOf('"rasc":true') < 0) return false; try { d = JSON.parse(d); } catch (e) { return false; } } return !!(d && d.rasc === true); };
 /* quem pode receber/alterar cada registro restrito; a secretária só alcança pendência ligada a tarefa */
 function podeVer_(u, modulo, dados) {
+  if (modulo === 'agenda' && PERM[u.perfil].agenda !== true && rascAgenda_(dados)) return false;   // visita em rascunho: só o administrador, até liberar o mês
   const p = PERM[u.perfil]; if (!RESTRITOS[modulo] || p[RESTRITOS[modulo]]) return true;
   if (modulo !== 'pendencia' || !p.tar) return false;
   if (typeof dados === 'string') { try { dados = JSON.parse(dados || '{}'); } catch (e) { return false; } }
