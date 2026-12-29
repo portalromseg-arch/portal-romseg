@@ -3,8 +3,8 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.23.18';
-const VERSAO_SERVIDOR = 42;   // versão do Codigo.gs que este app espera
+const VERSAO_APP = '0.23.19';
+const VERSAO_SERVIDOR = 43;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
@@ -4608,7 +4608,7 @@ function trVer(id) {
   $('#view').innerHTML = `<div class="ttl"><button id="bVolta"><em class="i i-volta"></em> Voltar</button><h2>${esc(d.curso)}</h2>${d.status !== 'Em andamento' ? `<span class="tag ${d.status === 'Concluída' ? 's-ok' : 's-na'}">${esc(d.status)}</span>` : ''}</div>
    <p class="hint" style="margin-top:-8px">${esc(nomeEmp(empresa(r.empresa)))} · turma criada em ${fmtD(d.propostaEm)}${d.obs ? ' · ' + esc(d.obs) : ''}</p>
    ${et.map((x, i) => `<details class="sec cet" data-ek="${x.k}" ${TRV.k === x.k ? 'open' : ''}><summary><span class="cnum ${x.fim ? 'ok' : a && a.k === x.k ? 'and' : ''}">${x.fim ? '✓' : i + 1}</span><b>${x.nome}</b>${x.fim ? `<span class="tag s-ok">Feito em ${fmtD(x.fim).slice(0, 5)}</span>` : a && a.k === x.k ? `<span class="tag ${a.cor}">${esc(a.txt)}</span>` : `<span class="tag s-na">${x.k === 'lista' && d.presOkEm ? 'Não emitida pelo portal' : 'A fazer'}</span>`}</summary><div class="tcorpo">${corpo[x.k]}</div></details>`).join('')}
-   <div class="toolbar">${d.presOkEm ? '<button id="xV">Ver controle de validade</button>' : ''}<div class="sp"></div>${edTr() ? (d.status === 'Cancelada' ? '<button id="xR">Reabrir turma</button>' : d.presOkEm ? '' : '<button class="dan" id="xC">Cancelar turma</button>') : ''}${isAdm() ? '<button class="dan" id="xD">Excluir</button>' : ''}</div>`;
+   <div class="toolbar">${d.presOkEm ? '<button id="xV">Ver controle de validade</button>' : ''}<div class="sp"></div>${edTr() ? (d.status === 'Cancelada' ? '<button id="xR">Reabrir turma</button>' : d.presOkEm ? '' : '<button class="dan" id="xC">Cancelar turma</button>') : ''}${isAdm() || (edTr() && S.versaoServ >= 43) ? '<button class="dan" id="xD">Excluir</button>' : ''}</div>`;
   ligaVolta(() => trTela()); window.scrollTo(0, 0); $$('details[data-ek]').forEach(x => x.addEventListener('toggle', () => { if (x.open) TRV.k = x.dataset.ek; }));
   const grava = async (muda, msg, prox) => { const n = JSON.parse(JSON.stringify(S.registros.find(x => x.id === id).dados)); muda(n); if (n.status !== 'Cancelada') n.status = n.presOkEm && n.certEm && (n.anexos || []).length ? 'Concluída' : 'Em andamento'; const y = window.scrollY; await salvarRegistro('treinamento', id, n.data || n.sug || n.propostaEm, n); if (msg) toast(msg, 4000); if (prox) TRV.k = prox; trVer(id); window.scrollTo(0, y); };
   const AC = {
@@ -4630,7 +4630,7 @@ function trVer(id) {
   if ($('#xV')) $('#xV').onclick = () => trTela(r.empresa, 'val');
   if ($('#xC')) $('#xC').onclick = async () => { if (await confirma('Cancelar esta turma?', 'Cancelar turma')) grava(n => { n.status = 'Cancelada'; }, 'Turma cancelada'); };
   if ($('#xR')) $('#xR').onclick = () => grava(n => { n.status = 'Em andamento'; }, 'Turma reaberta');
-  if ($('#xD')) $('#xD').onclick = async () => { if (!(await confirma('Excluir a turma? Os participantes saem do controle de validade.', 'Excluir'))) return; await excluirRegistro(r); toast('Turma excluída'); trTela(); };
+  if ($('#xD')) $('#xD').onclick = async () => { if (!(await confirma(`Excluir a turma de “${d.curso}”, da empresa ${nomeEmp(empresa(r.empresa))}? Os participantes saem do controle de validade.${d.certEm ? ' Os certificados já emitidos não poderão mais ser reimpressos pelo portal.' : ''}`, 'Excluir'))) return; await excluirRegistro(r); toast('Turma excluída'); trTela(); };
 }
 /* arquivos da turma: imagem aparece na tela; PDF abre em outra aba */
 const blocoAnx = (l, on) => (l || []).map((f, i) => `<div class="tax" style="max-width:520px"><button class="lnk" data-xb="${esc(f.chave)}" data-nm="${esc(f.nome)}"><em class="i i-doc"></em> ${esc(f.nome)}</button><span>${esc(f.por)} · ${fmtD(f.em)}</span>${on ? `<button class="lnk dan" data-xr="${i}" aria-label="Retirar arquivo">✕</button>` : ''}</div>`).join('');
