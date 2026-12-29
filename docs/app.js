@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.23.25';
+const VERSAO_APP = '0.23.26';
 const VERSAO_SERVIDOR = 46;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -5900,7 +5900,7 @@ const semJunto = t => String(t).replace(/[\s,;.-]*\b(vai |vão |sempre )?(junt[o
 let RG = null;
 function telaRegras(volta) {
   if (!isAdm()) return mural(); if (S.versaoServ && S.versaoServ < 46) return toast('Atualize antes o servidor (Código.gs, versão 46).', 6000);
-  RG = { volta: volta || montaMes, colar: '', l: S.empresas.filter(e => e.regraVisita || e.juntoVisita).sort((a, b) => nomeEmp(a).localeCompare(nomeEmp(b), 'pt-BR')).map(e => ({ nome: '', id: e.id, regra: e.regraVisita || '', g: e.juntoVisita || '' })) }; RG.antes = new Set(RG.l.map(x => x.id)); if (!RG.l.length) RG.abre = true; desRegras();
+  RG = { volta: volta || administracao, colar: '', l: S.empresas.filter(e => e.regraVisita || e.juntoVisita).sort((a, b) => nomeEmp(a).localeCompare(nomeEmp(b), 'pt-BR')).map(e => ({ nome: '', id: e.id, regra: e.regraVisita || '', g: e.juntoVisita || '' })) }; RG.antes = new Set(RG.l.map(x => x.id)); if (!RG.l.length) RG.abre = true; desRegras();
 }
 function desRegras() {
   const gs = [...new Set(RG.l.map(x => x.g).filter(Boolean))], let1 = k => 'Grupo ' + String.fromCharCode(65 + gs.indexOf(k) % 26) + (gs.indexOf(k) > 25 ? 2 : ''), op = (v, t, s) => `<option value="${esc(v)}" ${v === s ? 'selected' : ''}>${esc(t)}</option>`, es = S.empresas.slice().sort((a, b) => nomeEmp(a).localeCompare(nomeEmp(b), 'pt-BR')), falta = RG.l.filter(x => !x.id).length, y = window.scrollY; VIEW = null;
@@ -5982,11 +5982,10 @@ function montaMes() {
   $('#view').innerHTML = `<div class="mfull"><div class="mtop"><button id="vSai"><em class="i i-volta"></em> Voltar</button><span class="mnv"><button id="vA" aria-label="Mês anterior"><em class="i i-volta"></em></button><b>${mesExt(ym)}</b><button id="vP" aria-label="Próximo mês"><em class="i i-vai"></em></button></span>
      <div class="mtec" role="group" aria-label="Técnica">${tcs.map(u => { const n = doMes.filter(r => r.dados.tecnico === u.id && !ehFolga(r.dados)).length; return `<button type="button" class="${MV.ft === u.id ? 'on' : ''}" style="${corVar(u.id)}" data-tq="${esc(u.id)}"><i class="pto" style="background:${corTec(u.id)}"></i>${esc(prim(u.id))} <small>${n}</small></button>`; }).join('')}<button type="button" class="${MV.ft ? '' : 'on'}" data-tq="">Todas</button></div>
      <div class="sp"></div><button id="vI"><em class="i i-print"></em> Imprimir</button>${rs.length ? `<button class="pri" id="vS">Liberar semana</button>` : ''}</div>
-   <div class="mmes ${sel ? 'esc' : ''}"><aside><div class="mbus"><input id="vQ" placeholder="Buscar cliente…" aria-label="Buscar cliente" autocomplete="off" value="${esc(MV.q)}"><label class="hint"><input type="checkbox" id="vN" ${MV.falta ? 'checked' : ''}> Só quem ainda falta</label><button type="button" class="lnk" id="vRg" style="justify-self:start">Regras de visita</button></div><div id="vL">${lista()}</div></aside>
+   <div class="mmes ${sel ? 'esc' : ''}"><aside><div class="mbus"><input id="vQ" placeholder="Buscar cliente…" aria-label="Buscar cliente" autocomplete="off" value="${esc(MV.q)}"><label class="hint"><input type="checkbox" id="vN" ${MV.falta ? 'checked' : ''}> Só quem ainda falta</label></div><div id="vL">${lista()}</div></aside>
     <div class="mcal"><div class="mbar">${sel ? `<div class="mbn"><b>${esc(nomeEmp(sel))}</b><span class="hint">${esc(per || 'Sem frequência')} · ${pS.meta ? `${tem(sel.id)} de ${pS.meta} no mês` : `${tem(sel.id)} no mês`}. Toque nos dias para marcar ou tirar.</span>${txtRegra(sel) ? `<span class="rgv">${esc(txtRegra(sel))}</span>` : ''}</div>${MV.ft ? '' : `<select id="vT" aria-label="Técnica">${op('', 'Escolha a técnica', MV.tec)}${tcs.map(u => op(u.id, u.nome, MV.tec)).join('')}</select>`}${per === 'Diária' ? '<button type="button" class="sm" id="vD">Marcar todos os dias úteis</button>' : ''}<button type="button" class="sm" id="vX">Terminar</button>` : `<div class="mbn"><span class="hint"><b>Puxe um cliente para o dia</b> ou <b>toque no dia e digite o nome</b>. M é manhã, T é tarde. ${rs.length ? 'O tracejado está em rascunho: as técnicas só veem depois que você liberar a semana.' : 'O que você marcar fica em rascunho até você liberar a semana.'}</span></div>`}<select id="vU" aria-label="Turno">${op('', 'Turno do espaço tocado', MV.turno)}${op('Dia todo', 'Ocupar o dia todo', MV.turno)}</select></div>
      <table class="mes mvt"><thead><tr>${SEMANA.map((n, i) => `<th>${sel && (per === 'Semanal' || per === 'Quinzenal') ? `<button type="button" class="lnk" data-ms="${i}" title="Marcar ${per === 'Quinzenal' ? 'uma semana sim, outra não' : 'todas do mês'}">${n} ＋</button>` : n}</th>`).join('')}</tr></thead><tbody>${sems.map(s => `<tr>${s.map((d, i) => d.slice(0, 7) !== ym ? '<td class="fora"></td>' : `<td data-md="${d}" class="${d === h ? 'hj' : ''} ${ehFeriado(d, uf) ? 'fer' : ''}"><div class="mc"><span class="nd"><span class="so-m">${SEMANA[i].slice(0, 3)} </span>${+d.slice(8)}${ehFeriado(d, uf) ? ' <small>feriado</small>' : ''}${doMes.filter(r => r.dados.data === d && !r.dados.tecnico).map(r => `<small class="mav" data-mv="${esc(r.id)}">${esc(r.dados.obs || r.dados.local || 'Aviso')}</small>`).join('')}</span>${zona(d, 'Manhã')}${zona(d, 'Tarde')}</div></td>`).join('')}</tr>`).join('')}</tbody></table></div></div><div id="vSg" class="msug" hidden></div></div>`;
   ajustaMes(); $('#vL').scrollTop = MV.rol;
-  $('#vRg').onclick = () => { MV.emp = ''; MV.dig = null; telaRegras(montaMes); };
   $('#vSai').onclick = () => { MV.emp = ''; MV.dig = null; cronograma(); };
   const vai = n => { MV.ym = mesMais(ym, n); MV.dig = null; montaMes(); }; $('#vA').onclick = () => vai(-1); $('#vP').onclick = () => vai(1);
   $$('[data-tq]').forEach(b => b.onclick = () => { MV.ft = b.dataset.tq; MV.emp = ''; MV.dig = null; MV.rol = 0; $('#vL').scrollTop = 0; montaMes(); });
@@ -6822,7 +6821,7 @@ function contratoForm(e) {
     <div class="f"><label>Técnica responsável</label><select id="kT" ${adm ? '' : 'disabled'}><option value="">—</option>${tecnicos().map(u => `<option value="${esc(u.id)}" ${e.tecnicoResp === u.id ? 'selected' : ''}>${esc(u.nome)}</option>`).join('')}</select></div>
     <div class="f"><label>Contrato</label><select id="kC" ${adm ? '' : 'disabled'}>${['Ativo', 'Suspenso'].map(c => `<option ${(e.contrato || 'Ativo') === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
     <div class="f"><label>Local / região</label><input id="kL" value="${esc(e.localVisita || '')}" placeholder="Ex.: Distrito Industrial, Centro" ${adm ? '' : 'disabled'}></div>
-    ${S.versaoServ >= 46 ? `<div class="f"><label for="kRv">Regra de visita</label><input id="kRv" maxlength="200" value="${esc(e.regraVisita || '')}" placeholder="Ex.: sempre à tarde, não segunda" ${adm ? '' : 'disabled'}>${parceiros(e).length ? `<span class="hint">Vai junto com ${esc(parceiros(e).map(nomeEmp).join(' e '))}. Para mudar, use Regras de visita, em Montar o mês.</span>` : ''}</div>` : ''}
+    ${S.versaoServ >= 46 ? `<div class="f"><label for="kRv">Regra de visita</label><input id="kRv" maxlength="200" value="${esc(e.regraVisita || '')}" placeholder="Ex.: sempre à tarde, não segunda" ${adm ? '' : 'disabled'}>${parceiros(e).length ? `<span class="hint">Vai junto com ${esc(parceiros(e).map(nomeEmp).join(' e '))}. Para mudar, use Regras de visita, em Administração.</span>` : ''}</div>` : ''}
    </div>
    ${hist.length ? `<div class="grp">Visitas no cronograma</div><div style="max-height:200px;overflow:auto">${hist.map(([i, x]) => `<div class="hint" style="padding:2px 0">${i} ${fmtD(x.data)} · ${x.r ? `${esc(x.r.dados.turno)} · ${esc(nomeUsr(x.r.dados.tecnico))}${(x.r.dados.realizadas || []).length ? ' · ' + esc(x.r.dados.realizadas.join(', ')) : ''}` : 'planilha (histórico)'}</div>`).join('')}</div>` : ''}
    <div class="dlgbar"><button id="kF">Fechar</button><button id="kE">Abrir empresa</button>${adm ? '<button class="pri" id="kS">Salvar</button>' : ''}</div>`, fim => {
@@ -7247,11 +7246,12 @@ function administracao() {
    <button class="tile adm" data-a="docs"><div class="ic"><em class="i i-cal"></em></div><div><b>Documentos e prazos</b><span>Lista do controle de validades</span></div></button>
    <button class="tile adm" data-a="imp"><div class="ic"><em class="i i-empresa"></em></div><div><b>Importar empresas</b><span>Planilha de cadastro (.xlsx)</span></div></button>
    <button class="tile adm" data-a="cro"><div class="ic"><em class="i i-cal"></em></div><div><b>Limpar cronograma e últimas visitas</b><span>Para recomeçar o controle de visitas do zero</span></div></button>
+   <button class="tile adm" data-a="reg"><div class="ic"><em class="i i-cal"></em></div><div><b>Regras de visita</b><span>Lembretes por cliente e quem vai no mesmo dia</span></div></button>
    <button class="tile adm" data-a="rel"><div class="ic"><em class="i i-graf"></em></div><div><b>Relatórios de indicadores</b><span>Visitas por empresa, técnica e período</span></div></button>
    <button class="tile adm" data-a="usr"><div class="ic"><em class="i i-user"></em></div><div><b>Usuários e perfis</b><span>Acessos, aprovações e senhas</span></div>${pendUsr() ? `<i class="badge">${pendUsr()}</i>` : ''}</button></div>
    <p class="hint" style="margin-top:18px">${sitBk()[0] ? `<span class="tag ${sitBk()[0]}">${sitBk()[1]}</span> ` : ''}${sitBk()[2]}</p>`;
   ligaVolta(mural);
-  const A = { usr: abrirUsuarios, docs: docsConfig, cfg: cfgRio, cro: limpaCrono, imp: telaImportar, vis: telaImportarVisitas, rel: relIndicadores };
+  const A = { usr: abrirUsuarios, docs: docsConfig, cfg: cfgRio, cro: limpaCrono, imp: telaImportar, vis: telaImportarVisitas, rel: relIndicadores, reg: () => telaRegras(administracao) };
   $$('[data-a]').forEach(b => b.onclick = () => A[b.dataset.a]());
 }
 
