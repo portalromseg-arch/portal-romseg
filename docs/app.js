@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.23.20';
+const VERSAO_APP = '0.23.21';
 const VERSAO_SERVIDOR = 44;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -13,13 +13,14 @@ const fmtD = d => d && /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10).split('-').
 const hoje = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 const uid = () => 'x' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-function toast(m, ms) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('on'), ms || 3200); }
+/* com uma janela aberta, a mensagem entra nela: fora, ficaria escondida atrás */
+function toast(m, ms) { const t = $('#toast'), j = $('#dlg'), pai = j.open ? j : document.body; if (t.parentNode !== pai) pai.append(t); t.textContent = m; t.classList.add('on'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('on'), ms || 3200); }
 let busyN = 0;
 function busy(on, txt) { busyN = Math.max(0, busyN + (on ? 1 : -1)); $('#busyT').textContent = txt || 'Carregando…'; $('#busy').classList.toggle('on', busyN > 0); }
 function dialogo(html, init) {
   return new Promise(res => {
     const d = $('#dlg'); $('#dlgB').innerHTML = html; d.showModal();
-    const fim = v => { d.close(); res(v); };
+    const fim = v => { if ($('#toast').parentNode === d) document.body.append($('#toast')); d.close(); res(v); };
     d.oncancel = e => { e.preventDefault(); fim(false); };
     init(fim, d);
   });
@@ -3201,7 +3202,10 @@ function cipistasForm(emp, volta) {
     const fimT = () => { const v = $('#cP').value; $('#cPf').textContent = v ? `Mandato até ${fmtD(fimMand(v))}` : venc ? '' : 'O mandato é de 1 ano.'; }, temT = () => !!$('#cT').value;
     const des = () => { $('#cL').innerHTML = d.l.map((x, i) => `<div class="cipl"><div class="f"><label for="cN${i}">Nome completo</label><input id="cN${i}" data-c="${i}.nome" list="cNl" autocomplete="off" maxlength="100" value="${esc(x.nome)}"></div><div class="duo"><div class="f"><label for="cR${i}">Representação</label><select id="cR${i}" data-c="${i}.r">${TP.map(([a, t, n], k) => `<option value="${k}" ${x.rep === a && x.tipo === t ? 'selected' : ''}>${n}</option>`).join('')}</select></div><div class="f"><label for="cC${i}">Cargo na CIPA</label><select id="cC${i}" data-c="${i}.cargo">${['', 'Presidente', 'Vice-presidente'].map(c => `<option value="${c}" ${x.cargo === c ? 'selected' : ''}>${c || 'Membro'}</option>`).join('')}</select></div></div>
        <div class="cipr"><label class="hint" ${temT() ? '' : 'hidden'}><input type="checkbox" data-c="${i}.fez" ${x.fez ? 'checked' : ''}> Fez o treinamento</label><button type="button" class="lnk dan" data-cx="${i}">Remover</button></div></div>`).join('');
-      $$('#cL [data-c]').forEach(el => el.oninput = el.onchange = () => { const [i, k] = el.dataset.c.split('.'), x = d.l[+i]; if (k === 'r') [x.rep, x.tipo] = TP[+el.value]; else if (k === 'fez') x.fez = el.checked; else x[k] = el.value; if (k === 'nome') { const p = gente.get(chNome(el.value)); x.funcao = p ? p.cargo || '' : ''; } });
+      $$('#cL [data-c]').forEach(el => el.oninput = el.onchange = () => { const [i, k] = el.dataset.c.split('.'), x = d.l[+i]; if (k === 'r') [x.rep, x.tipo] = TP[+el.value]; else if (k === 'fez') x.fez = el.checked; else x[k] = el.value;
+        // pela NR-5, o presidente é indicado pela empresa e o vice é eleito: ao escolher o cargo, a representação acompanha
+        const q = k === 'cargo' && { Presidente: 'Empregador', 'Vice-presidente': 'Empregados' }[x.cargo]; if (q && x.rep !== q) { x.rep = q; $('#cR' + i).value = TP.findIndex(t => t[0] === x.rep && t[1] === x.tipo); toast(`Pela NR-5, o ${x.cargo.toLowerCase()} é ${q === 'Empregador' ? 'indicado pela empresa' : 'eleito pelos empregados'}. A representação mudou para “${TP[$('#cR' + i).value][2]}”.`, 7000); }
+        if (k === 'nome') { const p = gente.get(chNome(el.value)); x.funcao = p ? p.cargo || '' : ''; } });
       $$('#cL [data-cx]').forEach(el => el.onclick = () => { d.l.splice(+el.dataset.cx, 1); des(); }); };
     des(); fimT(); $('#cP').onchange = fimT; $('#cT').onchange = des; $('#cA').onclick = () => { d.l.push(novo()); des(); $('#cN' + (d.l.length - 1)).focus(); }; $('#cX').onclick = () => fim();
     $('#cO').onclick = async () => {
@@ -3209,7 +3213,7 @@ function cipistasForm(emp, volta) {
       if (!dataOk(posse)) return toast('Informe a data da posse.'); if (posse > hoje()) return toast('A posse não pode ser futura. Para a próxima gestão, use "Novo processo eleitoral".', 5000); if (fimMand(posse) < hoje()) return toast(`Esse mandato terminou em ${fmtD(fimMand(posse))}. Confira a data da posse.`, 6000);
       if (treino && (!dataOk(treino) || treino > hoje())) return toast('A data do treinamento não pode ser futura.'); if (!l.length) return toast('Inclua pelo menos um cipista.');
       const rep = l.find((x, i) => l.findIndex(y => chNome(y.nome) === chNome(x.nome)) !== i); if (rep) return toast(`${rep.nome} está repetido(a) na lista.`, 4000);
-      for (const [c, q, t] of [['Presidente', 'Empregador', 'indicado pela empresa'], ['Vice-presidente', 'Empregados', 'eleito pelos empregados']]) { const y = l.filter(x => x.cargo === c); if (y.length > 1) return toast(`Há mais de um ${c.toLowerCase()}.`); if (y.length && y[0].rep !== q) return toast(`Pela NR-5, o ${c.toLowerCase()} é ${t}. Confira a representação de ${y[0].nome}.`, 6000); }
+      for (const [c, q, t] of [['Presidente', 'Empregador', 'indicado pela empresa'], ['Vice-presidente', 'Empregados', 'eleito pelos empregados']]) { const y = l.filter(x => x.cargo === c); if (y.length > 1) return toast(`Há mais de um ${c.toLowerCase()}: ${y.map(x => x.nome).join(' e ')}. Deixe só um e mude o outro para Membro.`, 7000); if (y.length && y[0].rep !== q) return toast(`Pela NR-5, o ${c.toLowerCase()} é ${t}. Confira a representação de ${y[0].nome}.`, 6000); }
       const sem = gente.size ? l.filter(x => !gente.has(chNome(x.nome))) : [];
       fim(); if (sem.length && !(await confirma(`${sem.map(x => x.nome).join(', ')}: ${sem.length === 1 ? 'este nome não está' : 'estes nomes não estão'} na matriz desta empresa. Confira se ${sem.length === 1 ? 'foi escrito' : 'foram escritos'} igual à lista de funcionários. Salvar assim mesmo?`, 'Salvar assim'))) { d.l = l; d.posse = posse; d.treino = treino; return cipistasForm(emp, volta); }
       await salvarRegistro('cipa', 'cipistas-' + emp, posse, { tipo: 'cipistas', posse, treino, l }, emp); toast('Lista de cipistas salva'); volta();
