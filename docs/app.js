@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.23.27';
+const VERSAO_APP = '0.23.28';
 const VERSAO_SERVIDOR = 46;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -6666,13 +6666,14 @@ function controleVisitas() {
     ${isAdm() ? '<button id="cAdd">+ Empresa no controle</button>' : ''}
     <button id="cPr"><em class="i i-print"></em> Imprimir quadro</button><button id="cRel"><em class="i i-doc"></em> Relatório de visitas</button>
    </div>
-   ${linhas.length ? `<div style="overflow:auto"><table class="list ctl"><thead><tr><th>Empresa</th><th>Técnica</th><th>Periodic.</th><th>Última</th><th>Próxima</th><th>Situação</th><th class="mc">Total ${fmtD(CV.de).slice(0, 5)} a ${fmtD(CV.ate).slice(0, 5)}</th>${meses.map(ym => `<th class="mc">${nomeMes(ym)}</th>`).join('')}</tr></thead><tbody>
-    ${linhas.map(x => `<tr class="cl" data-id="${esc(x.e.id)}"><td><b>${esc(nomeEmp(x.e))}</b>${x.e.localVisita ? `<br><span class="hint">${esc(x.e.localVisita)}</span>` : ''}</td><td>${esc(x.e.tecnicoResp ? nomeUsr(x.e.tecnicoResp).split(' ')[0] : '—')}</td>
-     <td>${esc(x.e.periodicidade || '—')}</td><td style="white-space:nowrap">${fmtD(x.s.ult) || '—'}</td><td style="white-space:nowrap">${fmtD(x.s.prox) || '—'}</td><td><span class="tag ${tags[x.s.st]}">${esc(x.s.txt)}</span></td>
+   ${linhas.length ? `<div class="ctleg"><span><i class="ok"></i>meta cumprida</span><span><i class="and"></i>no caminho</span><span><i class="parc"></i>parcial</span><span><i class="falta"></i>sem visita</span><span class="hint">Feitas / previstas para o mês</span></div>
+   <div class="ctlw"><table class="list ctl"><thead><tr><th>Empresa</th><th>Situação</th><th class="mc">Total<small>${fmtD(CV.de).slice(0, 5)} a ${fmtD(CV.ate).slice(0, 5)}</small></th>${meses.map(ym => `<th class="mc ${ym === mesAtual ? 'mat1' : ''}">${nomeMes(ym).split('/')[0]}</th>`).join('')}</tr></thead><tbody>
+    ${linhas.map(x => `<tr class="cl" data-id="${esc(x.e.id)}"><td><b>${esc(nomeEmp(x.e))}</b><small>${esc([x.e.tecnicoResp ? nomeUsr(x.e.tecnicoResp).split(' ')[0] : 'Sem técnica', x.e.periodicidade || 'Sem frequência', x.e.localVisita].filter(Boolean).join(' · '))}</small></td>
+     <td><span class="tag ${tags[x.s.st]}">${esc(x.s.txt)}</span><small>Última: ${fmtD(x.s.ult) || 'nenhuma'}</small>${x.s.prox ? `<small>Próxima: ${fmtD(x.s.prox)}</small>` : ''}</td>
      ${total(x)}${meses.map(ym => cel(x, ym)).join('')}</tr>`).join('')}
    </tbody></table></div>
-   <p class="hint">"Total" soma as visitas realizadas no período escolhido e compara com a meta do período (contada até hoje). Cada mês mostra visitas realizadas / meta da periodicidade (diária = dias úteis, semanal = nº de segundas, quinzenal = 2, mensal = 1). Verde: meta cumprida · amarelo: parcial · vermelho: sem visita. As visitas vêm do cronograma confirmado pelas técnicas.</p>`
-    : `<div class="empty">Nenhuma empresa no controle de visitas.${isAdm() ? '<br><br>Defina a periodicidade das empresas (botão acima) ou importe a aba GERAL em Administração › Importar planilha de visitas.' : ''}</div>`}`;
+   <p class="hint">"Total" soma as visitas realizadas no período escolhido e compara com a meta do período (contada até hoje). Cada mês mostra visitas realizadas / meta da periodicidade (diária = dias úteis, semanal = nº de segundas, quinzenal = 2, mensal = 1). As visitas vêm do cronograma confirmado pelas técnicas.</p>`
+    : CV.q || CV.tec || CV.per ? '<div class="empty">Nenhuma empresa encontrada com esses filtros.</div>' : `<div class="empty">Nenhuma empresa no controle de visitas.${isAdm() ? '<br><br>Defina a periodicidade das empresas (botão acima) ou importe a aba GERAL em Administração › Importar planilha de visitas.' : ''}</div>`}`;
   ligaVolta(mural); ligaAbas();
   $('#cDe').onchange = e => { if (e.target.value) { CV.de = e.target.value; controleVisitas(); } };
   $('#cAte').onchange = e => { if (e.target.value) { CV.ate = e.target.value; controleVisitas(); } };
@@ -6692,7 +6693,7 @@ function controleVisitas() {
     $('#xF').onclick = () => fim(); buscaEmpresa('#xQ', '#xR', id => { fim(); contratoForm(empresa(id)); });
   });
   $$('tr[data-id]').forEach(tr => tr.onclick = () => contratoForm(empresa(tr.dataset.id)));
-  const filtrosTxt = () => [`Período ${fmtD(CV.de)} a ${fmtD(CV.ate)}`, CV.tec ? 'Técnica: ' + nomeUsr(CV.tec) : 'Todas as técnicas', CV.per ? 'Periodicidade: ' + CV.per : '', CV.q ? 'Busca: ' + CV.q : '', CV.sus ? 'incluindo suspensas' : ''].filter(Boolean).join(' · ');
+  const filtrosTxt = () => [`Período ${fmtD(CV.de)} a ${fmtD(CV.ate)}`, `Meses de ${CV.ano}`, CV.tec ? 'Técnica: ' + nomeUsr(CV.tec) : 'Todas as técnicas', CV.per ? 'Periodicidade: ' + CV.per : '', CV.q ? 'Busca: ' + CV.q : '', CV.sus ? 'incluindo suspensas' : ''].filter(Boolean).join(' · ');
   $('#cPr').onclick = () => { const t = $('table.ctl'); if (!t) return toast('Nada para imprimir.'); imprimir(cabRel('Controle de visitas por empresa', filtrosTxt()) + t.outerHTML + '</div>'); };
   $('#cRel').onclick = () => relatorioVisitas(linhas.map(x => x.e), filtrosTxt());
   window.scrollTo(0, 0);
