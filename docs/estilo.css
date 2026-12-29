@@ -573,3 +573,4 @@ table.mes.mvt td.fer .mc{background:repeating-linear-gradient(135deg,transparent
 @media print{table.mes.mvt tbody td,.mvt .nd{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 .wval{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.wval>div{flex:1 1 260px}.vis.ras{border-style:dashed!important;border-width:1px;border-left-width:3px;background:#fff}
 .mvt .nd .mst{border-radius:4px;padding:0 6px;font-weight:600;white-space:nowrap;order:9;margin-left:auto}
+table.tvl{table-layout:fixed;min-width:0}table.tvl th:first-child{width:130px}table.tvl th:last-child{width:190px}@media (max-width:900px){table.tvl th:first-child{width:96px}table.tvl th:last-child{width:112px}table.tvl .tag{white-space:normal}}

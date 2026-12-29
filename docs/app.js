@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.23.29';
+const VERSAO_APP = '0.23.30';
 const VERSAO_SERVIDOR = 47;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -4769,13 +4769,58 @@ async function trPres(r, grava) {
 }
 
 /* ---------- validades ---------- */
+/* Vencimentos por empresa: filtros e relatório. Entra tudo o que tem data de vencimento no controle: importado da planilha, turmas, lançamentos e matriz.
+   Na empresa acompanhada por funcionário, quem vence no mesmo curso e no mesmo dia vira uma linha só, com o número de pessoas */
+const TVZ = { de: '', ate: '', curso: '', st: '', emp: '', org: 'emp' }; let TVF = Object.assign({}, TVZ);
+const ORG_VAL = [['emp', 'Empresa'], ['curso', 'Treinamento'], ['mes', 'Mês de vencimento'], ['data', 'Data, em uma lista só']];
+function linhasVal() {
+  const m = new Map(); empsTr().forEach(id => { const e = nomeEmp(empresa(id)); validTr(id).forEach(x => { if (!x.venc) return; const ind = !!x.g, k = ind ? [id, x.cursoId, x.venc].join('|') : id + '|' + x.key, a = m.get(k); if (a) { a.n++; return; }
+    m.set(k, { empId: id, emp: e, curso: x.curso, venc: x.venc, s: stTr(x), n: ind ? 1 : x.n || 0, ren: !ind && !!x.r && !!emRenov(id, x.r.id) }); }); });
+  return [...m.values()].sort((a, b) => a.venc.localeCompare(b.venc) || a.emp.localeCompare(b.emp, 'pt-BR') || a.curso.localeCompare(b.curso, 'pt-BR'));
+}
+const filtraVal = l => l.filter(x => (!TVF.de || x.venc >= TVF.de) && (!TVF.ate || x.venc <= TVF.ate) && (!TVF.curso || chNome(x.curso) === chNome(TVF.curso)) && (!TVF.emp || x.empId === TVF.emp) && (!TVF.st || String(x.s[2]) === TVF.st));
+function gruposVal(l) {
+  if (TVF.org === 'data') return [['', l]]; const g = new Map(), mes = TVF.org === 'mes'; l.forEach(x => { const k = mes ? x.venc.slice(0, 7) : TVF.org === 'curso' ? chNome(x.curso) : x.empId; if (!g.has(k)) g.set(k, [mes ? mesExt(k) : TVF.org === 'curso' ? x.curso : x.emp, []]); g.get(k)[1].push(x); });
+  const v = [...g.values()]; return mes ? v : v.sort((a, b) => a[0].localeCompare(b[0], 'pt-BR'));
+}
+const somaVal = l => { const n = k => l.filter(x => x.s[2] === k).length; return { t: l.length, v: n(0), p: n(1), d: n(2), e: new Set(l.map(x => x.empId)).size }; };
+const perVal = f => f.de && f.ate ? `${fmtD(f.de)} a ${fmtD(f.ate)}` : f.de ? 'A partir de ' + fmtD(f.de) : f.ate ? 'Até ' + fmtD(f.ate) : 'Todas as datas';
+const SIT_VENC = [['0', 'Vencidos'], ['1', `Vencem em até ${DIAS_AVISO} dias`], ['2', 'Em dia']];
 function trValGeral() {
-  const l = resumoTr(), sm = k => l.reduce((n, x) => n + x[k], 0);
-  $('#trC').innerHTML = `<div class="cards"><div class="card"><b>${l.length}</b><span>Empresas</span></div><div class="card ${sm('venc') ? 'alert' : ''}"><b>${sm('venc')}</b><span>Vencidos</span></div><div class="card"><b>${sm('prox')}</b><span>Vencem em até ${DIAS_AVISO} dias</span></div></div>
-   <div class="f" style="max-width:420px;margin-bottom:16px"><label for="vQ">Abrir o controle de uma empresa</label><input id="vQ" placeholder="Buscar empresa…" autocomplete="off"><div id="vR"></div></div>${edTr() ? '<div class="toolbar"><label class="btn"><em class="i i-doc"></em> Importar vencimentos (planilha)<input type="file" id="vIm" accept=".xlsx,.xls,.csv" hidden></label></div>' : ''}
-   ${l.length ? `<div style="overflow:auto"><table class="list"><thead><tr><th>Empresa</th><th class="hide-m">Acompanhamento</th><th>Vencidos</th><th>A vencer</th><th class="hide-m">A fazer</th></tr></thead><tbody>${l.map(x => `<tr class="cl" data-e="${esc(x.id)}"><td><b>${esc(nomeEmp(empresa(x.id)))}</b></td><td class="hide-m">${cfgTr(x.id).modo === 'curso' ? 'Por empresa' : 'Por funcionário'}</td><td>${x.venc ? `<span class="tag s-nc">${x.venc}</span>` : '0'}</td><td>${x.prox ? `<span class="tag s-ab">${x.prox}</span>` : '0'}</td><td class="hide-m">${x.falta}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Nenhum treinamento registrado ainda.</div>'}`;
+  const l0 = resumoTr(), todas = linhasVal(), f = TVF, h = hoje(), cs = {}, emps = {}; todas.forEach(x => { cs[chNome(x.curso)] = cs[chNome(x.curso)] || x.curso; emps[x.empId] = x.emp; });
+  if (f.emp && !emps[f.emp]) f.emp = ''; if (f.curso && !cs[chNome(f.curso)]) f.curso = '';
+  const op = (l, s, t) => (t ? `<option value="">${t}</option>` : '') + l.map(([v, n]) => `<option value="${esc(v)}" ${v === s ? 'selected' : ''}>${esc(n)}</option>`).join(''), ord = (a, b) => a[1].localeCompare(b[1], 'pt-BR'), m1 = h.slice(0, 7), m2 = mesMais(m1, 1);
+  const PER = [['Este mês', m1 + '-01', fimMes(m1)], ['Próximo mês', m2 + '-01', fimMes(m2)], ['Próximos 3 meses', h, addMeses(h, 3)], ['Todas as datas', '', '']];
+  $('#trC').innerHTML = `<div class="sec"><h2>Filtrar vencimentos</h2><div class="in">
+    <div class="f c6"><label for="wDe">Vencimento: de</label><input type="date" id="wDe" data-w="de" value="${esc(f.de)}"></div><div class="f c6"><label for="wAt">até</label><input type="date" id="wAt" data-w="ate" value="${esc(f.ate)}"></div>
+    <div class="f c12"><div class="cbtns">${PER.map((x, i) => `<button type="button" class="sm" data-wp="${i}">${x[0]}</button>`).join('')}</div></div>
+    <div class="f c6"><label for="wCu">Treinamento</label><select id="wCu" data-w="curso">${op(Object.values(cs).map(x => [x, x]).sort(ord), f.curso, 'Todos os treinamentos')}</select></div><div class="f c6"><label for="wEm">Empresa</label><select id="wEm" data-w="emp">${op(Object.keys(emps).map(k => [k, emps[k]]).sort(ord), f.emp, 'Todas as empresas')}</select></div>
+    <div class="f c6"><label for="wSt">Situação</label><select id="wSt" data-w="st">${op(SIT_VENC, f.st, 'Todas as situações')}</select></div><div class="f c6"><label for="wOr">Organizar por</label><select id="wOr" data-w="org">${op(ORG_VAL, f.org)}</select></div></div></div>
+   <div id="wR"></div>${edTr() ? '<div class="toolbar" style="margin-top:20px"><label class="btn"><em class="i i-doc"></em> Importar vencimentos (planilha)<input type="file" id="vIm" accept=".xlsx,.xls,.csv" hidden></label></div>' : ''}`;
+  const abre = async id => { await escolher(id, true); trTela(id, 'val'); };
+  const mostra = () => {
+    const filtro = Object.keys(TVZ).some(k => f[k] !== TVZ[k]), erro = f.de && f.ate && f.ate < f.de, l = erro ? [] : filtraVal(todas), s = somaVal(l), o = f.org;
+    const cab = `<div class="cards">${[[s.t, 'Vencimentos'], [s.v, 'Vencidos', s.v], [s.p, `Vencem em até ${DIAS_AVISO} dias`], [s.e, s.e === 1 ? 'Empresa' : 'Empresas']].map(([n, t, a]) => `<div class="card ${a ? 'alert' : ''}"><b>${numRel(n)}</b><span>${t}</span></div>`).join('')}</div>
+     <div class="toolbar"><div style="flex:1" class="hint">${filtro ? 'Toque numa linha para abrir o controle da empresa.' : 'Sem filtro, aparece o resumo por empresa. Escolha um filtro para ver cada vencimento.'}</div>${filtro ? '<button id="wL">Limpar filtros</button>' : ''}${edTr() ? `<button class="pri" id="wP" ${l.length ? '' : 'disabled'}><em class="i i-doc"></em> Gerar relatório em PDF</button>` : ''}</div>`;
+    const corpo = !filtro ? (l0.length ? `<div style="overflow:auto"><table class="list"><thead><tr><th>Empresa</th><th class="hide-m">Acompanhamento</th><th>Vencidos</th><th>A vencer</th><th class="hide-m">A fazer</th></tr></thead><tbody>${l0.map(x => `<tr class="cl" data-e="${esc(x.id)}"><td><b>${esc(nomeEmp(empresa(x.id)))}</b></td><td class="hide-m">${cfgTr(x.id).modo === 'curso' ? 'Por empresa' : 'Por funcionário'}</td><td>${x.venc ? `<span class="tag s-nc">${x.venc}</span>` : '0'}</td><td>${x.prox ? `<span class="tag s-ab">${x.prox}</span>` : '0'}</td><td class="hide-m">${x.falta}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Nenhum treinamento registrado ainda.</div>')
+      : l.length ? gruposVal(l).map(([t, g]) => `${t ? `<div class="grp" style="margin-bottom:6px">${esc(t)} · ${g.length}</div>` : ''}<div style="overflow:auto"><table class="list tvl"><thead><tr><th>Vencimento</th>${o === 'curso' ? '' : '<th>Treinamento</th>'}${o === 'emp' ? '' : '<th>Empresa</th>'}<th>Situação</th></tr></thead><tbody>${g.map(x => { const sub = [x.n ? plRel(x.n, 'pessoa', 'pessoas') : '', x.ren ? 'renovação em andamento' : ''].filter(Boolean).join(' · '), sb = sub ? `<br><span class="hint">${sub}</span>` : ''; return `<tr class="cl" data-e="${esc(x.empId)}"><td style="white-space:nowrap">${fmtD(x.venc)}</td>${o === 'curso' ? '' : `<td><b>${esc(x.curso)}</b>${sb}</td>`}${o === 'emp' ? '' : `<td>${o === 'curso' ? `<b>${esc(x.emp)}</b>${sb}` : esc(x.emp)}</td>`}<td><span class="tag ${x.s[0]}">${x.s[1]}</span></td></tr>`; }).join('')}</tbody></table></div>`).join('')
+      : `<div class="empty">${erro ? 'A data final não pode ser antes da inicial.' : 'Nenhum vencimento com estes filtros.'}</div>`;
+    $('#wR').innerHTML = cab + corpo; $$('#wR tr[data-e]').forEach(t => t.onclick = () => abre(t.dataset.e));
+    if ($('#wP')) $('#wP').onclick = () => pdfVenc(l); if ($('#wL')) $('#wL').onclick = () => { TVF = Object.assign({}, TVZ); trValGeral(); };
+  };
+  $$('#trC [data-w]').forEach(x => x.onchange = () => { f[x.dataset.w] = x.value; mostra(); });
+  $$('#trC [data-wp]').forEach(b => b.onclick = () => { const x = PER[+b.dataset.wp]; f.de = $('#wDe').value = x[1]; f.ate = $('#wAt').value = x[2]; mostra(); });
   if ($('#vIm')) $('#vIm').onchange = e => { const a = e.target.files[0]; e.target.value = ''; if (!a) return; if (S.versaoServ && S.versaoServ < 45) return toast('Atualize antes o servidor (Código.gs, versão 45).', 6000); importaVenc(a); };
-  const abre = async id => { await escolher(id, true); trTela(id, 'val'); }; buscaEmpresa('#vQ', '#vR', abre); $$('tr[data-e]').forEach(t => t.onclick = () => abre(t.dataset.e));
+  mostra();
+}
+function pdfVenc(l) {
+  const f = TVF, o = f.org, s = somaVal(l), li = (a, b) => `<div><small>${a}</small><b>${b}</b></div>`, cor = { 0: '#a3231d', 1: '#8a5200', 2: '#0f5c3f' }, pes = l.some(x => x.n);
+  return pdfHtml(`<div class="insp">${CSS_INSP}<style>.insp .ivt{page-break-inside:auto}.insp .ivt .d{text-align:right}</style><div class="ih"><img src="img/logo-doc.png"><div style="flex:1"><div class="ik">Romseg · Segurança e Saúde do Trabalho</div><h1>Vencimentos de treinamentos por empresa</h1></div></div>
+   <div class="igrid">${li('Período de vencimento', perVal(f))}${li('Treinamento', esc(f.curso || 'Todos'))}${li('Situação', (SIT_VENC.find(x => x[0] === f.st) || ['', 'Todas'])[1])}${li('Empresa', esc(f.emp ? nomeEmp(empresa(f.emp)) : 'Todas'))}</div>
+   <div class="igrid">${li('Vencimentos', numRel(s.t))}${li('Vencidos', numRel(s.v))}${li(`Vencem em até ${DIAS_AVISO} dias`, numRel(s.p))}${li('Empresas', numRel(s.e))}</div>
+   ${gruposVal(l).map(([t, g]) => `${t ? `<div style="page-break-inside:avoid" class="pq"><h2 style="margin:12px 0 2px">${esc(t)}</h2></div>` : ''}<table class="ivt"><tr><th style="width:13%">Vencimento</th>${o === 'curso' ? '' : '<th>Treinamento</th>'}${o === 'emp' ? '' : '<th>Empresa</th>'}${pes ? '<th class="d" style="width:9%">Pessoas</th>' : ''}<th style="width:22%">Situação</th></tr>${g.map(x => `<tr><td style="white-space:nowrap">${fmtD(x.venc)}</td>${o === 'curso' ? '' : `<td><b>${esc(x.curso)}</b></td>`}${o === 'emp' ? '' : `<td>${esc(x.emp)}</td>`}${pes ? `<td class="d">${x.n || '—'}</td>` : ''}<td style="color:${cor[x.s[2]] || '#333'}"><b>${x.s[1]}</b>${x.ren ? '<br>Renovação em andamento' : ''}</td></tr>`).join('')}</table>`).join('')}
+   <p style="font-size:8pt;color:#5d6b66;margin:10px 0 0">Situação em ${fmtD(hoje())}. Entram os vencimentos importados da planilha e os treinamentos registrados no portal.</p><div class="irod">Emitido em ${fmtD(hoje())} por ${esc(S.user.nome)} · Portal ROMSEG</div></div>`,
+   'Vencimentos_de_treinamentos_' + ([f.de, f.ate].filter(Boolean).join('_a_') || hoje()) + '.pdf', true);
 }
 function trValEmp() {
   const E = TRV.emp, cfg = cfgTr(E), func = cfg.modo !== 'curso', v = validTr(E), fora = validTr(E, true), ed = edTrE(), q = norm(TRV.q);
