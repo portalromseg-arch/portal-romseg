@@ -814,6 +814,7 @@ function salvarTreinamento_(u, o, ex, todos) {
     if (!d.cursoId || !String(d.curso || '').trim()) throw Error('Escolha o treinamento.');
     if (!Array.isArray(d.participantes) || d.participantes.some(p => !p || !String(p.nome || '').trim())) throw Error('Há participante sem nome.');
     if (!/^\d{1,3}$/.test(String(d.meses || 0))) throw Error('Validade inválida.');
+    if (d.renova !== undefined && (!Array.isArray(d.renova) || d.renova.length > 50 || d.renova.some(x => !/^[\w-]{1,80}$/.test(String(x))))) throw Error('Renovação inválida.');
     if (d.vencFixo !== undefined && (d.k !== 'hist' || !dia(d.vencFixo))) throw Error('Vencimento inválido.');
     if ((d.k === 'hist' || d.confirmadaEm) && !d.vencFixo && !dia(d.data)) throw Error('Informe a data do treinamento.');
     if (d.dataFim && (!dia(d.dataFim) || d.dataFim < d.data)) throw Error('O término não pode ser antes do início.');
