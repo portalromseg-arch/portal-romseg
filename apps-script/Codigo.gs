@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 45;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 46;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 30;              // sem usar por 30 dias, precisa entrar de novo; cada uso renova
 const TENTATIVAS = 5, MIN_BLOQUEIO = 15;   // senha errada: 5 tentativas e o usuário fica 15 minutos bloqueado
@@ -23,7 +23,7 @@ const ABAS = {
   Sessoes: ['token', 'usuario', 'criado', 'expira'],
   Empresas: ['id', 'codigo', 'razao', 'fantasia', 'cnpj', 'cpf', 'cnae', 'atividade', 'grau', 'fone', 'celular', 'email',
     'cep', 'logradouro', 'numero', 'bairro', 'cidade', 'uf', 'matriz', 'situacao', 'ativo', 'atualizado', 'atualizadoPor',
-    'periodicidade', 'tecnicoResp', 'contrato', 'localVisita', 'histVisitas', 'tipoCliente'],
+    'periodicidade', 'tecnicoResp', 'contrato', 'localVisita', 'histVisitas', 'tipoCliente', 'regraVisita', 'juntoVisita'],
   Registros: ['id', 'empresa', 'modulo', 'data', 'json', 'criado', 'criadoPor', 'atualizado', 'atualizadoPor', 'excluido', 'criadoPorId'],
   Midias: ['chave', 'arquivo', 'registro', 'mime', 'criado', 'criadoPor', 'copia'],
   Psico: ['id', 'tarefa', 'funcao', 'tempo', 'resp', 'coment'],   // respostas do questionário psicossocial: sem nome, data ou aparelho de quem respondeu
@@ -480,7 +480,7 @@ function salvarAssinatura(token, b64) {
 
 /* ===================== EMPRESAS ===================== */
 const CAMPOS_EMPRESA = ['codigo', 'razao', 'fantasia', 'cnpj', 'cpf', 'cnae', 'atividade', 'grau', 'fone', 'celular', 'email',
-  'cep', 'logradouro', 'numero', 'bairro', 'cidade', 'uf', 'matriz', 'situacao', 'ativo', 'periodicidade', 'tecnicoResp', 'contrato', 'localVisita', 'histVisitas', 'tipoCliente'];
+  'cep', 'logradouro', 'numero', 'bairro', 'cidade', 'uf', 'matriz', 'situacao', 'ativo', 'periodicidade', 'tecnicoResp', 'contrato', 'localVisita', 'histVisitas', 'tipoCliente', 'regraVisita', 'juntoVisita'];   // regraVisita e juntoVisita: lembrete e grupo de quem vai no mesmo dia
 
 function importarEmpresas(token, linhas) {
   const adm = auth_(token, true);
