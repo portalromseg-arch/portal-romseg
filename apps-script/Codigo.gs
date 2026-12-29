@@ -12,7 +12,7 @@
    5. Copie a URL /exec e informe no app (Configurar servidor)
    ===================================================================== */
 
-const VERSAO_API = 46;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
+const VERSAO_API = 47;   // aumenta a cada mudança no servidor; o app avisa se estiver desatualizado
 const ADMIN_INICIAL = 'portalromseg@gmail.com';
 const DIAS_SESSAO = 30;              // sem usar por 30 dias, precisa entrar de novo; cada uso renova
 const TENTATIVAS = 5, MIN_BLOQUEIO = 15;   // senha errada: 5 tentativas e o usuário fica 15 minutos bloqueado
@@ -58,16 +58,18 @@ const PERM = {
   'Secretária': { lancar: true, editar: 'proprios', excluir: false, admin: false, agenda: 'ver', interno: true, sol: true, tar: 'psico', trei: true },
   'Cliente': { lancar: false, editar: false, excluir: false, admin: false, agenda: false, cliente: true }
 };
-const MODULOS = ['rio', 'riorasc', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao', 'indicador', 'interno', 'pendencia', 'solicitacao', 'tarefa', 'pgrcampo', 'pgrcliente', 'pgrentrev', 'servico', 'comportamental', 'extintor', 'funcionarios', 'dds', 'campanha'];
+const MODULOS = ['rio', 'riorasc', 'cipa', 'auditoria', 'validade', 'plano', 'treinamento', 'agenda', 'inspecao', 'indicador', 'interno', 'pendencia', 'solicitacao', 'tarefa', 'pgrcampo', 'pgrcliente', 'pgrentrev', 'servico', 'comportamental', 'extintor', 'funcionarios', 'dds', 'campanha', 'semana'];
 /* módulos que só vão para quem tem a permissão indicada */
 const RESTRITOS = { treinamento: 'trei', interno: 'interno', pendencia: 'pend', solicitacao: 'sol', tarefa: 'tar', pgrcampo: 'tar', pgrcliente: 'tar', pgrentrev: 'tar' };
 /* RIO começado e ainda não salvo (riorasc): só quem começou e o administrador recebem */
 const veRasc_ = (u, r) => r.modulo !== 'riorasc' || r.criadoPorId === u.id || PERM[u.perfil].admin === true;
 /* cronograma do mês ainda não liberado (dados.rasc) */
 const rascAgenda_ = d => { if (typeof d === 'string') { if (d.indexOf('"rasc":true') < 0) return false; try { d = JSON.parse(d); } catch (e) { return false; } } return !!(d && d.rasc === true); };
+const secAgenda_ = d => { if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { return false; } } return !!(d && d.sec === true); };
 /* quem pode receber/alterar cada registro restrito; a secretária só alcança pendência ligada a tarefa */
 function podeVer_(u, modulo, dados) {
-  if (modulo === 'agenda' && PERM[u.perfil].agenda !== true && rascAgenda_(dados)) return false;   // visita em rascunho: só o administrador, até liberar o mês
+  if (modulo === 'semana') return PERM[u.perfil].agenda === true || PERM[u.perfil].agenda === 'ver';   // validação da semana: administrador e secretária
+  if (modulo === 'agenda' && PERM[u.perfil].agenda !== true && rascAgenda_(dados)) return PERM[u.perfil].agenda === 'ver' && secAgenda_(dados);   // visita em rascunho: só o administrador; a secretária, depois que ele envia a semana para ela validar
   const p = PERM[u.perfil]; if (!RESTRITOS[modulo] || p[RESTRITOS[modulo]]) return true;
   if (modulo !== 'pendencia' || !p.tar) return false;
   if (typeof dados === 'string') { try { dados = JSON.parse(dados || '{}'); } catch (e) { return false; } }
@@ -122,7 +124,7 @@ function limparLancamentosDeTeste() {
   lock_(() => {
     const p = PropertiesService.getScriptProperties(), quando = agora_();
     const regs = rows_('Registros'), mids = rows_('Midias');
-    const fica = regs.filter(r => r.modulo === 'agenda' || r.modulo === 'servico' || r.modulo === 'interno' || ((r.modulo === 'treinamento' || r.modulo === 'tarefa') && r.empresa === '*')), ficaM = mids.filter(m => /^(assinatura|contrato)/.test(m.registro));
+    const fica = regs.filter(r => r.modulo === 'agenda' || r.modulo === 'semana' || r.modulo === 'servico' || r.modulo === 'interno' || ((r.modulo === 'treinamento' || r.modulo === 'tarefa') && r.empresa === '*')), ficaM = mids.filter(m => /^(assinatura|contrato)/.test(m.registro));
     // 1. cópia de segurança: se falhar aqui, nada é apagado
     const pasta = pastaRaiz_().createFolder('Backup antes da limpeza ' + quando.slice(0, 16).replace('T', ' ').replace(':', 'h'));
     const copia = db_().copy('Portal ROMSEG – Banco de dados (backup ' + quando.slice(0, 10) + ')');
@@ -583,12 +585,13 @@ function salvarRegistro_(u, o, todos) {
   if (!/^[\w-]{8,80}$/.test(String(o.id || ''))) throw Error('Identificador inválido.');
   if (MODULOS.indexOf(o.modulo) < 0) throw Error('Módulo inválido.');
   if (!o.empresa) throw Error('Registro sem empresa.');
-  if (o.empresa === '*' && ['agenda', 'servico', 'interno', 'treinamento', 'tarefa', 'campanha'].indexOf(o.modulo) < 0) throw Error('Registro sem empresa.');
+  if (o.empresa === '*' && ['agenda', 'semana', 'servico', 'interno', 'treinamento', 'tarefa', 'campanha'].indexOf(o.modulo) < 0) throw Error('Registro sem empresa.');
   const ex = todos.find(x => x.id === o.id);
   if (ex && (ex.modulo !== o.modulo || (o.modulo !== 'agenda' && ex.empresa !== String(o.empresa)))) throw Error('Identificador já usado em outro registro.');
   if (ex && !podeVer_(u, ex.modulo, ex.json)) throw Error('Sem permissão.');
   if (o.modulo === 'riorasc') return salvarRasc_(u, o, ex, todos);
   if (o.modulo === 'agenda') return salvarAgenda_(u, o, ex, todos);
+  if (o.modulo === 'semana') return salvarSemana_(u, o, ex, todos);
   if (o.modulo === 'servico') return salvarServico_(u, o, ex, todos);
   if (o.modulo === 'indicador') return salvarIndicador_(u, o, ex, todos);
   if (o.modulo === 'funcionarios') return salvarFuncionarios_(u, o, ex, todos);
@@ -1471,6 +1474,28 @@ function salvarAgenda_(u, o, ex, todos) {
   return { obj: regPub_(r) };
 }
 
+/* Validação da semana: o administrador envia (env) e libera (lib); a secretária só valida (ok) ou devolve com recado (dev) a semana que recebeu */
+function salvarSemana_(u, o, ex, todos) {
+  const adm = PERM[u.perfil].agenda === true, d = o.dados || {}, seg = String(d.seg || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(seg) || new Date(seg + 'T12:00:00Z').getUTCDay() !== 1 || o.id !== 'sem-' + seg) throw Error('Semana inválida.');
+  let a = null; if (ex) { try { a = JSON.parse(ex.json || '{}'); } catch (e) { a = {}; } }
+  if (ex && (o.base || '') !== ex.atualizado) return { conflito: true, servidor: regPub_(ex) };
+  const marca = String(d.marca || '').slice(0, 40); let n;
+  if (adm) {
+    if (['env', 'lib'].indexOf(d.st) < 0) throw Error('Situação inválida.');
+    n = { seg: seg, st: d.st, marca: marca, recado: '', valPor: '', valEm: '', envEm: d.st === 'env' ? agora_() : String((a || {}).envEm || '') };
+  } else {
+    if (!a || ex.excluido === 'Sim' || ['env', 'ok', 'dev'].indexOf(a.st) < 0) throw Error('Esta semana não está para validar.');
+    if (['ok', 'dev'].indexOf(d.st) < 0) throw Error('Sem permissão para alterar o cronograma.');
+    const rec = d.st === 'dev' ? String(d.recado || '').trim().slice(0, 600) : '';
+    if (d.st === 'dev' && !rec) throw Error('Escreva o que precisa mudar.');
+    n = { seg: seg, st: d.st, marca: marca, recado: rec, valPor: u.nome, valEm: agora_(), envEm: a.envEm || '' };
+  }
+  const r = ex || { id: o.id, criado: agora_(), criadoPor: u.login, criadoPorId: u.id };
+  r.excluido = ''; r.empresa = '*'; r.modulo = 'semana'; r.data = seg; r.json = JSON.stringify(n); r.atualizado = agora_(); r.atualizadoPor = u.login;
+  if (ex) write_('Registros', ex._row, r); else { append_('Registros', r); r._row = aba_('Registros').getLastRow(); todos.push(r); }
+  return { obj: regPub_(r) };
+}
 /* Limpa o cronograma cadastrado (administrador, em Administração › Limpar cronograma).
    modo: 'tudo' ou 'previstas' (mantém o que já foi confirmado). Antes, guarda uma cópia do banco em Portal ROMSEG / Backups.
    As linhas não somem da planilha: ficam marcadas como excluídas, e cada aparelho as retira na sincronização seguinte. */
@@ -1479,7 +1504,7 @@ function limparCronograma(token, modo, hist, inicio) {   // hist: apaga também 
   if (['tudo', 'previstas'].indexOf(modo) < 0 || (inicio && !/^\d{4}-\d{2}-\d{2}$/.test(inicio))) throw Error('Opção inválida.');
   return lock_(() => {
     const quando = agora_(), prevista = r => { try { const s = JSON.parse(r.json || '{}').status; return !s || s === 'Prevista'; } catch (e) { return true; } };
-    const alvo = rows_('Registros').filter(r => r.modulo === 'agenda' && r.excluido !== 'Sim' && (modo === 'tudo' || prevista(r)));
+    const alvo = rows_('Registros').filter(r => (r.modulo === 'agenda' || r.modulo === 'semana') && r.excluido !== 'Sim' && (modo === 'tudo' || prevista(r)));
     const emps = hist ? rows_('Empresas').filter(e => e.histVisitas) : [];
     if (!alvo.length && !emps.length && !inicio) return { agenda: 0, hist: 0 };
     const copia = db_().copy('Portal ROMSEG – Antes de limpar o cronograma ' + Utilities.formatDate(new Date(), FUSO, "yyyy-MM-dd HH'h'mm"));   // se falhar aqui, nada é apagado
@@ -1490,7 +1515,7 @@ function limparCronograma(token, modo, hist, inicio) {   // hist: apaga também 
     emps.forEach(e => { e.histVisitas = ''; e.atualizado = quando; e.atualizadoPor = adm.login; }); writeMany_('Empresas', emps);
     if (inicio) { const c = rows_('Config').find(x => x.chave === 'visitas_inicio'), v = { chave: 'visitas_inicio', valor: inicio }; if (c) write_('Config', c._row, v); else append_('Config', v); }
     log_(adm, 'limpou o cronograma', alvo.length + ' lançamentos (' + modo + '), histórico de ' + emps.length + ' empresas, início ' + (inicio || '-'));
-    return { agenda: alvo.length, hist: emps.length };
+    return { agenda: alvo.filter(r => r.modulo === 'agenda').length, hist: emps.length };
   });
 }
 /* Empresa Teste: passa para um técnico (o técnico teste) o que está com os outros técnicos e com a secretária, para ninguém ficar com pendência de teste.

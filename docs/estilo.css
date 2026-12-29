@@ -532,7 +532,7 @@ table.mes.mvt{min-width:0}table.mes.mvt th{padding:6px}table.mes.mvt td{height:v
 .msug{position:fixed;z-index:320;background:#fff;border:1px solid var(--bd2);border-radius:10px;box-shadow:0 8px 28px rgba(22,36,30,.18);padding:6px}.msug button{display:flex;width:100%;justify-content:space-between;align-items:center;gap:8px;text-align:left;border:0;background:none;border-radius:7px;padding:7px 9px;font-weight:400}.msug button.on,.msug button:hover{background:var(--soft)}.msug small{display:block;color:var(--mut)}.msug p{margin:6px 9px}
 @media (min-width:901px){.mfull{position:fixed;inset:0;z-index:200;background:var(--bg);padding:12px 16px;overflow:auto}.mmes aside{display:flex;flex-direction:column;height:calc(100vh - 78px);box-sizing:border-box}#vL{flex:1;min-height:0}.mtop button{padding-top:8px;padding-bottom:8px}}
 @media (max-width:900px){.mmes{grid-template-columns:minmax(0,1fr)}.mmes.esc aside{display:none}#vL{max-height:40vh}.mbar{position:sticky;top:0;z-index:5;background:var(--bg)}.mbar select{flex:1 1 100%}
- table.mvt,table.mvt tbody,table.mvt tr{display:block}.mmes:not(.esc) table.mvt thead{display:none}table.mvt thead{display:block}table.mvt thead tr{display:flex}table.mvt thead th{flex:1;border:0;padding:8px 2px}table.mes.mvt td{display:block;height:auto;border-right:0;border-bottom:1px solid var(--bd)!important}table.mes.mvt td.fora{display:none}.mc{height:auto;padding:8px 10px}.mz{min-height:34px}.mv{padding:5px 8px}.mz input{height:38px;font-size:16px}.mvt .so-m{display:inline}}
+ table.mvt,table.mvt tbody,table.mvt tr{display:block}.mmes:not(.esc) table.mvt thead{display:none}table.mvt thead{display:block}table.mvt thead tr{display:flex}table.mvt thead th{flex:1;border:0;padding:8px 2px}table.mes.mvt td{display:block;height:auto;border-right:0;border-bottom:1px solid var(--bd)!important}table.mes.mvt td.fora{display:none}.mvt .mc{height:auto;padding:0 0 6px}.mz{min-height:34px}.mv{padding:5px 8px}.mz input{height:38px;font-size:16px}.mvt .so-m{display:inline}}
 @media print{table.mes.mvt td,.mvt .mc{height:auto}.mvt .mc{min-height:64px;overflow:visible}.mv{break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact;box-shadow:none!important}.mv b{white-space:normal}}
 
 /* ---------- conferência da importação ---------- */
@@ -562,3 +562,14 @@ table.ctl td .tag{padding:3px 8px;font-size:13px}table.ctl td.tot{font-size:16px
 .ctleg .ok{background:#e2f2ea}.ctleg .and{background:#e6eef5}.ctleg .parc{background:#fdf1dc}.ctleg .falta{background:#fbe6e4}
 @media (max-width:900px){table.ctl th:nth-child(1),table.ctl td:nth-child(1){width:150px;min-width:150px;max-width:150px;box-shadow:3px 0 4px -2px rgba(0,0,0,.2)}table.ctl th:nth-child(2),table.ctl td:nth-child(2){position:static;box-shadow:none}table.ctl thead th:nth-child(2){position:sticky;left:auto;z-index:3}}
 @media print{.ctlw{overflow:visible;max-height:none;border:0}table.ctl{min-width:0;width:100%}table.ctl th,table.ctl td{position:static!important;box-shadow:none!important}table.ctl td.mc,table.ctl th.mc{font-size:8pt;min-width:0}}
+/* montar o mês: cada semana com a sua cor (faixa da data mais forte, dia mais claro) */
+.sc0{--sf:#cfe0f1;--sb:#f1f6fb;--st:#1f4a72}.sc1{--sf:#cde8d8;--sb:#f0f8f3;--st:#17573a}.sc2{--sf:#ded6f0;--sb:#f6f3fb;--st:#4a3a7d}.sc3{--sf:#f3d3dc;--sb:#fcf3f5;--st:#7d2f47}.sc4{--sf:#c8e6ea;--sb:#eff8f9;--st:#175560}
+table.mes.mvt tbody td{background:var(--sb);border-right:1px solid var(--sf);border-bottom:3px solid #fff}
+table.mes.mvt tbody td.fora{background:var(--sb);opacity:.6}
+.mvt .mc{padding:0 0 3px}.mvt .nd{background:var(--sf);color:var(--st);font-size:14px;font-weight:600;padding:2px 8px;margin:0 0 2px}.mvt .nd small{font-weight:400}
+.mvt td.hj .nd{background:var(--gd);color:#fff}.mvt .mz{margin:0 4px}.mvt .mz+.mz{border-top:1px dotted var(--sf)}.mvt .mz>i{color:var(--st)}.mvt .mz:hover{background:#fff}.mvt .mz.alvo{background:var(--soft)}
+table.mes.mvt td.fer .mc{background:repeating-linear-gradient(135deg,transparent 0 8px,rgba(150,120,40,.09) 8px 16px)}
+@media (max-width:900px){table.mes.mvt tbody tr{margin-bottom:14px}.mvt .nd{font-size:15px;padding:6px 10px}}
+@media print{table.mes.mvt tbody td,.mvt .nd{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+.wval{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.wval>div{flex:1 1 260px}.vis.ras{border-style:dashed!important;border-width:1px;border-left-width:3px;background:#fff}
+.mvt .nd .mst{border-radius:4px;padding:0 6px;font-weight:600;white-space:nowrap;order:9;margin-left:auto}
