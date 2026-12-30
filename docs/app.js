@@ -3,7 +3,7 @@
    e enviado ao servidor (Apps Script → planilha no Drive) assim que há internet. */
 (function () {
 'use strict';
-const VERSAO_APP = '0.23.30';
+const VERSAO_APP = '0.23.31';
 const VERSAO_SERVIDOR = 47;   // versão do Codigo.gs que este app espera
 
 /* ===================== UTILIDADES ===================== */
@@ -5709,7 +5709,7 @@ async function campoForm(tid, id, pre) {   // pre: setor e função que o client
   const r = id ? S.registros.find(x => x.id === id) : null, t = S.registros.find(x => x.id === tid), c = formCli(tid);
   const d = r ? JSON.parse(JSON.stringify(r.dados)) : Object.assign({ tarefa: tid, setor: '', funcao: '', quant: '', data: hoje(), caract: '', riscos: [], nao: {}, resp: '' }, pre), pode = (edTar() || podeEt(t, 'visita')) && t.dados.status === 'Em andamento' && (!r || podeEditar(r));
   const aMinha = !r || !r.criadoPorId || r.criadoPorId === S.user.id, ult = aMinha ? camposPgr(tid).filter(x => x.id !== id && (x.dados.assin || {}).chave && x.dados.assin.porId === S.user.id && x.dados.assin.em === hoje())[0] : null;
-  d.nao = d.nao || {}; delete d.ass; d.riscos.forEach(x => { if (!x.tipo) x.tipo = 'outro'; }); const antes = JSON.stringify(d);
+  d.nao = d.nao || {}; d.obs = d.obs || ''; delete d.ass; d.riscos.forEach(x => { if (!x.tipo) x.tipo = 'outro'; }); const antes = JSON.stringify(d);
   const cadAss = () => ({ chave: '', _src: S.assSrc, por: S.user.nome, porId: S.user.id, em: hoje() }); if (pode && aMinha && S.user.assinatura && !S.assSrc) await carregaAssinatura();
   if (pode && aMinha && S.assSrc && !(d.assin || {}).chave) d.assin = cadAss();   // a assinatura cadastrada já aparece; fica guardada na ficha ao salvar
   const src = {}, chs = d.riscos.map(x => x.foto).concat((d.assin || {}).chave, ult ? ult.dados.assin.chave : '').filter(Boolean); if (chs.length) { busy(true, 'Abrindo…'); try { Object.assign(src, await obterMidias(chs)); } finally { busy(false); } }
@@ -5719,6 +5719,7 @@ async function campoForm(tid, id, pre) {   // pre: setor e função que o client
    <div class="sec"><h2>${esc(nomeEmp(empresa(t.empresa)))}</h2><div class="in">${cp('setor', 'Setor *', 'c6', 'list="lS" autocomplete="off"')}${cp('funcao', 'Função *', 'c6', 'list="lF" autocomplete="off"')}${cp('quant', 'Quantidade', 'c4', 'inputmode="numeric"')}${cp('data', 'Data', 'c4', 'type="date"')}${cp('resp', 'Acompanhado por', 'c4', 'placeholder="Opcional"')}
     <div class="f c12"><label for="f_caract">Caracterização física das instalações</label><textarea id="f_caract" data-k="caract" rows="3" placeholder="Piso, paredes, cobertura, ventilação, iluminação, pé-direito…">${esc(d.caract)}</textarea></div></div></div>
    <p class="hint">Escreva os agentes encontrados nesta função e toque em Adicionar. Cada agente abre as perguntas. Se não houver nenhum na categoria, marque "Nenhum identificado".</p><div id="cR"></div>
+   <div class="sec"><h2>Observações gerais</h2><div class="in"><div class="f c12"><textarea id="f_obs" data-k="obs" rows="4" maxlength="3000" aria-label="Observações gerais" placeholder="Opcional. Ex.: situações encontradas, relatos dos colaboradores, recomendações">${esc(d.obs)}</textarea></div></div></div>
    <div class="sec"><h2>Assinatura do técnico</h2><div style="padding:10px 20px 20px" id="cA"></div></div>
    <div class="formbar">${r && pode ? '<button class="dan" id="cD">Excluir</button>' : ''}<div style="flex:1"></div><button id="cV">Voltar</button>${r ? '<button id="cP">Gerar PDF</button>' : ''}${pode ? '<button class="pri" id="cO">Salvar</button>' : ''}</div></div>`;
   const cartao = x => { const i = d.riscos.indexOf(x), im = x._src || src[x.foto]; return `<div class="qcard agc" data-ag="${i}"><div class="ocab"><b>${esc(x.risco)}</b>${pode ? `<button type="button" class="sm dan" data-rr="${i}">Remover</button>` : ''}</div><div class="ocor">
@@ -5791,7 +5792,8 @@ function tabCampo(d, nf) {
    <tr><td rowspan="2" style="${th}"><b>TIPO</b></td><td rowspan="2" style="${th}"><b>AGENTE</b></td><td rowspan="2" style="${th}"><b>FONTE GERADORA</b></td><td colspan="7" style="${th}"><b>MEDIDAS DE CONTROLE EXISTENTES</b></td><td rowspan="2" style="${th}"><b>EXPOSIÇÃO</b></td><td rowspan="2" style="${th}"><b>MEDIÇÃO?</b></td>${nf ? `<td rowspan="2" style="${th}"><b>FOTO</b></td>` : ''}</tr>
    <tr>${MED_PGR.map(m => `<td style="${th}">${m[1]}</td>`).join('')}<td style="${th}">Outros</td></tr>
    ${ordAg(d).map(r => `<tr><td style="${td}">${esc(nomeTipoAg(r.tipo))}</td><td style="${td}">${esc(r.risco)}</td><td style="${td}">${esc(r.fonte)}</td>${MED_PGR.map(m => x(r.med[m[0]])).join('')}<td style="${td}">${esc(r.outros)}</td><td style="${td}">${esc(r.expo)}</td><td style="${td};text-align:center">${esc(r.medir)}</td>${nf ? `<td style="${td};text-align:center">${nf.get(r) || ''}</td>` : ''}</tr>`).join('') || `<tr><td colspan="${n}" style="${td}">Nenhum agente registrado.</td></tr>`}
-   ${nao.length ? `<tr><td colspan="${n}" style="${td}"><b>Nenhum agente identificado nas categorias:</b> ${nao.join(', ')}</td></tr>` : ''}</tbody></table>`;
+   ${nao.length ? `<tr><td colspan="${n}" style="${td}"><b>Nenhum agente identificado nas categorias:</b> ${nao.join(', ')}</td></tr>` : ''}
+   ${String(d.obs || '').trim() ? `<tr><td colspan="${n}" style="${td}"><b>OBSERVAÇÕES GERAIS:</b> ${esc(d.obs.trim()).replace(/\n/g, '<br>')}</td></tr>` : ''}</tbody></table>`;
 }
 async function pdfCampo(t, l) {
   const e = empresa(t.empresa) || {}; busy(true, 'Preparando…'); let m = {}; try { m = await obterMidias(l.flatMap(x => x.dados.riscos.map(y => y.foto).concat((x.dados.assin || {}).chave)).filter(Boolean)); } finally { busy(false); }
